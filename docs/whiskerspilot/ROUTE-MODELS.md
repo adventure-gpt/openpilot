@@ -20,10 +20,10 @@ Settings, Whiskers, Driving, **Driving Model** (param `WhiskersDrivingModel`, de
 A newer one is listed only where it has been built, so not on a 3X. One that is missing gives way to the standard route model, one that
 crashes modeld does too, and after two crashes it is no longer offered until the software changes. Each model has its own count.
 
-**No sign camera while a route model drives.** It takes 46 of the 50 ms that modeld has for a picture, the stock model 34, and Look for Signs and Lights needs
-the rest. On drive 0x20 (2026-12-30) both ran: up to 5.6 % of the pictures were lost, with "Driving Model Lagging" four times and once a red "TAKE CONTROL
-IMMEDIATELY". Since then the camera doesn't look as long as the driving model takes more than 40 ms, says so once for each route, and goes on 2 s after the
-stock model is back. The map's stop signs and the driving model's own stops stay. Who wants the camera on routes too chooses Stock.
+**The sign camera also looks beside a route model**, on two of the processor's big cores. The graphics chip has no time for it: the route model takes 41 to 46
+of its 50 ms, and a look would take about 14 of every 50. On drive 0x20 (2026-12-30) both ran there: up to 5.6 % of the pictures were lost, with "Driving
+Model Lagging" four times and once a red "TAKE CONTROL IMMEDIATELY". Parked, the route model gets 0.1 to 0.3 ms slower with a look beside it on the processor.
+**Not measured yet: a drive with a route, video and the map.** If the driving model suffers, the looking pauses for a minute and the screen says so.
 
 ## The models
 

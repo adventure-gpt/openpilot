@@ -532,6 +532,22 @@ class TestRoute(MapTestCase):
         ahead = car.drive(9, north, bearing=2, speed=31.0, route=route)
         assert self.stops(ahead) == [] and ahead.road_name == "Freeway", (north, ahead)
 
+  def test_on_a_motorway(self):
+    """Its main lanes only, not the ramp, not a divided highway of another kind, and not shortly before it ends"""
+    for route in ([(0, 0), (0, 2000)], None):
+      car = self.car(self.highway())
+      assert car.drive(0, 300, speed=30.0, route=route).motorway
+      assert not car.drive(0, 1900, speed=30.0, route=route).motorway
+    car = self.car(self.highway())
+    for north in range(500, 760, 25):
+      car.drive(float(np.interp(north, [600, 680, 760], [0, 6, 9])), north, bearing=4 if north > 600 else 0, speed=25.0)
+    for north in (800, 825, 850):
+      ahead = car.drive(9 + 51 * (north - 760) / 240, north, bearing=12, speed=20.0)
+    assert not ahead.motorway
+    town = Town()
+    town.road((0, 0), (0, 2000), name="Parkway", highway="trunk", oneway="yes")
+    assert not self.car(town).drive(0, 300, speed=25.0).motorway
+
   def test_the_highway_bends_and_the_exit_goes_straight(self):
     town = Town()
     town.road((0, 0), (0, 600), (-9, 612), (-60, 760), (-300, 1500), name="Freeway", highway="motorway", oneway="yes", maxspeed="55 mph")
@@ -579,6 +595,41 @@ class TestRoute(MapTestCase):
     car = self.car(self.ramp(highway="secondary", maxspeed="35 mph"))
     for north in range(100, 460, 20):
       assert car.drive(60 - 20 * (north - 60) / 440, north, bearing=-3).highway == (0.0, 0.0), north
+
+  def test_a_ramp_that_forks(self):
+    """The straighter branch leads onto the highway, the other one to a street. A set speed that went up before the fork would stay up"""
+    def town() -> Town:
+      town = self.ramp()
+      town.ways[1][0][:] = [town.node(*p) for p in ((60, 0), (60, 60), (50, 300), (40, 500), (0, 600))]
+      town.road((50, 300), (58, 400), (75, 500), (120, 600), highway="motorway_link", oneway="yes")
+      town.road((0, 600.5), (120, 600), (400, 600), name="Elm Street", highway="secondary", maxspeed="30 mph")
+      return town
+    onto = [(60, 60), (50, 300), (40, 500), (0, 600), (0, 2000)]
+    for route in (None, onto):
+      car = self.car(town())
+      before = [car.drive(60 - 10 * (north - 60) / 240, north, bearing=-3, route=route).highway[0] for north in range(80, 300, 20)]
+      assert any(before) == (route is not None), before
+      assert not any(before) or before[-1] > 250
+    beside = [car.drive(50 - 10 * (north - 300) / 200, north, bearing=-3).highway[0] for car in [self.car(town())] for north in range(310, 480, 10)]
+    assert not any(beside[:6]) and beside[-1] > 100, beside
+    car = self.car(town())
+    for x, north, bearing in ((52, 250, -3), (50, 290, -3), (52, 325, 4), (54, 350, 4), (56, 375, 5), (59, 405, 10), (67, 450, 10), (74, 495, 15),
+                              (97, 550, 24)):
+      assert car.drive(x, north, bearing=bearing).highway == (0.0, 0.0), north
+
+  def test_a_ramp_with_a_sharp_branch(self):
+    """Here the map says which way the ramp goes on, but not which one the car takes"""
+    town = self.ramp()
+    town.ways[1][0][:] = [town.node(*p) for p in ((60, 0), (60, 60), (50, 300), (40, 500), (0, 600))]
+    town.ways[1][1]["name"] = "Freeway Ramp"  # it only knows which way the ramp goes on if that has a name
+    town.road((50, 300), (90, 330), (200, 340), highway="motorway_link", oneway="yes")
+    town.road((200, 0), (200, 340), (200, 700), name="Elm Street", highway="secondary", maxspeed="30 mph")
+    car = self.car(town)
+    for north in range(80, 304, 3):  # at the end the receiver still says that it is before the fork
+      ahead = car.drive(60 - 10 * (north - 60) / 240, north, bearing=-3, speed=15.0)
+      assert ahead.next_limit > 0 and ahead.highway == (0.0, 0.0), north
+    told = [car.drive(50 - 10 * (north - 300) / 200, north, bearing=-3).highway[0] for north in range(320, 480, 10)]
+    assert told[-1] > 100, told
 
   def test_an_exit_that_leads_back_onto_the_highway(self):
     """The car was braking for the street at its end"""

@@ -51,6 +51,7 @@ st[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]
 *.pkl
 *.pkl*
 *_tinygrad.safetensors
+openpilot/selfdrive/modeld/models/road_signs_cpu.bin
 !openpilot/selfdrive/modeld/models/big_*_tinygrad.safetensors
 config.json
 compile_commands.json

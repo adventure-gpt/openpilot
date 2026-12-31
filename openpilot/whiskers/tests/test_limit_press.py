@@ -615,6 +615,17 @@ class TestByItself(OpenpilotTestCase):
     d.go(1.5)
     assert d.speed == 70
 
+  def test_ramp_from_a_street_without_a_limit(self):
+    # in towns the map has none for every other street. 35 there doesn't mean slower than the highway
+    for seconds, speed in ((20.0, 70), (0.5, 35)):  # but on the ramp Set is for the ramp
+      d = Drive(choice=0, over=5)
+      d.limit, d.v = 0, 35 * MPH
+      d.go(seconds)
+      assert d.speed == 35
+      d.highway = (200.0, 65)
+      d.go(3.0)
+      assert d.speed == speed and (d.speed == 70 or d.offer), seconds
+
   def test_what_the_driver_sets_on_a_ramp_stays(self):
     d = self.on_the_road(30, v=28)
     d.limit, d.highway = 0, (400.0, 65)

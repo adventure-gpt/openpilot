@@ -240,6 +240,11 @@ model took a typical 0.55 s from 25 to 50% and 1.65 s to 80%, and at 45 mph the 
 
 - **Confirm.** From 25%, a sensor that reports the same car at the same place and speed is enough for ordinary braking.
 - **Nearer.** The model sees a car, and something moving is in the path well before it: a cut-in, while the model still follows the car that was there.
+- **Merges** (2026-12-30). The same a moment earlier, for a slower car that slides into our path but isn't in it yet. The model is torn then: it gives a distance between that
+  car and the one before it, where no car is, and says that it is unsure of it by 8 m and more. On drive 00000020, 57:46, at 64 mph, the radar had the merging car for 3.5 s before
+  it counted, 28 m ahead. In 248 minutes of four drives the rule speaks for 7 cars that came in, 0.1 to 2.2 s sooner, and once for 0.1 s for one that didn't. In the closed loop with
+  the recorded radar the hardest braking for one of them goes from 3.2 to 2.0 m/s²; for the other six it stays within 0.1, begins up to 1 s sooner and keeps up to 2.5 m more.
+  Not for cars that are faster than ours: most of those that come in have just passed. Not tried in the car.
 - **Stays.** A car that a sensor measures stays the car ahead when the model's own distance drifts away from it. Upstream's rule drops the sensor at 5 m of
   difference. It ends when the model isn't sure any more, when its distance jumps (it means another car), or when the car leaves the path. Below 9 mph, where
   upstream takes the nearest object without the model's certainty, that car keeps it, so that strong braking doesn't let go in the last meter.
