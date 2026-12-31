@@ -37,7 +37,8 @@ LONGEST = 15.0         # m from the start of the turn to the middle of the cross
 LEAST_HEADING = 45.0   # degrees, less is a fork or an exit
 REACHABLE = 1.4        # m/s^2. The turns that he took needed 1.2 at most when he signaled
 SPEED = 5.2            # m/s, for that only
-IN_IT = 10.0           # m before its start: from here on a turn stays, whatever the map and the signal say
+IN_IT = 10.0           # m before its start: from here on a turn stays, whatever the map and the signal say...
+TOO_FAST = 10.0        # m/s, ...but nobody takes one of 18 m at 22 mph: without the signal at that speed, it wasn't for him, or is behind him
 # exits
 EXIT_SIGNAL = 1.0      # s that the signal has been on...
 EXIT_NEAR = 5.0        # ...with the ramp this many seconds ahead
@@ -92,7 +93,9 @@ class SignaledTurn:
       self.branches = []
 
     if old is not None and old.start < IN_IT:
-      self.turn = old if old.end > -PAST and side != -old.side else None
+      # He took the signal back and drove on, 2026-12-31 (0x35, 2:33): with Set at 30 mph the car braked for the turn 19 m behind it
+      passed = side == NONE and v_ego > TOO_FAST
+      self.turn = old if old.end > -PAST and side != -old.side and not passed else None
       return self.turn
     new = self._choose(v_ego)
     if old is not None and side == old.side:

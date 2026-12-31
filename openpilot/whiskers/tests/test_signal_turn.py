@@ -77,6 +77,14 @@ class TestSignalTurn(OpenpilotTestCase):
     assert min(d for d, wish in street.slowed if wish < 0.3) > -50.0
     assert street.speed_at(-75.0) > 7.0
 
+  def test_set_right_behind_it(self):
+    """Drive 35, 2:33: he took it himself, the signal is off, and at 30 mph he presses Set while the map still has the car in the turn"""
+    street, source = Street(at=200.0, signal=80.0, until=-5.0, speed=11.0, roads=((0.0, 90.0, False),)), SignalTurn(car_params(), DT_MDL)
+    street.x, street.set = 110.0, 18.0
+    while street.x < street.at + 80.0:
+      street.step(source, gas=street.x < street.at + 8.0)
+    assert not [wish for d, wish in street.slowed if d < -8.0]
+
   def test_which_road(self):
     street = drive(speed=13.0, roads=((-60.0, 90.0, True), (0.0, 90.0, False)))
     assert street.speed_at(45.0) > 9.0 and street.speed_at(0.0) < 6.5, "the street, not the driveway before it"
