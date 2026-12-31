@@ -942,6 +942,31 @@ class TestPictures(unittest.TestCase):
       self.assertAlmostEqual(where[:, 0].max(), min(bottom, NARROW.height - 1), delta=4)
     self.assertGreater(changed[0], 5 * changed[1])
 
+  def test_night(self):
+    """Our beams light the road ahead, less the farther, and lines and signs throw them back. Taillights shine, someone in dark clothes hardly shows."""
+    from openpilot.tools.whiskers.worldsim import shapes
+    from openpilot.tools.whiskers.worldsim.made import MadeWorld
+    track = made(sc.road_pieces("straight"))
+    pose = Pose(*map(float, track.at(100.0)), track.heading(100.0))
+    world = MadeWorld(track, "night", 1)
+    empty = world.look(NARROW, pose, 100.0)
+
+    def bright(picture, ahead, right, up=0.0):
+      u, v = NARROW.project(np.array([ahead, right, CAMERA_HEIGHT - up]))
+      return float(np.median(picture[int(v) - 1:int(v) + 2, int(u) - 1:int(u) + 2]))
+    line = float(track.right[0])
+    self.assertGreater(bright(empty[0], 12.0, 0.0), 2 * bright(empty[0], 60.0, 0.0) - 16)
+    self.assertGreater(bright(empty[0], 12.0, line), bright(empty[0], 12.0, 0.0) + 60)
+
+    def highest(body, up, ahead=40.0):
+      picture, _ = shapes.draw(empty, NARROW, [shapes.Placed(body, ahead, 0.0, CAMERA_HEIGHT, 0.0, 0.0)], world.light)
+      return bright(picture[0], ahead, 0.0, up)
+    self.assertGreater(highest(shapes.stop_sign(), 2.2), 3 * highest(shapes.person(), 1.2) - 32)  # the white of its rim, 16 is black
+    self.assertLess(highest(shapes.person(), 1.2), 45)
+    by_day = shapes.draw(empty, NARROW, [shapes.Placed(shapes.car(), 40.0, 0.0, CAMERA_HEIGHT, math.pi, 0.0)], shapes.Light())[0][0].max()
+    dazzled = shapes.draw(empty, NARROW, [shapes.Placed(shapes.car(), 40.0, 0.0, CAMERA_HEIGHT, math.pi, 0.0)], world.light)[0][0].max()
+    self.assertGreater(dazzled, by_day)
+
   def test_snow(self):
     """Falling, the lines stay in sight. On a covered road there are none, only wheel tracks, and beside it all is as white."""
     from openpilot.tools.whiskers.worldsim.made import MadeWorld
