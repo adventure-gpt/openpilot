@@ -554,7 +554,8 @@ class TestClosedLoop(unittest.TestCase):
         edges.append((self.view["t"], out["road_edges"][0, 1, 5, 0] - out["lane_lines"][0, 2, 5, 0]))
         cars.append((self.view["t"], [round(c.d, 1) for c in self.view["scene"].cast]))
         return out
-    scenario = sc.make(name="ramp", speed="65mph", seconds=14, ramp="150:260", things=["car ahead=75 speed=55mph ramp=5", "suv ahead=100 speed=60mph ramp=stays"])
+    scenario = sc.make(name="ramp", speed="65mph", seconds=14, ramp="150:260",
+                       things=["car ahead=75 speed=55mph ramp=5", "suv ahead=100 speed=60mph ramp=stays"])
     out = runner.run(scenario, Watched(), Options(data=self.folder, out=None, model="perfect")).result
     at = {when: (min(edges, key=lambda x: abs(x[0] - when))[1], min(cars, key=lambda x: abs(x[0] - when))[1]) for when in (0.0, 6.0, 13.0)}
     self.assertAlmostEqual(at[0.0][0], 1.0, delta=0.2)
