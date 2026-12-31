@@ -343,6 +343,9 @@ FLOOR_LEFT_JERK = 0.8    # m/s^3, in place of FLOOR_JERK
 FLOOR_CLEAR = 1.5        # s without any reason
 FLOOR_MODEL = -0.6       # m/s^2, a model that brakes more than this has a reason
 FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the model objects, and none at the first. A plain limit would surge
+# Where the model asks only for a touch less all the time, the car stayed 1 to 1.5 mph under the set speed (0f 6:05). So there it pushes from closer on:
+FLOOR_TOUCH = (-0.3, -0.1)  # m/s^2, in place of FLOOR_FADE...
+FLOOR_CLOSER = (0.1, 0.4)   # m/s, ...and of FLOOR_ENOUGH and FLOOR_ALL. What the model brakes for stays with the model
 FLOOR_PLAN = 0.85        # and so has one that plans to come down to this share of the speed
 FLOOR_TURN = 200.0       # m to the route's next maneuver
 FLOOR_HINT = 0.2         # the camera's certainty of a car ahead
@@ -1127,14 +1130,17 @@ class Approach:
     self.clear_for += self.dt
     missing = min(target, from_here) - w.v
     most = np.interp(missing, *FLOOR_PUSH) + np.interp(missing, *FLOOR_MORE) * np.interp(w.v, *FLOOR_MORE_AT)
-    wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, most))
+    feels = min(self.feels, w.a_model)
+    closer = float(np.interp(feels, FLOOR_TOUCH, (0.0, 1.0)))
+    wanted = float(np.clip(FLOOR_GAIN * (missing - np.interp(closer, (0.0, 1.0), (FLOOR_ENOUGH, FLOOR_CLOSER[0]))), 0.0, most))
     if self.clear_for < FLOOR_CLEAR:
       return self._ease_push(w, 0.0)
     jerk = FLOOR_LEFT_JERK if far and left else FLOOR_JERK
     self.push = float(np.clip(wanted, self.push - 2 * FLOOR_JERK * self.dt, self.push + jerk * self.dt))
     sideways = float(np.abs(w.yaw_rates * w.speeds)[T <= FLOOR_BEND_SOON].max())
-    share = float(np.interp(min(self.feels, w.a_model), FLOOR_FADE, (0.0, 1.0)) * np.interp(missing, (FLOOR_ENOUGH, FLOOR_ALL), (0.0, 1.0)) *
-                  np.interp(sideways, FLOOR_BEND, (1.0, 0.0)))
+    share = max(np.interp(feels, FLOOR_FADE, (0.0, 1.0)) * np.interp(missing, (FLOOR_ENOUGH, FLOOR_ALL), (0.0, 1.0)),
+                closer * np.interp(missing, FLOOR_CLOSER, (0.0, 1.0)))
+    share = float(share * np.interp(sideways, FLOOR_BEND, (1.0, 0.0)))
     return self._ease_push(w, max(share * (self.push - w.a_model), 0.0), jerk)
 
   def _ease_push(self, w: World, wanted: float, jerk: float = FLOOR_JERK, now: bool = False) -> float | None:
