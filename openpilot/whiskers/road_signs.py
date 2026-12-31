@@ -96,7 +96,8 @@ ROW_SIZE, ROW_UP = 1.4, 1.2      # lit lamps in one picture hang on one arm if o
 
 MATCH = 16.0                     # m between the map's place and the camera's, and
 MATCH_SHARE = 0.25               # this much more for each meter ahead
-MATCH_FAR = 0.25                 # this much for each meter beyond 60, for a light that seems nearer than the map's
+MATCH_FAR = (150.0, 0.8)         # m to the map's light, and this much for each meter beyond, for a light that seems nearer. Closer than that it may be
+                                 # the light of another junction that the map lacks: its stop was told up to 30 m too far
 ONE_SIGN = 40.0                  # m behind a sign that the car has passed, the map's point is still that sign's
 SIGN_TO_LINE = 2.0               # m that the stop line lies before the sign, without better knowledge
 LIGHT_TO_LINE = 20.0             # m before the light's lamps. At nine lights they seemed 3 m behind the line from afar and 14 m from near, give or
@@ -740,7 +741,7 @@ class Stops:
       lit = [t for t in group if t.lamp != "other"] or group  # the backs of the other direction's lights hang nearer
       place = self._before(lit)
       # from afar its boxes are too high, and it seems to be nearer than it is: up to 75 m at 240 m
-      line = min((n for n in lines if -20.0 - MATCH_FAR * max(n.place - at - 60.0, 0.0) < place + LIGHT_TO_LINE - n.place
+      line = min((n for n in lines if -20.0 - MATCH_FAR[1] * max(n.place - at - MATCH_FAR[0], 0.0) < place + LIGHT_TO_LINE - n.place
                   < 45.0 + MATCH_SHARE * max(place - at, 0.0)),
                  key=lambda n: abs(n.place - place), default=None)
       if line is not None:

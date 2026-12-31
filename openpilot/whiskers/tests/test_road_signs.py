@@ -417,6 +417,16 @@ class TestLights(unittest.TestCase):
     told = self.from_afar(lambda ahead: RED, lambda height: 0.45 * height + 4.0)
     self.assertEqual({(s.action, s.on_map) for ahead, s in told if ahead < 190}, {("stop", True)})
 
+  def test_a_nearer_light_that_the_map_lacks(self):
+    """Red, and the map's light behind it is green: the stop is before the nearer one, not up to 30 m too far"""
+    for gap in (40.0, 55.0, 65.0):
+      lights = [Thing("signal", 315.0 - gap, side=0.5, up=5.5, height=1.3, lamps=RED), Thing("signal", 315.0, side=0.5, up=5.5, height=1.05, lamps=GREEN)]
+      road = Road(lights, [(300.0, "signal", True)], speed=20.0, start=50.0).drive(300.0 - gap - 12.0)
+      line = 295.0 - gap
+      places = [s.place - line for at, stops in road.told for s in stops if s.action == "stop" and 25.0 < line - at < 80.0]
+      self.assertGreater(len(places), 5)
+      self.assertLess(max(places), 12.0, f"{gap:.0f} m before the map's")
+
   def test_the_next_junctions_light_stays_there(self):
     """The map has ours, which is dark, and not the next one, 120 m farther on, which is red: that isn't ours"""
     road = Road([self.light(RED, place=340.0), self.light(RED, side=4.0, place=340.0)], [(200.0, "signal", True)]).drive(180)
