@@ -36,6 +36,11 @@ HEADING_SPEED = 4.0  # m/s, below it a GPS heading says little
 # A car that stands gets any heading from the GPS. Six first routes of recorded drives were asked for with one that was 75 to 173 degrees wrong, and one of
 # them began the wrong way
 STANDS = 2.0  # m/s
+# A route ends on the street, and the driver on to a parking lot. In recorded drives that asked for a new route with 41 and 45 m left, at 12 mph, and the screen
+# said to turn around while the car was parked, 133 and 137 m from the route's end
+PARKING_LEFT = 100.0  # m of the route, after its last turn
+PARKING_SPEED = 9.0  # m/s
+PARKING_NEAR = 250.0  # m from the route's end as the crow flies
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
 # WhiskersPilot: seconds for a route from the internet when the 3X can find one by itself. On a connection that is there but dead, Mapbox takes 8 to 16 s to
@@ -561,6 +566,14 @@ class RouteEngine:
     self.lost = False
     self.nav_destination = None
 
+  def parking(self) -> bool:
+    """WhiskersPilot: the car leaves the last street of the route slowly, right before its end. That isn't a wrong turn. Going away again is."""
+    assert self.route is not None and self.route_geometry is not None and self.step_idx is not None and self.last_position is not None
+    if self.step_idx != len(self.route) - 2 or self.route[-1]['distance'] > 1.0 or self.last_speed > PARKING_SPEED:
+      return False
+    here = self.route_geometry[self.step_idx]
+    return projected(here, self.last_position)[1] < PARKING_LEFT and np.linalg.norm(local_meters(self.last_position, here[-1])) < PARKING_NEAR
+
   def should_recompute(self):
     if self.step_idx is None or self.lost:
       return True
@@ -570,7 +583,7 @@ class RouteEngine:
     if self.step_idx == len(self.route) - 1:
       return False
 
-    if along_path(self.route_geometry[self.step_idx], self.last_position)[1] > REROUTE_DISTANCE or self.wrong_way():
+    if (along_path(self.route_geometry[self.step_idx], self.last_position)[1] > REROUTE_DISTANCE or self.wrong_way()) and not self.parking():
       self.reroute_counter += 1
     else:
       self.reroute_counter = 0
