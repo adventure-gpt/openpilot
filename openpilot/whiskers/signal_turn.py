@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
-from openpilot.whiskers.route_turn import BEFORE, GPS_SHARE, LEFT, NONE, PAST, RIGHT, SAME_PLACE, STALE_SECONDS, Turn, TurnSpeed, signal_side
+from openpilot.whiskers.route_turn import BEFORE, GPS_SHARE, NONE, PAST, SAME_PLACE, STALE_SECONDS, Turn, TurnSpeed, signal_side
 
 PARAM = "WhiskersSignalTurn"
 
@@ -91,6 +91,3 @@ class SignalTurn(TurnSpeed):
   def __init__(self, CP, dt: float):
     super().__init__(CP, dt)
     self.next = SignaledTurn(dt)
-
-
-__all__ = ['LEFT', 'RIGHT', 'PARAM', 'SignalTurn', 'SignaledTurn']
