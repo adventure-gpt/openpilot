@@ -77,7 +77,8 @@ FEATURES: tuple[Feature, ...] = (
     "When the speed limit on the map changes, the set speed becomes the new limit plus the number below. What you choose with + or -, or with Set above " +
     "the limit or well below it, stays until the next change. While it is well below the limit, a higher one is only offered. On a ramp onto a highway " +
     "it goes up after the last tight curve. A much lower limit, or a highway's while you are much slower, is only offered at first, unless you follow a " +
-    "route. The map can be wrong, and it can miss work zones: watch the signs. Needs WhiskersPilot's gas and brake and the map on this device."),
+    "route. The map can be wrong, and it doesn't know work zones or school zones: watch the signs. Needs " +
+    "WhiskersPilot's gas and brake and the map on this device."),
     default=True, next_drive=True),
   Feature("WhiskersLimitOver", Place.DRIVING, tr_noop("Over or Under the Limit"), tr_noop(
     "For Set Speed Follows the Limit: how much is added to the limit, in mph, or km/h with metric units. 0 is the limit itself."),
