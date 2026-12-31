@@ -714,6 +714,16 @@ class TestProcess(OpenpilotTestCase):
     said = [s for s, _ in itertools.groupby(self.run_it(700, each=lambda n: (slow(n), time.sleep(0.002)), LOOK_MOST=0.05, TROUBLE=0.3, PAUSE=0.5))]
     self.assertEqual(said, [(True, ""), (False, "a look took too long"), (True, "")])
 
+  def test_each_thread_has_a_core_of_its_own(self):
+    """The 3X's kernel never moves a thread between cores 6 and 7 (isolcpus). Both free to use both, they shared one, and a look took 200 ms"""
+    given: list[set[int]] = []
+    with mock.patch.object(signsd, "COMMA_HARDWARE", True), mock.patch.object(signsd.os, "sched_setscheduler"), \
+         mock.patch.object(signsd.os, "sched_setaffinity", lambda pid, cores: given.append(set(cores))), \
+         mock.patch.object(signsd.signs_cpu, "Look", side_effect=lambda cores: given.append(set(cores))), self.assertRaises(RuntimeError):
+      signsd.OnProcessor(1928, 1208)  # there is no network, so it ends there
+    self.assertEqual(sorted(map(len, given)), [1, 1])
+    self.assertEqual(set.union(*given), set(signsd.CORES))
+
   def test_not_beside_the_route_model(self):
     """A route from picture 101 to 300: not one more try, and by itself again afterwards"""
     steps = {}

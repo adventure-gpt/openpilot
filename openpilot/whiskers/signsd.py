@@ -192,10 +192,12 @@ class OnProcessor:
     try:
       if COMMA_HARDWARE:  # this thread alone, and the one that Look starts. signsd itself stays on the small cores
         os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
-        os.sched_setaffinity(0, CORES)
+        # each on a core of its own: the 3X's kernel starts with isolcpus=6,7 and never moves a thread between these two. Free to use both,
+        # the two sat on core 6 together, and a look took 200 ms instead of 118
+        os.sched_setaffinity(0, CORES[:1])
       from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
       stride, y_height, _, _ = get_nv12_info(*self.size)
-      look = signs_cpu.Look(cores=CORES)
+      look = signs_cpu.Look(cores=CORES[1:])
       look.run()  # the first one is slow
       self.done.set()
       while True:

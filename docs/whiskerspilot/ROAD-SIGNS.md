@@ -209,6 +209,8 @@ and [comma10k](https://github.com/commaai/comma10k) (MIT, from GitHub), and from
       drives of that morning. The driving model hardly noticed: 34.1 instead of 33.6 ms, no picture lost. Now the whole look counts, 109 ms then, 160 at most.
       That was 8 s in a parked car. While driving, warm and with the map on the screen, it isn't measured: after the next drive, look at
       `whiskersRoadSigns.executionTime`, `modelV2.modelExecutionTime` and `modelV2.frameDropPerc`.
+- **In the car on 2026-12-31, parked, engine on, route set, cameras and map running:** the two threads stayed on core 6 together, a look took 200 ms, and it paused.
+  Each on a core of its own: 111 to 125 ms over 33 looks. The driving model kept 43 ms and lost no picture. That was 8 seconds; the 15 minutes are still to do.
 - [ ] **Time on the processor.** Parked 3X, 2026-12-31, engine off, short bursts: 152 ms a look on one big core, 80 on two, 97 beside the route model, which took
       43.9 to 44.1 instead of 43.8 ms. Not measured: with cameras, video, map and screen, for 30 minutes and warm. After the next drive with a route, look at
       `whiskersRoadSigns.executionTime`, how old the driving model's pictures are, and `modelV2.frameDropPerc`.
