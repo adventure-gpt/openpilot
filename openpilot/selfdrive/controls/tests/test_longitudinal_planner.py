@@ -36,7 +36,7 @@ class TestLongitudinalPlanner(OpenpilotTestCase):
       ['radarState', 'modelV2', 'carState', 'controlsState', 'selfdriveState', 'vehicleParameters'],
       poll='modelV2',
     )
-    pm = messaging.PubMaster(['longitudinalPlan'])
+    pm = messaging.PubMaster(['longitudinalPlan', 'whiskersSpeedPlan'])
     plan_sock = messaging.sub_sock('longitudinalPlan')
     planner = LongitudinalPlanner(car.CarParams(openpilotLongitudinalControl=True), init_v=15.0)
 
