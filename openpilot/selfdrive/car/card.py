@@ -72,7 +72,7 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'whiskersMapInfo', 'vehicleParameters'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'whiskersMapInfo', 'vehicleParameters', 'modelV2'])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'whiskersCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
@@ -288,7 +288,7 @@ class Car:
       if self.spas is not None:  # WhiskersPilot: by angle where the power steering takes it, by torque otherwise
         known = self.sm.all_alive(['vehicleParameters']) and self.sm.all_valid(['vehicleParameters'])
         spas_sends = self.spas.update(CS, CC, self.sm['vehicleParameters'] if known else None, self.can_now, bool(self.CI.CS.steer_state),
-                                      self.v_cruise_helper.brake_pause.paused)
+                                      self.v_cruise_helper.brake_pause.paused, self.sm['modelV2'] if self.sm.updated['modelV2'] else None)
         if self.spas.owns:
           CC = CC.as_builder()
           CC.latActive, CC.actuators.torque = False, 0.0

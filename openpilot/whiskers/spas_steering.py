@@ -19,6 +19,12 @@ Only up to 41 mph: two older Hyundai forks hand over at 41 and at 30 mph, one of
 needs that much steering. Taken again below 38, so that it doesn't go back and forth, and both ways only after half a second of straight road: whoever steers
 finishes the bend. Only at 45 mph the usual torque takes over in a bend, too, and the driver is told. panda ends it at 47.
 
+Only for tight turns (WhiskersSpasOnlyTight, on by default): the usual torque steers, and the angle is asked for when the driving model's path needs more in
+the next 4 s than torque holds well: 60 % of the sideways acceleration of full torque, or 72 degrees at the wheel. That is while the road is still straight, so
+it steers before the turn begins. A turn that came without notice stays with torque: nobody hands over in a bend. It goes back to torque once the path has
+needed less than 40 % for 1.5 s, on straight road. Every handback is a state 7, so whether the power steering is ready again after it counts at every turn.
+Any error in here ends angle steering for the drive, and torque goes on.
+
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
 """
@@ -33,7 +39,7 @@ from opendbc.car.vehicle_model import VehicleModel
 from openpilot.common.constants import CV
 from openpilot.common.swaglog import cloudlog
 
-ON, RESULT = "WhiskersSpasSteering", "WhiskersSpasResult"
+ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "WhiskersSpasResult"
 
 SPAS11, MDPS11, EMS_366 = 0x390, 0x381, 0x366
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
@@ -73,6 +79,14 @@ NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doe
 TELL = round(2.0 / DT_CTRL)
 WARN = round(1.0 / DT_CTRL)
 WARN_ABOVE = 2.0                     # m/s
+LOOK_AHEAD = 4.0                     # s of the driving model's path
+FULL_ANGLE = 120.0                   # degrees that count as all that torque can do. It reports a fault beyond 90 when it is asked for longer
+START_LOAD, STOP_LOAD = 0.6, 0.4     # of what torque can do
+SURE = 4                             # of the model's messages in a row, 0.2 s
+QUIET = round(1.5 / DT_CTRL)         # without a need before it goes back to torque. Also after the model's last message
+AFTER_TURN = round(1.0 / DT_CTRL)    # before it is asked for the next turn
+PLAN_MIN = 2.0                       # m/s: slower points of the path say nothing about its curvature
+CENTERED = 15.0                      # degrees at the wheel: the turn hasn't begun, or is over
 
 
 def crc8(data: bytes) -> int:
@@ -100,12 +114,19 @@ def create(CP, params):
   if not params.get(ON, return_default=True) or not allow_spas_test(CP, PANDA_MPH):
     return None
   cloudlog.event("spas steering on")
-  return SpasSteering(CP, lambda result: params.put(RESULT, result))
+  return SpasSteering(CP, lambda result: params.put(RESULT, result), bool(params.get(ONLY_TIGHT, return_default=True)))
 
 
 class SpasSteering:
-  def __init__(self, CP, save=lambda result: None):
+  def __init__(self, CP, save=lambda result: None, only_tight=False):
     self.save = save
+    self.only_tight = only_tight
+    self.capacity = max(CP.lateralTuning.torque.latAccelFactor, 1.0)  # m/s^2 sideways at full torque
+    self.load = 0.0                  # what the path ahead needs, 1.0 is all that torque can do
+    self.tight = 0                   # of the model's messages
+    self.quiet = QUIET               # steps
+    self.need = False
+    self.broken = 0                  # steps since an error in here
     self.VM, self.VM_limits = VehicleModel(CP), VehicleModel(CP)
     self.state = "off"               # off, ask, steer, cancel
     self.frame = self.alive = self.since = self.step = self.left = self.behind = self.blocked = 0
@@ -147,7 +168,7 @@ class SpasSteering:
 
   def note(self, what: str, CS) -> None:
     self.events = [*self.events, {"t": round(self.frame * DT_CTRL, 2), "what": what, "mph": round(CS.vEgo * CV.MS_TO_MPH, 1), "stat": self.stat,
-                                  "angle": round(CS.steeringAngleDeg, 1), "command": round(self.command, 1), "hand": round(CS.steeringTorque)}][-100:]
+                                  "angle": round(CS.steeringAngleDeg, 1), "command": round(self.command, 1), "hand": round(CS.steeringTorque), "load": round(self.load, 2)}][-100:]
     cloudlog.event("spas steering", what=what, stat=self.stat, speed=CS.vEgo)
     self.publish()
 
@@ -259,9 +280,48 @@ class SpasSteering:
     self.VM.update_params(max(vp.stiffnessFactor, 0.1), max(vp.steerRatio, 0.1))
     return math.degrees(self.VM.get_steer_from_curvature(-curvature, CS.vEgo, vp.roll)) + vp.angleOffsetDeg
 
-  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False) -> list[CanData]:
+  def look_ahead(self, model) -> None:
+    """Every 10 ms. model: modelV2 when there is a new one. Sets need: whether a turn is coming that torque doesn't hold well, or is still under way"""
+    self.quiet += 1
+    if model is not None:
+      load = 0.0
+      for t, rate, v in zip(model.orientationRate.t, model.orientationRate.z, model.velocity.x, strict=False):
+        if t > LOOK_AHEAD:
+          break
+        if v >= PLAN_MIN:
+          angle = math.degrees(self.VM.get_steer_from_curvature(rate / v, v, 0.0))
+          load = max(load, abs(rate * v) / self.capacity, abs(angle) / FULL_ANGLE)
+      self.load = load if math.isfinite(load) else 0.0
+      self.tight = self.tight + 1 if self.load > START_LOAD else 0
+      if self.load > STOP_LOAD:
+        self.quiet = 0
+      if self.tight >= SURE:
+        self.need = True
+    if self.quiet > QUIET:
+      self.need, self.tight = False, 0
+
+  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False, model=None) -> list[CanData]:
+    """See steer(). After any error in it: let go, and torque steers for the rest of the drive"""
+    if not self.broken:
+      try:
+        return self.steer(CS, CC, vp, can, torque_taken, paused, model)
+      except Exception:
+        cloudlog.exception("spas steering failed")
+        self.warn = WARN if self.state == "steer" and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE else 0
+        self.tell = 0
+        self.state, self.since = "cancel" if self.used else "off", 0
+    self.broken += 1
+    self.warn = max(0, self.warn - 1)
+    self.since += 1
+    self.alive += 1
+    if self.since > CANCEL_MAX:
+      self.state = "off"
+    return [spas11(7, CS.steeringAngleDeg, self.alive)] if self.state == "cancel" and self.broken % 2 else []
+
+  def steer(self, CS, CC, vp, can, torque_taken: bool, paused: bool, model) -> list[CanData]:
     """Every 10 ms. CS: carState, CC: carControl, vp: vehicleParameters or None if it isn't valid, can: (address, data, bus) of this step,
-    torque_taken: CF_Mdps_ToiActive, paused: only the steering is on, after braking. panda takes no angle then. Returns what to send"""
+    torque_taken: CF_Mdps_ToiActive, paused: only the steering is on, after braking. panda takes no angle then. model: modelV2 when there is a new one.
+    Returns what to send"""
     self.frame += 1
     self.read(can)
     self.wait = max(0, self.wait - 1)
@@ -287,6 +347,9 @@ class SpasSteering:
     is_straight = abs(CS.steeringAngleDeg - target) < min(5.0, self.may_be_behind(CS, self.VM_limits)) and \
                   abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT
     self.straight = self.straight + 1 if is_straight else 0
+    if self.only_tight:
+      self.look_ahead(model)
+    centered = vp is not None and abs(CS.steeringAngleDeg - vp.angleOffsetDeg) < CENTERED
     too_fast = CS.vEgo > GIVE_ALWAYS
     if self.state in ("ask", "steer") and want and (too_fast or (CS.vEgo > GIVE_ABOVE and self.straight >= STRAIGHT_FOR)):
       self.note("tooFast" if too_fast and not is_straight else "handedOver", CS)
@@ -295,9 +358,18 @@ class SpasSteering:
       if too_fast and not is_straight:
         self.warn = WARN             # torque begins from nothing in a bend
       want = False
+    elif self.state == "steer" and want and self.only_tight and not self.need and self.straight >= STRAIGHT_FOR and centered and not slow:
+      self.note("turnOver", CS)
+      self.wait = AFTER_TURN
+      self.go("cancel")
+      want = False
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
       want = want and not slow and not self.wait and self.refused < MAX_REFUSED and \
-             not CS.gasPressed and CS.vEgo < TAKE_BELOW and self.straight >= (STRAIGHT_FOR if CS.vEgo > WALKING else 1)
+             not CS.gasPressed and CS.vEgo < TAKE_BELOW and (self.need or not self.only_tight)
+      if CS.vEgo > WALKING:
+        want = want and self.straight >= STRAIGHT_FOR
+      else:                          # driving off into a turn, the path is never straight: the wheel still is
+        want = want and (self.straight >= 1 or (self.only_tight and centered))
       self.told_zero = self.told_zero + 1 if want else 0
       want = self.told_zero > FALSE_FIRST
     steered = self.state == "steer"

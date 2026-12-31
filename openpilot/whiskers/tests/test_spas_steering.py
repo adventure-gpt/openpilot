@@ -7,14 +7,14 @@ from types import SimpleNamespace
 from opendbc.can import CANPacker
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.hyundai.values import CAR, SPAS_CAPS, HyundaiSafetyFlags
-from opendbc.car.structs import CarParams
+from opendbc.car.structs import CarControl, CarParams
 from opendbc.car.vehicle_model import VehicleModel, calc_slip_factor
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
-from openpilot.whiskers.spas_steering import ON, SpasSteering, create
+from openpilot.whiskers.spas_steering import ON, ONLY_TIGHT, SpasSteering, create
 
 SONATA = 44036
 MPH = 0.44704
@@ -53,8 +53,19 @@ class Eps:
       self.stat = state
 
 
+def plan(road, at, v):
+  """The driving model's path at a steady speed"""
+  t = [10 * (i / 32) ** 2 for i in range(33)]
+  return SimpleNamespace(orientationRate=SimpleNamespace(t=t, z=[-road(at + s * v) * v for s in t]), velocity=SimpleNamespace(t=t, x=[v] * 33))
+
+
+def bends(*parts):
+  """(begins, ends, curvature) in m, with 10 m to turn the wheel in and out"""
+  return lambda x: sum(k * max(0.0, min(1.0, (x - a) / 10, (b - x) / 10)) for a, b, k in parts)
+
+
 class Car:
-  def __init__(self, eps=None, v=0.0):
+  def __init__(self, eps=None, v=0.0, only_tight=False):
     self.eps, self.sent, self.refused = eps or Eps(), [], []
     self.saved: dict = {}
     self.angle, self.t, self.echo, self.hand, self.torque = 0.0, 0, [], 0.0, 0
@@ -68,7 +79,9 @@ class Car:
     self.panda = libsafety_py.libsafety
     self.panda.set_safety_hooks(CarParams.SafetyModel.hyundai, SONATA | HyundaiSafetyFlags.SPAS_TEST | SPAS_CAPS[45])
     self.panda.init_tests()
-    self.spas = SpasSteering(params_of_car(), lambda result: setattr(self, "saved", json.loads(json.dumps(result))))
+    self.spas = SpasSteering(params_of_car(), lambda result: setattr(self, "saved", json.loads(json.dumps(result))), only_tight)
+    self.road = None                   # curvature at so many m, for the driving model's path
+    self.at = 0.0
 
   def engage(self, on=True):
     self.cc.enabled = self.cc.latActive = on
@@ -108,7 +121,12 @@ class Car:
     self.panda.set_controls_allowed(self.cc.enabled and not self.paused)
     taken = self.torque > 2 and (self.eps.stat == 1 or self.eps.torque)
     steers = False
-    for m in self.spas.update(self.cs, self.cc, self.vp, can, taken, self.paused):
+    model = None
+    if self.road is not None:
+      self.at += self.cs.vEgo * 0.01
+      self.cc.actuators.curvature = self.road(self.at + 0.2 * self.cs.vEgo)
+      model = plan(self.road, self.at, self.cs.vEgo) if self.t // 10000 % 5 == 0 else None
+    for m in self.spas.update(self.cs, self.cc, self.vp, can, taken, self.paused, model):
       passed = self.panda.safety_tx_hook(libsafety_py.make_CANPacket(m.address, m.src, m.dat))
       self.echo.append((m.address, m.dat, 128 if passed else 192))
       if m.address == 0x366:
@@ -515,16 +533,180 @@ class TestSpasSteering(OpenpilotTestCase):
       assert car.sent[n][1] == 7 and {s for _, s, _ in car.sent[n:]} == {7}, change
 
 
+class TestOnlyTight(OpenpilotTestCase):
+  def tearDown(self):
+    libsafety_py.libsafety.set_timer(0)
+    super().tearDown()
+
+  def drive(self, v, road, seconds, eps=None):
+    """[(m, state, what)] for each event"""
+    car = Car(eps, v=v, only_tight=True)
+    car.road = road
+    car.engage()
+    seen = []
+    for _ in range(round(seconds * 100)):
+      n = len(car.spas.events)
+      car.step()
+      seen += [(car.at, e["what"]) for e in car.spas.events[n:]]
+    return car, seen
+
+  def test_default_and_switch(self):
+    assert create(params_of_car(), Params()).only_tight
+    Params().put(ONLY_TIGHT, False, block=True)
+    assert not create(params_of_car(), Params()).only_tight
+
+  def test_usual_steering_most_of_the_time(self):
+    for mph, k in ((10, 0.02), (25, 1 / 100), (37, 1 / 250)):  # up to 1.3 m/s^2 sideways
+      car, seen = self.drive(mph * MPH, bends((100, 160, k), (200, 260, -k)), 60)
+      assert not seen and not car.sent and not car.false_speeds and car.torque == 6000, (mph, seen)
+
+  def test_steers_before_the_tight_bend_and_hands_back_after_it(self):
+    for mph, k in ((8, 0.12), (15, 0.06), (25, 1 / 45), (36, 1 / 95)):
+      for sign in (-1, 1):
+        v = mph * MPH
+        car, seen = self.drive(v, bends((150, 200, sign * k)), 260 / v + 6)
+        assert [what for _, what in seen] == ["ask", "steers", "turnOver"], (mph, seen)
+        assert 150 - 4.5 * v < seen[0][0] and seen[1][0] < 150 - v and 200 < seen[2][0] < 200 + 4 * v, (mph, seen)
+        assert car.spas.state == "off" and car.torque > 100 and not car.refused and not car.spas.dropped, mph
+
+  def test_the_wheel_follows_without_a_step(self):
+    car = Car(v=25 * MPH, only_tight=True)
+    car.road = bends((120, 170, 1 / 45))
+    car.engage()
+    for _ in range(2500):
+      before = car.angle
+      car.step()
+      assert abs(car.angle - before) < 1.5, (car.at, before, car.angle)
+    assert not car.refused
+
+  def test_an_s_bend_is_one(self):
+    car, seen = self.drive(25 * MPH, bends((150, 190, 1 / 45), (200, 240, -1 / 45), (265, 300, 1 / 45)), 40)
+    assert [what for _, what in seen] == ["ask", "steers", "turnOver"], seen
+
+  def test_every_turn_again(self):
+    car, seen = self.drive(20 * MPH, bends(*((a, a + 40, 0.035 * (-1) ** (a // 200)) for a in range(200, 2000, 200))), 230)
+    assert [what for _, what in seen] == ["ask", "steers", "turnOver"] * 9 and not car.refused, seen
+
+  def test_a_bend_that_came_without_notice_stays_with_torque(self):
+    car = Car(v=25 * MPH, only_tight=True)
+    car.engage().run(3)
+    car.road = lambda x: 1 / 45
+    car.run(10)
+    assert not car.sent and car.torque == 1300
+
+  def test_a_path_that_flickers(self):
+    car = Car(v=25 * MPH, only_tight=True)
+    car.engage()
+    for i in range(6000):                                # tight in 2 of the model's messages of every 10
+      car.road = bends((car.at + 20, car.at + 60, 1 / 45)) if i // 5 % 10 < 2 else bends()
+      car.step()
+    assert not car.sent
+    for i in range(6000):                                # around both limits: never back and forth
+      car.road = bends((car.at + 20, car.at + 60, (0.5 + 0.2 * math.sin(i / 100)) * car.spas.capacity / car.cs.vEgo ** 2))
+      car.step()
+    assert car.happened() == ["ask", "steers"]
+
+  def test_turning_out_of_a_stop(self):
+    for sign in (-1, 1):
+      car = Car(v=0.0, only_tight=True)
+      car.road = lambda x, s=sign: s * 0.12 if x > 1 else 0.0
+      car.engage()
+      car.cc.latActive = False
+      for i in range(500):
+        car.cs.vEgo = min(4.0, i * 0.01)
+        car.cc.latActive = car.cs.vEgo > 0.3
+        car.step()
+      assert car.spas.state == "steer" and car.happened() == ["ask", "steers"] and abs(car.angle) > 80, (car.happened(), car.angle)
+
+  def test_the_driver_ends_it_at_once_in_the_middle_of_a_turn(self):
+    for change in ("brake", "cancel", "hand"):
+      car, _ = self.drive(25 * MPH, bends((150, 400, 1 / 45)), 180 / (25 * MPH))
+      assert car.spas.state == "steer" and abs(car.angle) > 30
+      if change == "brake":
+        car.cs.brakePressed = True
+      elif change == "cancel":
+        car.cc.enabled = car.cc.latActive = False
+      else:
+        car.hand = 200.0
+      n, false = len(car.sent), len(car.false_speeds)
+      car.run(0.03)
+      assert car.spas.state == "cancel" and car.sent[n][1] == 7 and len(car.false_speeds) == false, change
+      car.hand = 0.0
+      car.run(4)                                         # nor again in this bend
+      assert {s for _, s, _ in car.sent[n:]} == {7} and not car.spas.dropped, change
+
+  def test_it_leaves_in_the_middle_of_a_turn(self):
+    car, _ = self.drive(25 * MPH, bends((150, 400, 1 / 45)), 180 / (25 * MPH))
+    car.eps.stat = 1
+    car.run(0.1)
+    assert not car.spas.owns and car.spas.dropped and car.happened()[-1] == "epsLeft"
+    n = car.torque
+    car.run(3)
+    assert car.torque >= n + 295 and car.happened().count("ask") == 1
+
+  def test_torque_comes_back_in_small_steps(self):
+    # nothing was asked for while the angle steered: the car controller begins at 0 and rises by at most 4 of 384 in 10 ms
+    CP = params_of_car()
+    CI = interfaces[CP.carFingerprint](CP)
+    CI.CS.out = SimpleNamespace(steeringAngleDeg=60.0, steeringTorque=0.0, vEgo=11.0, vEgoRaw=11.0)
+    CC = CarControl()
+    out = []
+    for i in range(300):
+      CC.enabled, CC.latActive, CC.actuators.torque = True, i >= 100, 1.0 if i >= 100 else 0.0
+      out.append(CI.apply(CC.as_reader(), i * 10_000_000)[0].torque * 384)
+    assert out[99] == 0 and max(abs(b - a) for a, b in zip(out, out[1:], strict=False)) <= 4.01 and out[-1] > 380
+
+  def test_no_model_no_angle(self):
+    car, _ = self.drive(25 * MPH, bends((150, 190, 1 / 45)), 13.0)
+    assert car.spas.state == "steer"
+    car.road, car.cc.actuators.curvature = None, 0.0     # its messages stop
+    car.run(5)
+    assert car.spas.state == "off" and car.happened()[-1] == "turnOver" and car.torque > 100
+
+  def test_any_error_is_torque(self):
+    for at in (5.0, 13.0):
+      car, _ = self.drive(25 * MPH, bends((150, 400, 1 / 45)), at)
+      steers = car.spas.state == "steer"
+      assert steers == (at > 10)
+      def broken(*args):
+        raise ValueError
+      car.spas.look_ahead = broken
+      n = len(car.sent)
+      car.run(0.05)
+      assert not car.spas.owns and car.spas.dropped == steers and {s for _, s, _ in car.sent[n:]} == ({7} if steers else set())
+      car.run(20)
+      assert car.torque > 1900 and not car.spas.dropped and not car.spas.take_over and car.spas.state == "off"
+      n = len(car.sent)
+      car.run(5)
+      assert len(car.sent) == n
+
+  def test_never_ready_again_after_a_turn(self):
+    # the power steering stays at 7: the first turn by angle, torque for the others, and it isn't asked forever
+    car, seen = self.drive(20 * MPH, bends(*((a, a + 40, 0.035) for a in range(200, 4000, 200))), 450, Eps(again=False))
+    assert seen[1][1] == "steers" and [w for _, w in seen].count("refusedAfter3") <= 3 and car.torque > 5000 and not car.spas.take_over
+    assert car.without <= 105
+
+
 class TestCard(OpenpilotTestCase):
   def test_the_real_card(self):
+    self.card(True)
+
+  def test_the_real_card_before_a_tight_turn(self):
+    self.card(True, only_tight=True)
+
+  def test_the_real_card_on_a_straight_road(self):
+    self.card(False, only_tight=True)
+
+  def card(self, turn, only_tight=False):
     """Engaged at 34 mph with the real card.py: it tells the power steering 0 km/h and asks. No answer: torque again, nothing else changes"""
+    Params().put(ONLY_TIGHT, only_tight, block=True)
     from openpilot.selfdrive.car.card import Car as Card
     packer = CANPacker("hyundai_can_generated")
     CP = params_of_car()
     interface = interfaces[CP.carFingerprint]
     card = Card(CI=interface(CP), RI=interface.RadarInterface(CP))
     card.initialized_prev = True       # no radar to switch off here
-    pm, sent = messaging.PubMaster(['can', 'carControl', 'vehicleParameters']), messaging.sub_sock('sendcan', conflate=False)
+    pm, sent = messaging.PubMaster(['can', 'carControl', 'vehicleParameters', 'modelV2']), messaging.sub_sock('sendcan', conflate=False)
     real, seen, torque = bytes.fromhex("11a60c110e4801"), [], []
     for i in range(400):
       wheels = packer.make_can_msg("WHL_SPD11", 0, {f"WHL_SPD_{w}": 54.0 for w in ("FL", "FR", "RL", "RR")})
@@ -537,6 +719,11 @@ class TestCard(OpenpilotTestCase):
       vp = messaging.new_message('vehicleParameters', valid=True)
       vp.vehicleParameters.stiffnessFactor, vp.vehicleParameters.steerRatio = 1.0, 15.0
       pm.send('vehicleParameters', vp)
+      if i % 5 == 0:
+        md, path = messaging.new_message('modelV2', valid=True), plan(lambda x: 1 / 80 if turn and x > 40 else 0.0, 0.0, 15.0)
+        md.modelV2.orientationRate.t, md.modelV2.orientationRate.z = path.orientationRate.t, path.orientationRate.z
+        md.modelV2.velocity.t, md.modelV2.velocity.x = path.velocity.t, path.velocity.x
+        pm.send('modelV2', md)
       time.sleep(0.003)
       CS, RD = card.state_update()
       CS.canValid = True               # only a few of the car's messages are sent here
@@ -547,6 +734,9 @@ class TestCard(OpenpilotTestCase):
           seen.append((i, m.address, bytes(m.dat)))
         elif m.address == 0x340:
           torque.append((i, int.from_bytes(m.dat[:4], "little") >> 16 & 0x7FF != 1024))
+    if not turn:
+      assert not seen and all(on for i, on in torque if i > 20)
+      return
     false = [i for i, address, dat in seen if address == 0x366]
     assert {dat for _, address, dat in seen if address == 0x366} == {bytes.fromhex("11a60c110e0001")}
     asked = [i for i, address, dat in seen if address == 0x390 and dat[0] & 0xF != 7]
