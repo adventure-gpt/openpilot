@@ -974,6 +974,17 @@ class TestMissingSign(unittest.TestCase):
     for w in (replace(clear, busy=True), replace(clear, leads=((20.0, v - 3.0),)), replace(clear, a_model=-0.8), replace(clear, turn=50.0)):
       assert after(w)[1] == w.a_model
 
+  def test_the_push_with_a_low_speed_set(self):
+    """0x3f 2:50: 20 mph set, nothing ahead, and the push ended at 18 mph. The car was at 16.5 when he pressed the gas"""
+    def asked(v: float, v_set: float, plan: float = 1.0) -> float | None:
+      rule = Approach(ONLY["floor"], DT_MDL)
+      w = replace(known(v, a_model=-0.1, x=v * T, speeds=np.linspace(v, plan * v, len(T)), yaw_rates=np.zeros(len(T))), v_set=v_set, reach=1000.0)
+      return [rule.floor(w) for _ in range(100)][-1]
+    low = asked(7.4, 8.9)
+    assert low is not None and low > 0.2
+    assert asked(7.4, 8.9, plan=0.9) is None, "a model that plans to slow down, as before a turn"
+    assert asked(7.4, 13.4) is None and asked(5.0, 8.9) is None
+
   def test_a_first_guess_from_afar_does_not_stay(self):
     """0c 2:14: from 50 m away the plan's slowest place was 9 m short. Held to that the car stood 12 m before the driver's place, and once more at the line"""
     for start in (7.0, 9.0):

@@ -340,6 +340,11 @@ FLOOR_LEFT = 10.0        # s
 FLOOR_LEFT_DRIVES = 2.5  # m/s that it still drove when it was last seen
 FLOOR_LEFT_SLOW = 4.5    # m/s, in place of FLOOR_SLOW
 FLOOR_LEFT_JERK = 0.8    # m/s^3, in place of FLOOR_JERK
+# With 20 mph set (0x3f 2:50) the push came at 18.5 mph and ended at 18, where it was needed: 16.5 mph and he pressed the gas. So with a low speed set
+# it goes on further down, but only while the model plans to keep its speed: from 5.5 on without that it pushed just before turns
+FLOOR_TOWN = 5.5         # m/s, in place of FLOOR_SPEED
+FLOOR_TOWN_SET = 11.6    # m/s, up to 25 mph set
+FLOOR_TOWN_PLAN = 0.95   # of the speed
 FLOOR_CLEAR = 1.5        # s without any reason
 FLOOR_MODEL = -0.6       # m/s^2, a model that brakes more than this has a reason
 FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the model objects, and none at the first. A plain limit would surge
@@ -1114,6 +1119,8 @@ class Approach:
     self.feels += (w.a_model - self.feels) * self.dt / 1.0
     far, left = min(target, from_here) - w.v >= FLOOR_FAR, self.left > 0.0 and not w.leads
     slowest = (FLOOR_LEFT_SLOW if left else FLOOR_SLOW) if far else FLOOR_SPEED
+    if w.v_set <= FLOOR_TOWN_SET and planned.min() > FLOOR_TOWN_PLAN * w.v:
+      slowest = min(slowest, FLOOR_TOWN)
     reasons = (
       w.v < slowest, w.reach < FLOOR_REACH * w.v, w.busy, any(distance < FLOOR_LEAD * w.v or speed < w.v for distance, speed in w.leads),
       w.hint > FLOOR_HINT and not w.leads,
