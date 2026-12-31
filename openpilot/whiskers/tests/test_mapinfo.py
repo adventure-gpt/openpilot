@@ -617,6 +617,52 @@ class TestRoute(MapTestCase):
                               (97, 550, 24)):
       assert car.drive(x, north, bearing=bearing).highway == (0.0, 0.0), north
 
+  @staticmethod
+  def exit_that_splits(left: str | None = "stop", right: str | None = "stop") -> Town:
+    """An exit whose ramp splits 40 m before the street, as most do"""
+    town = Town()
+    town.road((0, 0), (0, 600), (0, 2000), (0, 3000), name="Freeway", highway="motorway", oneway="yes", maxspeed="65 mph")
+    town.road((0, 600), (60, 800), (80, 1000), (80, 1150), highway="motorway_link", oneway="yes")
+    town.road((80, 1150), (70, 1180), (50, 1200), highway="motorway_link", oneway="yes")
+    town.road((80, 1150), (90, 1180), (110, 1200), highway="motorway_link", oneway="yes")
+    town.road((-400, 1200), (50, 1200), (110, 1200), (500, 1200), name="Elm Street", highway="secondary", maxspeed="30 mph")
+    for x, control in ((70, left), (90, right)):
+      if control is not None:
+        town.node(x, 1180, highway=control, **({"direction": "forward"} if control == "stop" else {"traffic_signals:direction": "forward"}))
+    return town
+
+  def test_the_stop_behind_the_fork_of_an_exit(self):
+    """On 0x20 the map said nothing until the car was past the fork"""
+    for left, right, kind in (("stop", "stop", md.STOP), ("traffic_signals", "traffic_signals", md.SIGNAL), ("stop", "traffic_signals", md.SIGNAL),
+                              ("traffic_signals", None, md.SIGNAL)):
+      car = self.car(self.exit_that_splits(left, right))
+      told = {north: car.drive(80, north, bearing=0, speed=20.0).stops for north in range(1005, 1140, 15)}
+      assert not told[1005], "not at the first look"
+      for north, stops in list(told.items())[2:]:
+        assert len(stops) == 1 and stops[0].kind == kind and stops[0].faces_us, (left, right, north, stops)
+        assert abs(stops[0].distance - (1180 - north)) < 8, (north, stops)
+      assert car.drive(74, 1168, bearing=-20, speed=8.0).stops[0].distance < 20, "its own, behind the fork"
+
+  def test_a_fork_with_a_way_through(self):
+    """One branch leads somewhere else without a stop: maybe the car takes that one"""
+    for control in ("stop", "traffic_signals"):
+      town = self.exit_that_splits(control, control)
+      town.road((80, 1150), (81, 1300), (80, 2000), highway="motorway_link", oneway="yes")
+      car = self.car(town)
+      assert not any(car.drive(80, north, bearing=0, speed=20.0).stops for north in range(1005, 1140, 15)), control
+    car = self.car(self.exit_that_splits("stop", None))
+    assert not any(s.faces_us for north in range(1005, 1140, 15) for s in car.drive(80, north, bearing=0, speed=20.0).stops)
+
+  def test_the_fork_of_an_exit_beside_the_highway(self):
+    """The GPS can have a car on the highway on the ramp beside it, and that isn't where it brakes for the street"""
+    town = self.exit_that_splits()
+    town.ways[1][0][:] = [town.node(*p) for p in ((0, 600), (8, 640), (9, 1000), (80, 1150))]
+    car, on_the_ramp = self.car(town), 0
+    for north in range(640, 1010, 27):
+      assert not car.drive(9, north, bearing=0, speed=27.0).stops, north
+      on_the_ramp += bool(car.mapinfo.previous[0].flags & md.LINK)
+    assert on_the_ramp > 5
+
   def test_a_ramp_with_a_sharp_branch(self):
     """Here the map says which way the ramp goes on, but not which one the car takes"""
     town = self.ramp()

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 
 import numpy as np
@@ -29,6 +29,7 @@ EXIT_REACH = 400.0      # meters
 EXIT_ANGLE = 60.0       # degrees
 EXIT_LOOK = 700.0       # meters of the ramp
 BRANCH_HEADING = 40.0   # degrees: less is a fork or a ramp
+FORK_VIEW = 250.0       # meters of each branch behind a ramp's fork
 SURER = (0, 1, 3, 2)    # by basis, 0 the surest: what the car has seen itself is better than what is only expected
 MERGE = 30.0            # meters: two of a kind this close are one (the signals of a wide intersection)
 
@@ -422,9 +423,51 @@ def onto_highway(pieces: list[Piece], here: float = 0.0, details: md.MapDetails 
   return max(ahead[after].start - here, 0.1), next((limit for limit in limits if limit), 0.0)
 
 
-def surely_on(details: md.MapDetails, at: Match, longitude: float, latitude: float, heading: float) -> bool:
+def stop_past_fork(details: md.MapDetails, pieces: list[Piece], here: float = 0.0) -> Stop | None:
+  """Where a ramp splits before the street, to the left and to the right, follow() ends: nobody knows which way the car goes. What it hears of
+  behind the fork can come too late: on 0x20 a light 34 m behind it. In WhiskersSim a car told 26 m ahead stopped for a red light at the end of a ramp in 7
+  of 12 runs, one told early in all 12.
+  * A light on one of the branches is told if the car has to slow down on each of the others as well: for a light, a stop sign, a yield or the end
+    of the road. Nothing brakes for a light because the map has it: it only helps the camera to be sure of what it sees.
+  * For a stop sign or the end of the road the car does brake, so that is only told if every branch has one within FORK_VIEW: the farthest, and only as
+    sure as the least sure."""
+  last = pieces[-1]
+  if not last.edge.flags & md.LINK or last.end - here >= HORIZON:
+    return None
+  node, arriving = last.edge.b if last.direction > 0 else last.edge.a, heading_at_end(last.edge, last.direction, leaving=False)
+  stops: list[Stop | None] = []
+  lights: list[Stop] = []
+  through = False
+  for other in (details.edge(i) for i in details.at(node)):
+    for d in (1, -1):
+      if (other.a if d > 0 else other.b) != node or other.id == last.edge.id or (d < 0 and other.one_way) or other.rank == md.SERVICE:
+        continue
+      if abs(turn_between(arriving, heading_at_end(other, d, leaving=True))) > U_TURN:
+        continue
+      if not other.flags & md.LINK:
+        return None  # the ramp is over, and the street's own signs are told
+      way = follow(details, Match(other, d, 0.0 if d > 0 else other.length, 0.0), FORK_VIEW)
+      ahead = stops_on(way, 0.0, FORK_VIEW)
+      stop = next((s for s in ahead if s.faces_us or s.road_ends), None)
+      through = through or not (stop is not None or any(s.kind == md.YIELD for s in ahead))
+      stops.append(stop)
+      if stop is not None and stop.kind == md.SIGNAL and stop.faces_us:
+        lights.append(stop)
+  if len(stops) < 2 or through:
+    return None
+  if lights:
+    light = min(lights, key=lambda s: s.distance)
+    return replace(light, distance=last.end - here + light.distance)
+  sure = [s for s in stops if s is not None and s.kind == md.STOP]
+  if len(sure) < len(stops):
+    return None
+  return Stop(last.end - here + max(s.distance for s in sure), md.STOP, all(s.faces_us for s in sure), max((s.basis for s in sure), key=lambda b: SURER[b]),
+              any(s.road_ends for s in sure))
+
+
+def surely_on(details: md.MapDetails, at: Match, longitude: float, latitude: float, heading: float, highway_may: bool = True) -> bool:
   """Whether no street and no other branch of the ramp is so close beside the car's ramp, and going the same way, that it might be on that instead.
-  The highway itself may be."""
+  highway_may: the highway itself may be."""
   near = details.near(latitude, longitude, at.lateral + BESIDE)
   scale = np.array([md.METERS_PER_DEGREE * math.cos(math.radians(latitude)), md.METERS_PER_DEGREE])
   starts, ends = (near.start - (longitude, latitude)) * scale, (near.end - (longitude, latitude)) * scale
@@ -435,7 +478,7 @@ def surely_on(details: md.MapDetails, at: Match, longitude: float, latitude: flo
   beside = (np.linalg.norm(starts + t[:, None] * along, axis=1) <= at.lateral + BESIDE) & (off <= BESIDE_ANGLE)
   others = (details.edge(int(i)) for i in set(near.edge[beside]) - {at.edge.id})
   start, end = (at.edge.a, at.edge.b) if at.direction > 0 else (at.edge.b, at.edge.a)
-  return all(highway(e) or (e.flags & md.LINK and (e.b == start or e.a == end)) for e in others)
+  return all((highway_may and highway(e)) or (e.flags & md.LINK and (e.b == start or e.a == end)) for e in others)
 
 
 def line_of(pieces: list[Piece]) -> tuple[np.ndarray, np.ndarray]:
