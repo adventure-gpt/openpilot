@@ -31,6 +31,11 @@ class TestSteadyFollow(OpenpilotTestCase):
   def test_it_drives_off(self):
     assert after([27.0] * 200 + list(np.linspace(27.0, 31.0, 80)), planned=0.8) == 0.8
 
+  def test_we_have_to_catch_up(self):
+    """After a bend, behind a car that is steadily 4 m/s faster: drive 00000021, 10:31, where the driver pressed the gas"""
+    assert after([31.0] * 100, planned=0.9) == 0.9
+    assert after([27.4] * 100, planned=0.9) < 0.2  # hardly slower: that is sway
+
   def test_never_more_and_never_less_braking(self):
     rng = np.random.default_rng(3)
     rule = SteadyFollow(True, DT_MDL)
