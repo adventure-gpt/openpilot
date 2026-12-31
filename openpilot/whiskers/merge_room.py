@@ -7,7 +7,8 @@ only knows cars in our lane.
 * A lane has just begun on our right: the edge of the road was next to our lane, a shoulder away at most, and is suddenly further out.
 * The radar has a car there, ahead of us and slower. It came from further out and is getting nearer, and it isn't slowing down.
 * Then ours eases off so that it is GAP behind when that car is in: never harder than MOST, and no more than SHED slower altogether. It ends when that car
-  is the one we follow, moves away again, is passed, or after PATIENCE. Not for one that we would pass anyway or that is beside us already.
+  is the one we follow, moves away again, is passed, brakes to let us go, or after PATIENCE. Not for one that we would pass anyway or that is beside us
+  already, and not while we pass another one: ours would stay beside that one just when it comes over.
 
 Counted in the full logs of four drives, 199 min above 40 mph: see docs/whiskerspilot/APPROACH.md. Never tried in a car.
 """
@@ -42,6 +43,13 @@ NEARER = 0.35            # m that it has come nearer since
 AWAY = 0.8               # m that it may move back out
 SLOWER = 1.5             # m/s than we are
 SLOWS = 1.0              # m/s that it may have lost: a car that brakes there wants to leave or lets us go
+STAYS = 3.0              # m to the right: still on its own lane. If it has lost...
+LETS_GO = 1.5            # ...so many m/s since it was fastest, it waits for a gap, and ours goes on
+OUT = 13.0               # m to the right up to which another one counts that is nearer: it is still on the ramp...
+OUT_FOR = 0.2            # s
+COMES = 0.15             # ...and has come nearer by so many m
+CLEAR = 13.0             # m that we drive from its rear bumper to a gap behind us: two cars and 3 m
+PASSING = 6.0            # s in which we would have passed it. If it takes longer, easing off lets both go first
 GAINS = 1.0              # m/s^2 at most that it is taken to speed up with...
 GAINS_FOR = 2.0          # ...for so many s
 SMOOTH = 0.15            # of a new report
@@ -81,7 +89,7 @@ class Car:
   """One of the radar's objects on our right"""
   def __init__(self, right: float, speed: float):
     self.right = self.first = self.nearest = right
-    self.speed = self.speed_first = speed
+    self.speed = self.speed_first = self.fastest = speed
     self.ahead = 0.0
     self.age = self.missed = 0.0
 
@@ -93,12 +101,16 @@ class Car:
     self.speed += SMOOTH * (speed - self.speed)
     if self.age < 0.2:  # where it began, without the first report's noise
       self.first = self.nearest = self.right
-      self.speed_first = self.speed
+      self.speed_first = self.fastest = self.speed
+    self.fastest = max(self.fastest, self.speed)
     self.nearest = min(self.nearest, self.right)
 
   def comes(self) -> bool:
     return self.age >= SEEN_FOR and self.first >= FROM and self.right < self.first - NEARER and self.right < self.nearest + AWAY and \
            self.speed > self.speed_first - SLOWS
+
+  def lets_go(self) -> bool:
+    return self.right > STAYS and self.speed < self.fastest - LETS_GO
 
 
 class Merging:
@@ -107,6 +119,8 @@ class Merging:
     self.dt = dt
     self.ramp = Ramp()
     self.cars: dict[int, Car] = {}
+    self.near: dict[int, Car] = {}  # the same ones and those further out
+    self.passes = 0.0  # s until we are past one of them. The radar loses it once it is beside us
     self.reset()
 
   def reset(self) -> None:
@@ -114,17 +128,33 @@ class Merging:
     self.spent = self.began_at = 0.0
     self.done: set[int] = set()
 
-  def watch(self, line: float, edge: float, sure: float, points: list[tuple[int, float, float, float]] | None) -> bool:
+  def watch(self, v_ego: float, line: float, edge: float, sure: float, points: list[tuple[int, float, float, float]] | None) -> bool:
     """points: track, m ahead, m to the right of our path, m/s. None: no new report. Also while the driver has the speed"""
     ramp = self.ramp.update(self.dt, line, edge, sure)
-    for car in self.cars.values():
+    for car in (*self.cars.values(), *self.near.values()):
       car.missed += self.dt
     for track, ahead, right, speed in points or ():
-      if 0.0 < ahead < AHEAD + 15.0 and -SIDE[0] < right < SIDE[1] + 2.0 and speed > MIN_SPEED / 2:
-        self.cars.setdefault(track, Car(right, speed)).update(self.dt, ahead, right, speed)
-    self.cars = {track: car for track, car in self.cars.items() if car.missed < LOST}
+      if 0.0 < ahead < AHEAD + 15.0 and -SIDE[0] < right < OUT and speed > MIN_SPEED / 2:
+        for cars in (self.cars, self.near) if right < SIDE[1] + 2.0 or track in self.cars else (self.near,):
+          cars.setdefault(track, Car(right, speed)).update(self.dt, ahead, right, speed)
+    self.cars, self.near = ({track: car for track, car in cars.items() if car.missed < LOST} for cars in (self.cars, self.near))
     self.done &= self.cars.keys()
+    self.passes = max([self.passes - self.dt, 0.0] + [t for car in self.near.values() if (t := self.until_past(v_ego, car)) < PASSING])
     return ramp
+
+  @staticmethod
+  def on_the_ramp(car: Car) -> bool:
+    return car.age >= OUT_FOR and (SIDE[0] < car.right < SIDE[1] or SIDE[1] <= car.right < min(car.first - COMES, car.nearest + AWAY))
+
+  def until_past(self, v_ego: float, car: Car) -> float:
+    """s until that car is behind us. inf: we don't pass it, or it is far enough ahead to make room for"""
+    faster = v_ego - car.speed
+    passed = self.on_the_ramp(car) and faster > SLOWER and car.ahead < max(AHEAD_TIME * v_ego, PASSES * faster)
+    return (car.ahead + CLEAR) / faster if passed else math.inf
+
+  def waits_for(self, v_ego: float, ahead: float) -> bool:
+    """Is a nearer one still further out? Then that one decides: we make room for it as soon as it is on the lane beside ours, or pass it"""
+    return any(SIDE[1] <= car.right and car.ahead < ahead - 3.0 and v_ego - car.speed > SLOWER and self.on_the_ramp(car) for car in self.near.values())
 
   def need(self, v_ego: float, car: Car) -> float:
     gains = min(max((car.speed - car.speed_first) / max(car.age, 1.0), 0.0), GAINS) * GAINS_FOR
@@ -135,15 +165,15 @@ class Merging:
     """The acceleration it wants, or None. follows: m to the car we follow, inf for none"""
     car = self.cars.get(self.track) if self.track is not None else None
     if car is not None and (self.spent > PATIENCE or not SIDE[0] / 2 < car.right < SIDE[1] or car.right > car.nearest + AWAY or
-                            follows < car.ahead + 3.0 or car.ahead < SPARE):
+                            car.lets_go() or follows < car.ahead + 3.0 or car.ahead < SPARE):
       self.done.add(self.track)
       car = None
     if car is None:
       self.track = None
-      if ramp and v_ego > MIN_SPEED:
+      if ramp and v_ego > MIN_SPEED and self.passes <= 0.0:
         found = [(car.ahead, track) for track, car in self.cars.items() if track not in self.done and car.comes() and SIDE[0] < car.right < SIDE[1] and
                  AHEAD_TIME * v_ego < car.ahead < AHEAD and follows > car.ahead + 3.0 and v_ego - car.speed > SLOWER and
-                 car.ahead / (v_ego - car.speed) > PASSES]
+                 car.ahead / (v_ego - car.speed) > PASSES and not self.waits_for(v_ego, car.ahead)]
         if found:
           self.track, self.spent, self.began_at = min(found)[1], 0.0, v_ego
           car = self.cars[self.track]
@@ -183,7 +213,7 @@ class MergeRoom:
       if sm.updated['radarTracks'] and sm.valid['radarTracks']:
         path_x, path_y = list(model.position.x), list(model.position.y)
         points = [(p.trackId, p.dRel, -p.yRel - float(np.interp(p.dRel, path_x, path_y)), v_ego + p.vRel) for p in sm['radarTracks'].points]
-    self.ramp = self.merging.watch(line, edge, sure, points)
+    self.ramp = self.merging.watch(v_ego, line, edge, sure, points)
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     self.watch(sm, v_ego)
