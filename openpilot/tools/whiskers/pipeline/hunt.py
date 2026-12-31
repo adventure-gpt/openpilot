@@ -54,6 +54,7 @@ ORDINARY = {  # said because the driver did something, or on the screen only
 START = 90.0  # s that count as the start of a drive
 LATE_FRAME = 60.0  # ms. At 20 pictures a second one is 50 ms, a late one 67
 DRIVEN = 25.0  # km with WhiskersPilot driving
+MOVED = 0.1    # km. Less is a check in the driveway, not a drive
 
 # The simulator starts from a version's defaults, as on a new device. On 2026-12-30 the car had 27 other settings, and all that had been compared until then
 # was a car that nobody drives. So whatever the car has and a version's defaults don't is passed on.
@@ -388,11 +389,16 @@ def screen(folder: Path, most: int = 6) -> dict | None:
 
 def drives(db, say=print) -> None:
   HOME.mkdir(parents=True, exist_ok=True)
-  known = read(HOME / "seen.json", {}).get("drive", "")
+  before = read(HOME / "seen.json", {})
+  known, waiting = before.get("drive", ""), set(before.get("parked", []))
   newest = (db.execute("select max(drive) from drives").fetchone() or ("",))[0] or ""
-  fresh = [r[0][:8] for r in db.execute("select drive from drives where drive > ? order by drive", (known,))]
+  new = [(name, km or 0.0) for name, km in db.execute("select drive, km from drives order by drive") if name > known or name in waiting]
+  fresh = [name[:8] for name, km in new if km >= MOVED]
+  parked = [name for name, km in new if km < MOVED]  # asked about again: the minutes in which it drives off may still be on their way
   say(f"new drives: {', '.join(fresh) or 'none'}")
-  for kind, count, times, early in nags(db, known) if fresh else []:
+  if still := [name[:8] for name in parked if name > known]:
+    say(f"  only parked so far: {', '.join(still)}")
+  for kind, count, times, early in nags(db, min(known, fresh[0])) if fresh else []:
     say(f"  {kind}: {times} times in {count} of them" + (f", {early} at the start" if early else ""))
   seen = read(HOME / "screen.json", {})
   try:
@@ -406,4 +412,4 @@ def drives(db, say=print) -> None:
       worst = found["worst"]
       say(f"  screen in {name}: {found['late']:g} % of the frames late, {found['minutes'][worst]:g} % in minute {worst}, {found['work']:g} ms of work each")
   write(HOME / "screen.json", seen)
-  write(HOME / "seen.json", {"drive": newest})
+  write(HOME / "seen.json", {"drive": newest, "parked": parked[-20:]})

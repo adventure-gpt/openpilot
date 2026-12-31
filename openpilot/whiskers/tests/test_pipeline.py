@@ -1263,6 +1263,27 @@ class TestHunt(Temporary):
     self.assertEqual(hunt.settings(self.db, self.said.append), ["WhiskersMapCurves"])
     self.assertEqual(hunt.driven_with(self.db), {"WhiskersMapCurves": 30.0})
 
+  def test_a_check_in_the_driveway_is_no_new_drive(self):
+    """0x25 of 2026-12-30: ten minutes in park, and three sessions set out to review it."""
+    self.enterContext(mock.patch.object(hunt.archive, "root", return_value=self.tmp))
+    add = "insert into drives(drive, km) values(?, ?)"
+    self.db.execute(add, ("00000001--a", 12.0))
+    self.db.execute(add, ("00000002--b", 0.0))
+    hunt.drives(self.db, self.said.append)
+    self.assertEqual(self.said, ["new drives: 00000001", "  only parked so far: 00000002"])
+    self.said.clear()
+    hunt.drives(self.db, self.said.append)
+    self.assertEqual(self.said, ["new drives: none"])
+    self.said.clear()
+    self.db.execute("update drives set km = 3 where drive = '00000002--b'")  # the rest of it has arrived
+    alert = json.dumps({"text": "whiskersIce/warning"})
+    self.db.execute("insert into events(drive, minute, second, kind, facts) values('00000002--b', 0, 15, 'alert', ?)", (alert,))
+    hunt.drives(self.db, self.said.append)
+    self.assertEqual(self.said, ["new drives: 00000002", "  whiskersIce/warning: 1 times in 1 of them, 1 at the start"])
+    self.said.clear()
+    hunt.drives(self.db, self.said.append)
+    self.assertEqual(self.said, ["new drives: none"])
+
   def test_nags(self):
     for drive in ("00000001--a", "00000002--b", "00000003--c"):
       for minute, kind in ((0, "whiskersIce/warning"), (3, "steerOverride/overrideLateral")):
