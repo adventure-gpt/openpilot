@@ -389,8 +389,8 @@ class TestSeenStops(OpenpilotTestCase):
             self.assertFalse(any(drive.asked))
 
   def test_a_tap_ends_a_stop_for_what_was_just_seen(self):
-    """A light that only the camera has, and only for a moment, or that isn't red: that may be a mistake, and a tap ends it"""
-    for lamp, seen, stops in (("red", 2.0, True), ("red", 0.7, False), ("yellow", 2.0, False)):
+    """A light that only the camera has, and only for a moment: that may be a mistake, and a tap ends it. A yellow one is like a red one"""
+    for lamp, seen, stops in (("red", 2.0, True), ("red", 0.7, False), ("yellow", 2.0, True), ("yellow", 0.7, False)):
       drive, there = Told(13.0), (55.0, {"lamp": lamp})
       drive.run(seen, there)
       self.assertIsNotNone(drive.source.active, (lamp, seen))
