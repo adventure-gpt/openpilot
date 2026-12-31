@@ -304,6 +304,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"NavGeocoder", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | photon | nominatim
     {"NavLastPosition", {PERSISTENT | DONT_LOG, JSON}},
     {"NavRecents", {PERSISTENT | DONT_LOG, JSON}},
+    {"NavTripGoesOn", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"NavUnfinishedTrip", {PERSISTENT | DONT_LOG, JSON}},  // see navigation/unfinished_trip.py
     {"NavRoutingProvider", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | valhalla | offline
     {"NavStatus", {CLEAR_ON_MANAGER_START, JSON}},

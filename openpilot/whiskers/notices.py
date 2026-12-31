@@ -22,6 +22,7 @@ from openpilot.whiskers.sign_camera_off import SignCameraOff
 from openpilot.whiskers.speed_chime import SpeedChime
 from openpilot.whiskers.stop_ahead import StopAhead
 from openpilot.whiskers.tight_turn import TightTurnWarning, YourTurn
+from openpilot.whiskers.trip_goes_on import TripGoesOn
 from openpilot.whiskers.video_stopped import VideoStopped
 from openpilot.whiskers.wifi_sign_in import WifiSignIn
 
@@ -50,6 +51,7 @@ SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersGreenLight", GreenLight),
   ("WhiskersFullStop", WaitingForGas),
   ("WhiskersBookmarkNotes", ListeningNotice),
+  ("WhiskersContinueTrip", TripGoesOn),
   ("WhiskersWifiCheck", WifiSignIn),
 )
 
