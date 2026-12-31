@@ -23,7 +23,7 @@ from openpilot.whiskers.tests.test_ops_improvements import CLIP, FILM, made_up
 HOST = "pc.example.ts.net:8443"
 NAME, PASSWORD, ORIGIN = "someone@example.com", "correct horse battery", f"https://{HOST}"
 OURS, THEIRS = "aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"
-DATA = ("/api/hardware", "/api/improvements", "/media/a-1-1-0123456789.mp4",
+DATA = ("/api/hardware", "/api/goals", "/api/improvements", "/media/a-1-1-0123456789.mp4",
         "/api/overview", "/api/plans", "/api/search?q=tulip", f"/api/chat?id=claude:{OURS}", "/api/plan?name=x", "/api/log?run=a/b&check=c", "/api/account")
 
 
@@ -43,7 +43,7 @@ class TestPublic(unittest.TestCase):
       plan = self.tmp / "claude" / "plans" / f"{session}-drafts" / "a.md"
       plan.parent.mkdir(parents=True)
       plan.write_text(f"# tulip plan of {project}\n")
-    self.enterContext(mock.patch.multiple(server.progress, look=mock.Mock(return_value={}), tests=dict))  # not the real branches
+    self.enterContext(mock.patch.multiple(server.progress, look=mock.Mock(return_value={}), tests=dict, device=dict, fetch=mock.Mock()))
     ops = server.Ops(sources.Sources(self.tmp / "claude", self.tmp / "dsh", Redactor(), chosen=self.tmp / "chosen.json"), port=0)
     ops.branches, ops.gaming = (list), (lambda: False)
     for path in (self.tmp / "claude" / "projects").glob("*/*.jsonl"):

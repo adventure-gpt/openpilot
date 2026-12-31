@@ -66,7 +66,7 @@ class PageCase(unittest.TestCase):
     (self.claude / "plans" / f"{BUSY}-drafts" / "a.md").write_text("# The tulip plan\n\n## Steps\n1. **Dig**\n")
     shutil.copytree(server.WEB, self.web)
     self.enterContext(mock.patch.object(improvements, "FOLDER", made_up(self.tmp / "improvements")))
-    self.enterContext(mock.patch.multiple(progress, look=mock.Mock(return_value={}), tests=dict))  # not the real branches
+    self.enterContext(mock.patch.multiple(progress, look=mock.Mock(return_value={}), tests=dict, device=dict, fetch=mock.Mock()))  # not the real branches
     files = {k: self.web / v.name if v.parent == server.WEB else v for k, v in server.FILES.items()}
     self.enterContext(mock.patch.multiple(server, WEB=self.web, FILES=files))
     self.enterContext(mock.patch.object(server.gate, "EVIDENCE", self.tmp / "evidence"))
@@ -464,45 +464,97 @@ class TestPage(PageCase):
     self.assertEqual(asked, [])  # the overview knows nothing of them
     self.page.click("nav a[data-page=improvements]")
     self.page.wait_for_selector(".better")
-    self.assertEqual(self.page.locator(".better h4").all_text_contents(), ["In the car", "No stop for nothing", "Nothing to see"])  # the car first
-    parts = self.page.locator("h3.how").all_text_contents()
-    self.assertEqual(parts, ["In your car now1", "Next version1", "Being built and tested1", "Every change, by version"])
-    self.assertEqual(self.page.locator(".version code").all_text_contents(), ["0123456ab", "123456abc"])
-    self.assertIn("No stop for nothing", self.page.locator(".version.next").inner_text())  # what the next one brings
-    self.assertIn("It may stop there.", self.page.locator(".beware").inner_text())  # not in the car yet
-    self.assertIn("It waits for nobody.", self.page.locator(".beware").inner_text())  # just because it is in the car
-    self.assertIn("Switched on for your drives", self.page.locator(".better").first.inner_text())
+    names = lambda: self.page.locator(".better > summary h4").all_text_contents()  # noqa: E731
+    parts = lambda: self.page.locator(".betters section > h3.how").all_text_contents()  # noqa: E731
+    self.assertEqual(names(), ["In the car", "No stop for nothing", "Nothing to see"])  # what is in the car first
+    self.assertEqual(parts(), ["Just landed1", "Coming next1", "Being built and tested1"])
+    self.assertEqual(self.page.locator(".pill").all_text_contents(), ["In your car", "Comes with home7", "Being tested"])
+    self.assertIn("A test version, not for the road. The last one for driving was fedcba987.", self.page.locator(".version.trial").inner_text())
+    self.assertEqual(self.page.locator(".version.next summary").all_text_contents(), ["1. home71 new", "2. home81 new"])
+    self.page.click("#build-home7 > summary")
+    self.assertIn("No stop for nothing", self.page.locator("#build-home7").inner_text())  # what the next one brings
+    self.page.click("#build-home8 > summary")
+    self.assertIn("It parks (no entry yet)", self.page.locator("#build-home8").inner_text())
+    self.page.click("#doubts > summary")
+    self.assertIn("The 3X has another one.", self.page.locator(".doubts").inner_text())
+    self.assertIn("In the car.", self.page.locator(".doubts").inner_text())  # its words are older than a drive
+    self.page.click("#beware > summary")
+    self.assertIn("It may stop there.", self.page.locator("#beware").inner_text())  # not in the car yet
+    self.assertIn("It waits for nobody.", self.page.locator("#beware").inner_text())  # just because it is in the car
     self.page.click("#part-now > summary")
     self.assertEqual(self.page.locator(".busy").all_text_contents()[0][:4], "busy")  # who is at work
     self.page.wait_for_timeout(300)
     self.assertLessEqual(len(set(asked)), 1)  # closed: only the small picture
-    self.page.click(".better:has-text('No stop for nothing') summary")
+    self.assertNotIn("It stopped at a corner.", self.page.inner_text("#list"))  # nor the long text
+    self.page.click(".better:has-text('No stop for nothing') > summary")
     self.assertEqual(self.page.locator(".inside .tags .kind").all_text_contents(), ["REAL DRIVE", "SIM", "REAL DRIVE", "SIM", "SCREEN"])
+    self.page.click("#how-a > summary")
+    self.assertIn("It stopped at a corner.", self.page.inner_text("#how-a"))
     self.assertFalse([u for u in asked if u.endswith(".mp4")])
     self.assertTrue(self.page.evaluate("""(() => { document.querySelectorAll('.play')[1].click();
       const v = document.querySelector('video'); return v.muted && v.playsInline && v.controls; })()"""))
     self.page.wait_for_selector(".failed:has-text('Try it again')")  # the made-up one is no film
     self.assertEqual((self.page.locator(".play").count(), len([u for u in asked if u.endswith(".mp4")]) > 0), (3, True))
-    self.page.click(".choice button:has-text('Night')")
-    self.assertEqual(self.page.locator(".better").count(), 1)
-    self.page.click(".better summary")
-    self.assertIn("There is no picture of this.", self.page.locator(".better").inner_text())
-    self.page.click(".choice button:has-text('All')")
-    self.assertEqual(self.page.locator(".better[open]").count(), 2)  # they stay open
-    self.assertEqual(self.page.locator(".better[open] .inside").count(), 2)
-    self.page.click(".jumps button:has-text('being tested')")
-    self.assertEqual(self.page.evaluate("document.activeElement.id"), "part-testing")
+    self.page.select_option("select[aria-label=Topic]", "night")
+    self.assertEqual(names(), ["Nothing to see"])
+    self.page.click(".better > summary")
+    self.page.select_option("select[aria-label=Topic]", "")
+    self.assertEqual(self.page.locator(".better[open] > .inside").count(), 2)  # they stay open
+    self.page.click(".filters button:has-text('Coming next')")
+    self.assertEqual((names(), parts()), (["No stop for nothing"], ["Coming next1"]))
+    self.page.click(".filters button:has-text('All')")
+    self.page.select_option("select[aria-label=Order]", "topic")
+    self.assertEqual(parts(), ["Stops1", "Night1", "Screen1"])
+    self.page.select_option("select[aria-label=Order]", "version")
+    self.assertEqual((names()[0], parts()[0], len(parts())), ("No stop for nothing", "home71", 3))
+    self.page.select_option("select[aria-label=Order]", "new")
     self.page.fill("#search input", "to see")
-    self.assertEqual(self.page.locator(".better").count(), 1)
+    self.assertEqual((names(), parts()), (["Nothing to see"], ['Fits "to see"1']))
     self.page.fill("#search input", "")
+    self.page.click("#log > summary")
     for title, inside in (("asked", "Kept as it is."), ("found", "It nods at the end"),
                           ("version-0123456ab", "Rolls through the corner"), ("branch-whiskerspilot-idea", "not in your car")):  # fmt: skip
       self.page.click(f"#{title} > summary")
       self.assertIn(inside, self.page.locator(f"#{title}").inner_text())
     self.shot("improvements")
-    self.page.click(".better[open]:has-text('No stop for nothing') summary")
+    self.page.click(".better[open]:has-text('No stop for nothing') > summary")
     self.page.click(".ask button")  # from the wish to what became of it
-    self.assertEqual(self.page.evaluate("[document.activeElement.id, document.activeElement.open]"), ["better-a", True])
+    self.page.wait_for_selector("#better-a[open]:focus")
+
+  def test_a_long_list_shows_the_newest_first_and_the_rest_when_asked(self):
+    file = self.tmp / "improvements" / "improvements.json"
+    value = json.loads(file.read_text(encoding="utf-8"))
+    value["items"] += [value["items"][1] | {"id": f"x{n}", "title": f"Number {n}"} for n in range(20)]
+    file.write_text(json.dumps(value), encoding="utf-8")
+    state = file.with_name(improvements.STATE)
+    now = json.loads(state.read_text(encoding="utf-8"))
+    now["status"] |= {f"x{n}": "car" for n in range(20)}
+    now["since"] |= {f"x{n}": NOW - 100 * (20 - n) for n in range(20)}
+    state.write_text(json.dumps(now), encoding="utf-8")
+    self.open()
+    self.page.click("nav a[data-page=improvements]")
+    self.page.wait_for_selector(".better")
+    landed = self.page.locator(".betters section:has(#part-landed) h4").all_text_contents()
+    self.assertEqual(landed, [f"Number {n}" for n in (19, 18, 17, 16, 15, 14)])
+    self.assertEqual(self.page.locator(".betters section:has(#part-earlier) h4").count(), 6)
+    self.page.click(".betters section:has(#part-earlier) .more")
+    self.assertEqual(self.page.locator(".betters section:has(#part-earlier) h4").count(), 15)
+
+  def test_the_big_ones_have_bars(self):
+    self.open()
+    self.page.wait_for_selector("#detail .goal")  # beside the list, where nothing was
+    self.assertEqual(self.page.locator("#list .goals").is_visible(), False)
+    self.assertEqual(self.page.inner_text("#detail .goal-line"), "Drives by itself\n1 of 3 in your car")
+    self.assertEqual(self.page.get_attribute("#detail .track", "aria-label"), "1 driven with, 1 built, comes next, 1 not begun")
+    self.page.click("#detail .goal > summary")
+    self.assertEqual(self.page.locator("#detail .pieces .meta").all_text_contents(), ["driven with", "built, comes next", "waits for your yes"])
+    self.shot("goals")
+    self.page.click("#detail .pieces button:has-text('Stops')")
+    self.page.wait_for_selector("#better-a[open]:focus")
+    self.page.set_viewport_size({"width": 390, "height": 844})
+    self.page.goto(self.url)
+    self.page.wait_for_selector("#list .goal")
+    self.assertTrue(self.page.locator("#list .track").is_visible())
 
   def test_hardware_adds_up_what_is_chosen(self):
     self.open()

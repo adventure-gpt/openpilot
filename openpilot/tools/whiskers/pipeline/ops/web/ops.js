@@ -88,6 +88,7 @@ function route() {
   if (at.page === "search" && !samePage) search();
   if (at.page === "plans") loadPlans();
   if (at.page === "improvements") loadBetter();
+  if (at.page === "sessions") loadGoals();
   if (at.page === "hardware") loadGear();
   document.body.classList.toggle("reading", Boolean(at.id));
   draw(true);
@@ -118,6 +119,7 @@ function sessionList(words) {
   const out = [chips], attention = rows("attention"), assistant = rows("assistant"), failed = rows("failed"), earlier = rows("earlier");
   if (attention.length) out.push(part("Needs you", attention.length), ...attention.map(sessionRow));
   else if (!words) out.push(el("p", {className: "calm"}, "Nothing needs you right now."));
+  if (!words) out.push(goalBars());
   if (assistant.length) out.push(part("Needs the assistant", assistant.length, "not you"), ...assistant.map(sessionRow));
   if (failed.length) out.push(part("Failed", failed.length), ...failed.map(sessionRow));
   for (const [where, title, note] of [["working", "Working"], ["limit", "Stopped by a usage limit", "nothing to decide"]])
@@ -192,11 +194,14 @@ function searchList() {
 
 // *** what got better: clips from the simulator and from real drives. Nothing of a clip is loaded before it is wanted ***
 
-const HOW = {car: "In your car now", live: "Live on your phone and PC", next: "Next version", testing: "Being built and tested", open: "Not solved yet", later: "Planned for later"};
+const HOW = {car: "In your car now", back: "Not in the test version, back with the next one", live: "Live on your phone and PC", next: "In the next versions", testing: "Being built and tested", open: "Not solved yet", later: "Planned for later"};
 const TOPICS = {stops: "Stops", cars: "Cars ahead", turns: "Steering", route: "Navigation", night: "Night", screens: "Screen", cloud: "Cloud and phone", workshop: "Workshop"};
-const SHORT = {car: "in your car", live: "live", next: "next", testing: "being tested", open: "not solved", later: "for later"};
+const SHORT = {car: "in your car", back: "back with the next version", live: "live", next: "next", testing: "being tested", open: "not solved", later: "for later"};
+const KINDS = [["", "All", []], ["car", "In your car", ["car", "live"]], ["next", "Coming next", ["next", "back"]], ["testing", "Being tested", ["testing"]], ["open", "Not solved or later", ["open", "later"]]];
+const VIEWS = {new: "Newest first", topic: "By topic", version: "By version"};
 const RUN = {passed: "Its tests passed", failed: "Its tests failed", running: "Its tests are running"};
-let better = null, betterSign = "", only = "";  // only: a topic
+let better = null, betterSign = "", only = "", kind = "", view = "new", target = "";  // only: a topic, kind: of KINDS, target: the improvement one wants to see
+const wide = new Set();  // the parts that show all they have
 const opened = new Set();  // the improvements that are open, also after a filter
 
 async function loadBetter() {
@@ -251,24 +256,32 @@ function clips(g) {
 
 const goTo = (id) => { const there = $(id); there.scrollIntoView({block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); there.focus({preventScroll: true}); };
 
-// Closed it is a line with a small picture, so that all of them can be seen at a glance. Its clips' pictures aren't loaded before it is opened
+// What one wants to know about it at a glance
+const stands = (i) => i.status === "car" ? (i.driven ? "In your car" : "In your car, not driven yet") : i.status === "next" && i.comes ? `Comes with ${i.comes}` :
+  {live: "Live", next: "Comes next", back: "Back with the next version", testing: "Being tested", open: "Not solved yet", later: "Planned for later"}[i.status];
+const dated = (t) => !t ? "" : new Date(t * 1000).toDateString() === new Date().toDateString() ? `today, ${hour(t)}` : new Date(t * 1000).toLocaleDateString([], {month: "short", day: "numeric"});
+
+// Closed it is small, so that many can be seen at a glance. The words and clips are inside, and aren't loaded before it is opened
 function card(i) {
   const shown = i.groups.flatMap((g) => g.clips), moving = shown.filter((c) => c.src), pick = moving[moving.length - 1] || shown[shown.length - 1];
   const kinds = ["REAL DRIVE", "SIM", "SCREEN"].filter((k) => shown.some((c) => c.kind.split(" + ").includes(k)));
   const thumb = el("img", {loading: "lazy", decoding: "async", alt: "", width: 640, height: 400});
   if (pick?.kind === "SCREEN") thumb.className = "whole";
   if (pick) thumb.src = `/media/${pick.poster}`;
-  const box = el("details", {className: "better", id: `better-${i.id}`, tabIndex: -1, open: opened.has(i.id)}, el("summary", {}, pick ? el("span", {className: "thumb"}, thumb) : "",
-    el("span", {className: "gist"}, el("h4", {}, i.title), el("span", {className: "short"}, i.short), i.switched ? el("span", {className: "off"}, `${["next", "testing"].includes(i.status) ? "Will be switched" : "Switched"} ${i.switched} for your drives`) : "",
-      kinds.length ? el("span", {className: "tags"}, ...kinds.map(badge)) : "")));
+  const box = el("details", {className: "better", id: `better-${i.id}`, tabIndex: -1, open: opened.has(i.id)}, el("summary", {}, el("span", {className: `thumb${pick ? "" : " none"}`}, pick ? thumb : TOPICS[i.topic], kinds.length ? el("span", {className: "tags"}, ...kinds.map(badge)) : ""),
+    el("span", {className: "gist"}, el("h4", {}, i.title), el("span", {className: "short"}, i.short), el("span", {className: "stand"}, el("b", {className: `pill is-${i.status}`}, stands(i)), i.since ? el("span", {}, dated(i.since)) : ""))));
   const fill = () => {
     if (box.children.length > 1) return;
-    box.append(el("div", {className: "inside"}, el("p", {}, i.what), el("p", {className: "result"}, i.result), ...i.groups.map(clips),
-      shown.length ? "" : el("p", {className: "meta"}, "There is no picture of this."), el("p", {className: "meta"}, i.proof), i.commits?.length ? el("p", {className: "meta"}, `Came with ${i.commits.join(", ")}.`) : ""));
+    const later = ["next", "testing", "back"].includes(i.status);
+    box.append(el("div", {className: "inside"}, el("p", {className: "result"}, i.result), i.switched ? el("p", {className: "off"}, `${later ? "Will be switched" : "Switched"} ${i.switched} for your drives.`) : "", ...i.groups.map(clips),
+      folded(`how-${i.id}`, "How it works, and how it was checked", "", () => [el("p", {}, i.what), el("p", {}, i.proof, i.overtaken ? " Since this was written, the car has been driven with it." : ""),
+        i.commits?.length ? el("p", {className: "meta"}, `Came with ${i.commits.join(", ")}.`) : ""])));
   };
   if (box.open) fill();
-  box.firstChild.addEventListener("click", fill);  // toggle comes a moment later, and one would see it grow twice
-  box.addEventListener("toggle", () => {
+  // toggle comes a moment later: one would see it grow twice, and a filter pressed right after it would close it again
+  box.firstChild.addEventListener("click", () => { fill(); opened[box.open ? "delete" : "add"](i.id); });
+  box.addEventListener("toggle", (e) => {
+    if (e.target !== box) return;
     opened[box.open ? "add" : "delete"](i.id);
     if (box.open) fill(); else for (const v of box.querySelectorAll("video")) v.pause();
   });
@@ -278,13 +291,31 @@ function card(i) {
 const tested = (t) => t ? el("a", {href: t.link, target: "_blank", rel: "noreferrer", className: `run ${t.state}`}, RUN[t.state]) : "";
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-function versionNow(status, items) {
-  const v = better[status];
-  if (!v) return status === "next" && better.car ? el("div", {className: "version"}, el("h3", {}, "Next version"), el("p", {}, "None is chosen yet. What is being built is below.")) : "";
-  const brings = items.filter((i) => i.status === "next");
-  return el("div", {className: `version ${status}`}, el("h3", {}, HOW[status], " ", el("code", {}, v.commit)),
-    el("p", {}, status === "car" ? `Installed ${clock(v.at)}. ` : `${count(v.changes.length, "change")} more than your car has. It is only installed once its checks are done. `, tested(v.tests)),
-    status === "next" ? el("ul", {}, ...(brings.length ? brings.map((i) => i.title) : v.changes.slice(0, 5).map((c) => c.text)).map((t) => el("li", {}, t))) : "");
+function carNow() {
+  const v = better.car;
+  if (!v) return "";
+  const read = !v.asked ? "The 3X hasn't been asked yet, this is from the release's log." : v.silent && now() - v.asked > 600 ? `The 3X last answered ${ago(v.asked)}. It is probably switched off.` : `Read from the 3X itself, ${ago(v.asked)}.`;
+  return el("div", {className: `version car${v.trial ? " trial" : ""}`}, el("h3", {}, HOW.car, " ", el("code", {}, v.commit)),
+    v.trial ? el("p", {className: "not-for-road"}, "A test version, not for the road. ", v.road ? `The last one for driving was ${v.road}.` : "") : "",
+    el("p", {}, `Installed ${clock(v.at)}. `, tested(v.tests)), el("p", {className: "meta"}, read));
+}
+
+function nextOnes(items) {
+  if (!better.car) return "";
+  if (!better.builds.length) return el("div", {className: "version"}, el("h3", {}, "Next versions"), el("p", {}, "None is chosen yet."));
+  const one = (b, n) => {
+    const brings = [...items.filter((i) => i.status === "next" && i.comes === (b.name || b.commit)).map((i) => i.title), ...b.undescribed.map((u) => `${u.text} (no entry yet)`)];
+    return folded(`build-${b.name || b.commit}`, el("span", {}, `${n + 1}. `, el("b", {}, b.name || b.commit)), brings.length ? `${brings.length} new` : "small changes", () => [el("p", {className: "meta"}, el("code", {}, b.commit), " ", tested(b.tests), b.said === "not ready" ? " Not ready yet." : ""),
+      el("ul", {}, ...(brings.length ? brings : [count(b.changes, "smaller change")]).map((t) => el("li", {}, t)))]);
+  };
+  return el("div", {className: "version next"}, el("h3", {}, "Next versions, in this order"), ...better.builds.map(one));
+}
+
+// Where the release's log, the 3X and the words here don't agree
+function doubts() {
+  const driven = better.items.filter((i) => i.overtaken), all_ = [...better.mismatch, ...better.undescribed.map((u) => `In your car, but without an entry here yet: ${u.text}`),
+    ...(driven.length ? [`You have driven with these since their text was written, so it can be out of date: ${driven.map((i) => i.title).join("; ")}.`] : [])];
+  return all_.length ? el("div", {className: "note doubts"}, folded("doubts", "Doesn't fit together yet", all_.length, () => [el("ul", {}, ...all_.map((t) => el("li", {}, t)))])) : "";
 }
 
 // Long lists stay closed. What is in them is only made when somebody looks
@@ -308,10 +339,19 @@ function workingNow(words) {
       el("p", {className: "meta"}, `${count(b.changes.length, "change")} not in your car or the next version. Newest ${ago(b.at)}. `, tested(b.tests)), lines(b.changes)]))]);
 }
 
+// From anywhere to one improvement
+function showBetter(id) {
+  opened.add(id);
+  target = id;
+  only = kind = "";
+  $("search").q.value = "";
+  if (at.page !== "improvements") location.hash = address("improvements"); else draw(true);
+}
+
 function askedFor(words) {
   const byId = Object.fromEntries(better.items.map((i) => [i.id, i])), fits = better.asked.filter((a) => has(words, a.said, a.answer));
   if (!fits.length) return "";
-  const show = (id) => { opened.add(id); only = ""; draw(true); goTo(`better-${id}`); };
+  const show = showBetter;
   return el("section", {}, folded("asked", "Everything you asked for", fits.length, () => fits.map((a) => el("div", {className: "ask"}, el("p", {}, a.n ? el("span", {className: "meta"}, `Note ${a.n}. `) : "", a.said),
     a.answer ? el("p", {className: "meta"}, a.answer) : "", ...(a.items || []).filter((id) => byId[id]).map((id) => el("button", {type: "button", onclick: () => show(id)}, byId[id].title, el("span", {className: `how ${byId[id].status}`}, SHORT[byId[id].status])))))));
 }
@@ -320,29 +360,80 @@ function betterList(words) {
   if (better instanceof Error) return [failure(better, () => { betterSign = ""; loadBetter(); })];
   if (!better) return [skeleton()];
   if (!better.items.length) return [empty("Nothing to show here yet.")];
-  const fits = better.items.filter((i) => has(words, i.title, i.short, i.what, i.result, i.proof, HOW[i.status], TOPICS[i.topic])), items = fits.filter((i) => !only || i.topic === only);
-  const order = Object.keys(TOPICS), parts = Object.keys(HOW).map((status) => [status, items.filter((i) => i.status === status)]).filter(([, some]) => some.length);
-  const topics = (some) => order.map((t) => [t, some.filter((i) => i.topic === t)]).filter(([, of]) => of.length);
-  const chips = el("div", {className: "chips"}, el("div", {className: "choice", role: "group", "aria-label": "Topic"}, ...["", ...order].map((key) =>
-    el("button", {"aria-pressed": String(only === key), onclick: () => { only = key; draw(true); }}, key ? TOPICS[key] : "All", el("span", {className: "meta"}, String(key ? fits.filter((i) => i.topic === key).length : fits.length))))));
-  // always: what one has to know just because it is in the car
-  const warnings = better.items.filter((i) => i.beware && (i.always || i.status !== "car")), old = now() - better.at > 1200, rank = ["open", "testing", "next", "car"],
+  const fits = better.items.filter((i) => has(words, i.title, i.short, i.what, i.result, i.proof, stands(i), TOPICS[i.topic])), states = Object.fromEntries(KINDS.map(([key, , of]) => [key, of]));
+  const ofTopic = fits.filter((i) => !only || i.topic === only), items = ofTopic.filter((i) => !kind || states[kind].includes(i.status)).sort((a, b) => b.since - a.since);
+  const where = (...some) => items.filter((i) => some.includes(i.status)), plain = !words && !only && !kind;
+  // [key, title, its improvements, how many at first]
+  let parts;
+  if (view === "topic") parts = Object.keys(TOPICS).map((t) => [t, TOPICS[t], items.filter((i) => i.topic === t), 4]);
+  else if (view === "version") {
+    const came = (i) => i.status === "next" ? `next-${i.comes}` : ["car", "back"].includes(i.status) ? better.versions.find((v) => v.at === i.since)?.commit || "before" : i.status;
+    parts = [...better.builds.map((b) => [`next-${b.name || b.commit}`, b.name || b.commit]).reverse(), ...better.versions.map((v) => [v.commit, `In your car since ${clock(v.at)}`]), ["before", "In your car before that"], ["live", "Live on your phone and PC"], ["testing", HOW.testing], ["open", HOW.open], ["later", HOW.later]]
+      .map(([key, title]) => [key, title, items.filter((i) => came(i) === key), 4]);
+  } else if (!plain) parts = [["found-ones", words ? `Fits "${words}"` : KINDS.find(([key]) => key === kind)[1], items, 12]];
+  else {
+    const here_ = where("car", "back", "live"), new_ = here_.slice(0, 6);
+    parts = [["landed", "Just landed", new_, 6], ["next", "Coming next", where("next"), 6], ["testing", "Being built and tested", where("testing"), 4], ["earlier", "Earlier, and still with you", here_.slice(6), 6], ["open", "Not solved yet, or for later", where("open", "later"), 4]];
+  }
+  parts = parts.filter(([, , some]) => some.length);
+  const section = ([key, title, some, few]) => {
+    const all_ = wide.has(key), rest = some.filter((i, n) => all_ || n < few || i.id === target);
+    return el("section", {}, el("h3", {className: "how", id: `part-${key}`, tabIndex: -1}, title, el("span", {className: "meta"}, String(some.length))), el("div", {className: "cards"}, ...rest.map(card)),
+      rest.length < some.length ? el("button", {type: "button", className: "more", onclick: () => { wide.add(key); draw(true); }}, `Show all ${some.length}`) : "");
+  };
+  const choose = (label_, value, options, set) => el("select", {"aria-label": label_, onchange: (e) => { set(e.target.value); draw(true); }}, ...options.map(([key, name]) => el("option", {value: key, selected: key === value}, name)));
+  const filters = el("div", {className: "filters"}, el("div", {className: "choice", role: "group", "aria-label": "Where it is"}, ...KINDS.map(([key, name, of]) =>
+    el("button", {"aria-pressed": String(kind === key), onclick: () => { kind = key; draw(true); }}, name, el("span", {className: "meta"}, String(key ? ofTopic.filter((i) => of.includes(i.status)).length : ofTopic.length))))),
+  choose("Topic", only, [["", "All topics"], ...Object.entries(TOPICS)], (v) => { only = v; }), choose("Order", view, Object.entries(VIEWS), (v) => { view = v; }));
+  // what one has to know just because it is in the car, and what it doesn't do yet
+  const warnings = better.items.filter((i) => i.beware && (i.always || i.status !== "car")), old = now() - better.at > 1200, rank = ["open", "testing", "next", "back", "car"],
     seen = better.found.filter((f) => has(words, f.what, f.state)), faults = rank.flatMap((s) => seen.filter((f) => f.status === s)), checks = seen.filter((f) => !f.status);
-  const jump = (id, how, text) => el("button", {type: "button", className: `how ${how}`, onclick: () => goTo(id)}, text), working = only ? "" : workingNow(words);
+  const log = better.versions.map((v) => [v, v.changes.filter((c) => has(words, c.text, c.commit))]).filter(([, c]) => c.length);
   return [el("div", {className: "betters"}, better.at && !old && !better.problems.length ? "" : el("p", {className: "beware"}, better.at ? `This was put together ${ago(better.at)}${better.problems.length ? `, without ${better.problems.join(", ")}` : ""}, so it may be out of date.` : "Where each one is now isn't known at the moment."),
-    gearCard(),
-    el("div", {className: "versions"}, versionNow("car", better.items), versionNow("next", better.items)),
-    warnings.length ? el("div", {className: "beware"}, el("h3", {}, "Be ready to brake or steer yourself"), el("ul", {}, ...warnings.map((i) => el("li", {}, i.beware)))) : "",
-    chips, el("p", {className: "jumps"}, ...parts.map(([status, some]) => jump(`part-${status}`, status, `${some.length} ${SHORT[status]}`)), better.asked.length && !only ? jump("asked", "", "What you asked for") : ""),
-    working, ...parts.map(([status, some]) => el("section", {}, el("h3", {className: `how ${status}`, id: `part-${status}`, tabIndex: -1}, HOW[status], el("span", {className: "meta"}, String(some.length))),
-      ...topics(some).flatMap(([t, of]) => [only ? "" : el("p", {className: "topic"}, TOPICS[t]), ...of.map(card)]))),
-    parts.length ? "" : empty(words ? `No improvement fits "${words}".` : "None right now."),
-    ...only ? [] : [askedFor(words),
-      better.versions.length ? el("section", {}, el("h3", {className: "how"}, "Every change, by version"), ...better.versions.map((v) => [v, v.changes.filter((c) => has(words, c.text, c.commit))]).filter(([, c]) => c.length)
-        .map(([v, c]) => folded(`version-${v.commit}`, el("span", {}, el("b", {}, clock(v.at)), " ", el("code", {}, v.commit)), c.length, () => [lines(c)]))) : "",
-      ...[["found", "Faults we looked for and found ourselves", faults], ["checked", "Checked, with nothing to mend, and notes", checks]].map(([key, title, some]) => some.length ? el("section", {}, folded(key, title, some.length,
-        () => some.map((f) => el("div", {className: "ask"}, el("p", {}, f.what), el("p", {className: "meta"}, f.status ? el("span", {className: `how ${f.status}`}, `${SHORT[f.status]}. `) : "", f.state))))) : "")],
+    plain ? el("div", {className: "versions"}, carNow(), nextOnes(better.items)) : "", plain ? doubts() : "",
+    plain && warnings.length ? el("div", {className: "note"}, folded("beware", "Be ready to brake or steer yourself", warnings.length, () => [el("ul", {}, ...warnings.map((i) => el("li", {}, i.beware)))])) : "",
+    filters, ...parts.map(section), parts.length ? "" : empty(words ? `No improvement fits "${words}".` : "None right now."),
+    ...only || kind ? [] : [el("div", {className: "rest"}, el("h3", {className: "how"}, "Look things up"), askedFor(words), workingNow(words),
+      log.length ? folded("log", "Every change, by version", log.length, () => log.map(([v, c]) => folded(`version-${v.commit}`, el("span", {}, el("b", {}, clock(v.at)), " ", el("code", {}, v.commit)), c.length, () => [lines(c)]))) : "",
+      ...[["found", "Faults we looked for and found ourselves", faults], ["checked", "Checked, with nothing to mend, and notes", checks]].map(([key, title, some]) => some.length ? folded(key, title, some.length,
+        () => some.map((f) => el("div", {className: "ask"}, el("p", {}, f.what), el("p", {className: "meta"}, f.status ? el("span", {className: `how ${f.status}`}, `${SHORT[f.status]}. `) : "", f.state)))) : "")), gearCard()],
     el("p", {className: "meta legend"}, badge("REAL DRIVE"), " is your own recording. ", badge("SIM"), ` is simulated, never the car on the road. This page follows the versions by itself. As of ${clock(better.at)}.`))];
+}
+
+// *** how far the big things are, on the Sessions page: next to the list, on a phone in it ***
+
+const FAR = [["driven", "Driven with"], ["car", "In your car or live"], ["next", "Built, comes next"], ["testing", "Being tested"], ["none", "Not begun"]];
+let goals = null, goalSign = "";
+
+async function loadGoals() {
+  try { goals = await get("/api/goals"); } catch { return; }  // the list is what matters there. Without them it is as before
+  const sign = JSON.stringify(goals.goals);
+  if (sign === goalSign) return;
+  goalSign = sign;
+  if (at.page !== "sessions") return;
+  draw(true);
+  if (!at.id) openDetail();
+}
+setInterval(() => { if (at.page === "sessions" && !document.hidden) loadGoals(); }, 60000);
+
+function goalBars() {
+  if (!goals?.goals.length) return "";
+  const used = FAR.filter(([key]) => goals.goals.some((g) => g.counts[key]));
+  const one = (g) => {
+    const far = g.counts.driven + g.counts.car, name = (key) => key === "driven" ? "driven with" : key === "car" ? g.done : FAR.find(([k]) => k === key)[1].toLowerCase();
+    const box = el("details", {className: "goal", open: opened.has(`goal-${g.id}`)}, el("summary", {}, el("span", {className: "goal-line"}, el("b", {}, g.title), el("span", {}, el("strong", {}, `${far} of ${g.pieces.length}`), ` ${g.done}`)),
+      el("span", {className: "track", role: "img", "aria-label": FAR.filter(([key]) => g.counts[key]).map(([key]) => `${g.counts[key]} ${name(key)}`).join(", ")}, ...g.pieces.map((p) => el("i", {className: p.stage})))));
+    const fill = () => {
+      if (box.children.length === 1) box.append(el("ul", {className: "pieces"}, ...g.pieces.map((p) => el("li", {}, el("i", {className: p.stage, "aria-hidden": "true"}),
+        p.items.length ? el("button", {type: "button", onclick: () => showBetter(p.items[0])}, p.text) : el("span", {}, p.text), el("span", {className: "meta"}, p.waits ? "waits for your yes" : name(p.stage))))));
+    };
+    if (box.open) fill();
+    box.firstChild.addEventListener("click", fill);
+    box.addEventListener("toggle", () => { opened[box.open ? "add" : "delete"](`goal-${g.id}`); if (box.open) fill(); });
+    return box;
+  };
+  return el("section", {className: "goals", "aria-label": "The big ones"}, el("h2", {}, "The big ones"), el("p", {className: "key"}, ...used.map(([key, text]) => el("span", {}, el("i", {className: key}), text))), ...goals.goals.map(one),
+    el("p", {className: "meta"}, `Each block is one piece of the work, some are bigger than others. Driven with means that it was in the car on a drive, not that it is perfect. Counted from the car and the code, ${ago(goals.at)}.`));
 }
 
 // Whether something else is to be shown there than the last time: what is made anew under a finger loses the touch, and a selection
@@ -358,12 +449,13 @@ function draw(now_) {
   const words = at.page === "search" ? "" : $("search").q.value.trim();
   document.querySelector("main").classList.toggle("broad", ["branches", "tests", "improvements", "hardware"].includes(at.page) && !at.id);
   // only when something changed, or a label's age did: a list that is made anew under the pointer loses clicks
-  const sign = at.page === "improvements" ? JSON.stringify([at, words, only, betterSign, data?.sessions.filter((s) => s.ours && s.place === "working").map((s) => [s.id, s.name])]) : at.page === "hardware" ? JSON.stringify([at, words, gearTopic, gearSign]) : JSON.stringify([at, words, source, all, allOthers, everything, plans?.length, hits?.hits?.length, data?.sessions, data?.branches, data?.tests, Math.floor(Date.now() / 30000)]);
+  const sign = at.page === "improvements" ? JSON.stringify([at, words, only, kind, view, betterSign, data?.sessions.filter((s) => s.ours && s.place === "working").map((s) => [s.id, s.name])]) : at.page === "hardware" ? JSON.stringify([at, words, gearTopic, gearSign]) : JSON.stringify([at, words, source, all, allOthers, everything, plans?.length, hits?.hits?.length, data?.sessions, data?.branches, data?.tests, Math.floor(Date.now() / 30000)]);
   if (now_ || sign !== drawn) {
     drawn = sign;
     const box = $("list"), top = box.scrollTop, focused = box.contains(document.activeElement) ? [...box.querySelectorAll("a, button")].indexOf(document.activeElement) : -1;
-    box.replaceChildren(...{sessions: sessionList, branches: branchList, tests: testList, plans: planList, improvements: betterList, hardware: gearList, search: searchList}[at.page](words).flat());
+    box.replaceChildren(...{sessions: sessionList, branches: branchList, tests: testList, plans: planList, improvements: betterList, hardware: gearList, search: searchList}[at.page](words).flat().filter((x) => x !== ""));
     box.scrollTop = top;
+    if (target && $(`better-${target}`)) requestAnimationFrame(() => { if ($(`better-${target}`)) goTo(`better-${target}`); target = ""; });
     if (focused >= 0) box.querySelectorAll("a, button")[focused]?.focus({preventScroll: true});
   }
   if (!data) return;
@@ -405,7 +497,7 @@ const panel = (...children) => $("detail").replaceChildren(...children);
 function openDetail() {
   const mine = ++turn;
   chat = null;
-  if (!at.id) return panel(empty("Choose something from the list to read it here."));
+  if (!at.id) return panel(at.page === "sessions" && goals?.goals.length ? el("div", {className: "scroll"}, goalBars(), el("p", {className: "meta"}, "Choose a session from the list to read it here.")) : empty("Choose something from the list to read it here."));
   if (at.kind === "session") return openSession(mine);
   return openText(mine);
 }

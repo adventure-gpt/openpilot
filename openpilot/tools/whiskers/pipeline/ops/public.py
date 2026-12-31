@@ -238,6 +238,8 @@ class Handler(BaseHTTPRequestHandler):
       return self.json({"passkeys": account.passkeys()})
     if url.path == "/api/improvements":  # from this computer's disk: the reader has nothing to do with it, and isn't waited for
       return self.json(improvements.listing())
+    if url.path == "/api/goals":
+      return self.json(improvements.goals())
     if url.path == "/api/hardware":
       return self.json(hardware.listing())
     if url.path.startswith("/media/"):

@@ -188,6 +188,7 @@ class Ops:
     self.gaming = Kept(gate.gaming, 30)
     self.plans = Kept(self.sources.plans, 10)
     self.runs = Kept(progress.tests, 240)
+    self.threex = Kept(progress.device, 200)
     self.progress = Kept(self.versions, 120)  # for the Improvements page. It reads the file, nobody waits for this
     self.program = program_version()
     self.changed = Kept(lambda: program_version() != self.program, 10)
@@ -201,7 +202,7 @@ class Ops:
       progress.fetch()
     except Exception:  # without a connection the branches of this PC still count
       pass
-    return progress.look(runs, self.sources.redact)
+    return progress.look(runs, self.sources.redact, threex_=self.threex())
 
   @property
   def kept(self) -> list[Kept]:
@@ -292,6 +293,8 @@ class Ops:
         return self.plans()
       case "/api/improvements":
         return improvements.listing()
+      case "/api/goals":
+        return improvements.goals()
       case "/api/hardware":
         return hardware.listing()
       case "/api/log":
