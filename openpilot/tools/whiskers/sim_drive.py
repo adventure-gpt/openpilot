@@ -485,7 +485,7 @@ def main() -> int:
   if name == "corner":
     braked = (result["corner"]["frames"] > 20 and result["corner"]["hardest"] >= -2.4 and end.get("speed_min", 99.) < 6.5 and
               result["corner"]["model_turns"] < 0.5 and "You Turn" in [text for _, text in result["alerts"]] and end.get("distance_m", 0.0) > 330)
-  if name == "corner_gas":  # it did slow down for it before the gas. After it GAS_SPEED (9.5) is meant, and the model brakes a little more now and then: 8.6 to 9.4
+  if name == "corner_gas":  # it did slow down for it before the gas. After it GAS_SPEED (9.5) is meant, and the model brakes a bit more at times: 8.6 to 9.4
     # in 18 drives, and 6.7 to 7.5 in three without that rule. 8.8 failed by chance
     braked = (result["corner"]["frames"] > 5 and result["corner"]["hardest"] >= -2.4 and (end.get("speed_min_after_gas") or 0.0) > 8.0 and
               end.get("distance_m", 0.0) > 400)
