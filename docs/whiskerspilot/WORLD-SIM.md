@@ -57,7 +57,9 @@ verdicts and the same impact speeds, to 1 mph.
 | `signal left@2 nudge=3` | the driver's turn signal, and a nudge of the wheel |
 
 `value@time,value@time` is a line through those points, with times from when WhiskersPilot takes over. `when=40` starts it once the car is 40 m away. For the
-road there are `--road curves` or `--road 300:0,200:-250` (meters:radius, left is negative), `--look day|dusk|fog`, `--lanes ours+oncoming`, `--lane-width` and `--shoulder`; for the start
+road there are `--road curves` or `--road 300:0,200:-250` (meters:radius, left is negative), `--look day|dusk|fog`, `--lanes ours+oncoming`, `--lane-width`, `--shoulder` and `--ramp 150:250` (an on-ramp from the right that
+reaches our road 150 m ahead and has a lane of its own for 250 m; a car on it is `car ahead=75 speed=50mph ramp=5`, into our lane after 5 s, or `ramp=stays`. The scenes are in
+`worldsim/ramp.toml`); for the start
 `--speed`, `--offset` and `--heading`; for the rest `--radar 80` (another sensor reports cars up to 80 m away), `--route` (navigation is on) and `--no-map`. `--expect` asks for more than not crashing:
 `keeps-speed`, `changes-lane`, `gentle`, `stops-behind`, `goes-around`, `stops-as-recorded`.
 

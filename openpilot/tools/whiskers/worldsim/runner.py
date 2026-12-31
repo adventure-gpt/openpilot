@@ -18,8 +18,8 @@ from openpilot.tools.whiskers.worldsim import judge as j
 from openpilot.tools.whiskers.worldsim import shapes, signs
 from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
 from openpilot.tools.whiskers.worldsim.radar import RealRadar
-from openpilot.tools.whiskers.worldsim.roads import made
-from openpilot.tools.whiskers.worldsim.scenario import RADAR, Cast, Scenario, road_pieces
+from openpilot.tools.whiskers.worldsim.roads import Ramp, made
+from openpilot.tools.whiskers.worldsim.scenario import RADAR, Cast, Scenario, ramp_at, road_pieces
 from openpilot.tools.whiskers.worldsim.space import MODEL_VIEWS, SCREEN, Pose, View, model_input, to_rgb
 from openpilot.whiskers.models import KNAV, STOCK, normalize_mode, route_model_for
 
@@ -41,6 +41,11 @@ class Options:
   out: Path | None = None
   world_model: Any = None   # dream.py's, to dream the pictures instead
   sign_network: Path | str | None = None  # for the version's sign camera, instead of its own; or signs.PERFECT
+
+
+def sign_network(options: Options) -> Path | str | None:
+  """Perfect sight goes for the sign camera, too, unless a network is chosen."""
+  return signs.PERFECT if options.sign_network is None and options.model == "perfect" else options.sign_network
 
 
 @dataclass
@@ -110,7 +115,11 @@ class Scene:
       self.track.s = self.track.s + MADE_START
       before = np.arange(0, MADE_START, 0.5)
       self.track = _lead_in(self.track, before)
-      self.world = MadeWorld(self.track, s.look, s.seed + 1, s.shoulder)
+      ramp = None
+      if s.ramp:
+        begins, length = ramp_at(s.ramp)
+        ramp = Ramp(MADE_START + j.FRONT + begins, MADE_START + j.FRONT + begins + length, s.lane_width)
+      self.world = MadeWorld(self.track, s.look, s.seed + 1, s.shoulder, ramp)
       v0 = s.speed if s.speed is not None else 20.0
       poses = [MADE_START - v0 * DT * k for k in range(WARM, 0, -1)]
       self.warm = [(Pose(*map(float, self.track.at(at)), self.track.heading(at)), v0, float(np.interp(at, self.track.s, self.track.curvature))) for at in poses]
@@ -124,6 +133,8 @@ class Scene:
     self.s0, self.d0 = self.track.locate(self.start.x, self.start.y, near)
     self.cast = [Cast(t, v0) for t in s.things if t.kind not in ("signal", "gas")]
     for c in self.cast:
+      if getattr(self.world, "ramp", None) is not None:
+        c.on_ramp = lambda at: self.world.line() + self.world.ramp.middle(at)
       c.place(self.s0 + j.FRONT, self.width(self.s0))
       c.home = c.s
     if not s.recorded:
@@ -147,6 +158,8 @@ class Scene:
     """Where the things were t seconds before the run (t is negative): they came at the speed they start with."""
     for c in self.cast:
       c.s = c.home + (c.speed.at(0.0) * t if c.moves else 0.0)
+      if c.on_ramp is not None:
+        c.d = c.across(self.width(self.s0))
 
   def along_the_recording(self, pose: Pose, v: float) -> float:
     """The curvature that a driver holds who takes the recorded car's path."""
@@ -268,7 +281,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
   from openpilot.tools.whiskers.worldsim.stack import SUBSTEPS, Senses, Stack
   began, spent = time.perf_counter(), Counter()
   scene = Scene(scenario, options)
-  stack = Stack(model, dict(scenario.settings), scenario.personality, scene.delay, sign_network=options.sign_network)
+  stack = Stack(model, dict(scenario.settings), scenario.personality, scene.delay, sign_network=sign_network(options))
   route = None
   if getattr(model, "takes_route", False) and scenario.route is not False:
     from openpilot.tools.whiskers.worldsim.route import RouteMap
@@ -552,8 +565,8 @@ def software(options: Options, s: Scenario) -> dict:
     from openpilot.tools.whiskers.worldsim.stack import model_path
     path = model_path(name) if name != "perfect" else None
     _models[name] = {"model": path.name if path else "perfect sight", "model_sha256": hashlib.sha256(path.read_bytes()).hexdigest()[:12] if path else ""}
-  signs = {"sign_network": Path(options.sign_network).name} if options.sign_network is not None else {}
-  return _software | _models[name] | signs | {"settings": dict(s.settings)}
+  chosen = sign_network(options)
+  return _software | _models[name] | ({} if chosen is None else {"sign_network": Path(chosen).name}) | {"settings": dict(s.settings)}
 
 
 def save(run_: Run, folder: Path) -> None:

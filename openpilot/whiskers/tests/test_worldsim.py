@@ -25,14 +25,15 @@ from openpilot.tools.whiskers.worldsim import judge as j
 from openpilot.tools.whiskers.worldsim import faster, pool, report, runner, seeds, signs, stack
 from openpilot.tools.whiskers.worldsim import scenario as sc
 from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
+from openpilot.tools.whiskers.worldsim.made import MadeWorld
 from openpilot.tools.whiskers.worldsim.perfect import PerfectSight
 from openpilot.tools.whiskers.worldsim.radar import RealRadar
 from openpilot.tools.whiskers.worldsim.recorded import Recording, Video, drives_in, key_frames, windows
-from openpilot.tools.whiskers.worldsim.roads import made
+from openpilot.tools.whiskers.worldsim.roads import Ramp, made
 from openpilot.tools.whiskers.worldsim.route import RouteMap
 from openpilot.tools.whiskers.worldsim.runner import Options, stopped_there
 from openpilot.tools.whiskers.worldsim.stack import fill, sonata
-from openpilot.tools.whiskers.worldsim.space import CAMERA_HEIGHT, NARROW, Lens, Pose, cv2
+from openpilot.tools.whiskers.worldsim.space import CAMERA_HEIGHT, NARROW, Lens, Pose, cv2, to_rgb
 
 DT = 0.05
 HAS_SIGN_CAMERA = importlib.util.find_spec("openpilot.whiskers.signsd") is not None
@@ -194,6 +195,26 @@ class TestGeometry(unittest.TestCase):
     m = lens.matrix(NARROW, 5.0, 0.5, 0.0, True)
     in_the_picture = m @ np.array([*seen_from_there, 1.0])
     np.testing.assert_allclose(in_the_picture[:2] / in_the_picture[2], NARROW.project(np.array([25.0, -0.5, CAMERA_HEIGHT])), atol=1e-6)
+
+  def test_a_ramp_comes_nearer_and_ends(self):
+    ramp = Ramp(500.0, 700.0, 3.6)
+    s = np.array([100.0, 350.0, 420.0, 500.0, 700.0, 735.0, 770.0, 900.0])
+    self.assertEqual(ramp.there(s).tolist(), [False, False, True, True, True, True, False, False])
+    np.testing.assert_allclose(ramp.inner(s)[[1, 3, 4]], [9.0, 0.0, 0.0])
+    np.testing.assert_allclose((ramp.outer(s) - ramp.inner(s))[1:7], [3.6, 3.6, 3.6, 3.6, 1.8, 0.0], atol=1e-9)
+    self.assertTrue(0 < ramp.inner(420.0) < 9.0)
+
+  @unittest.skipIf(cv2 is None, "draws")
+  def test_a_ramp_is_drawn_beside_the_road(self):
+    pictures = []
+    for ramp in (None, Ramp(210.0, 460.0, 3.6)):
+      world = MadeWorld(made([(3000.0, 0.0)], lanes_left=2, oncoming=False), shoulder=1.0, ramp=ramp)
+      world.trees = world.trees[:0]
+      pictures.append(to_rgb(world.look(NARROW, Pose(200.0, 0.0, 0.0), 200.0)).astype(int))
+    changed = np.abs(pictures[0] - pictures[1]).sum(axis=2) > 40
+    beside = NARROW.project(np.array([30.0, 4.9, CAMERA_HEIGHT])).astype(int)  # behind the road's edge, on the ramp's lane
+    self.assertTrue(changed[beside[1], beside[0]])
+    self.assertFalse(changed[:, :NARROW.width // 2].any(), "nothing on the left")
 
   def test_boxes(self):
     a = j.corners(0, 0, 0, -2.5, 2.5, 1.8)
@@ -523,6 +544,29 @@ class TestClosedLoop(unittest.TestCase):
     self.assertAlmostEqual(out["metrics"]["beside"]["cyclist 40"]["m"], 2.4 - 0.3 - j.CAR_WIDTH / 2, delta=0.3)
     self.assertEqual(out["metrics"]["beside_least_m"], out["metrics"]["beside"]["cyclist 40"]["m"])
     self.assertEqual(out["verdict"], "pass")
+
+  def test_a_car_comes_from_the_ramp(self):
+    edges, cars = [], []
+
+    class Watched(PerfectSight):
+      def step(self, *args, **kwargs):
+        out = super().step(*args, **kwargs)
+        edges.append((self.view["t"], out["road_edges"][0, 1, 5, 0] - out["lane_lines"][0, 2, 5, 0]))
+        cars.append((self.view["t"], [round(c.d, 1) for c in self.view["scene"].cast]))
+        return out
+    scenario = sc.make(name="ramp", speed="65mph", seconds=14, ramp="150:260", things=["car ahead=75 speed=55mph ramp=5", "suv ahead=100 speed=60mph ramp=stays"])
+    out = runner.run(scenario, Watched(), Options(data=self.folder, out=None, model="perfect")).result
+    at = {when: (min(edges, key=lambda x: abs(x[0] - when))[1], min(cars, key=lambda x: abs(x[0] - when))[1]) for when in (0.0, 6.0, 13.0)}
+    self.assertAlmostEqual(at[0.0][0], 1.0, delta=0.2)
+    self.assertAlmostEqual(at[6.0][0], 4.6, delta=0.2)
+    self.assertGreater(at[0.0][1][0], 5.0)
+    self.assertEqual(at[13.0][1], [0.0, 3.6])
+    self.assertEqual(out["verdict"], "pass", out["why"])
+
+  def test_a_ramp_needs_a_generated_road_and_its_cars_a_ramp(self):
+    for wrong in ({"ramp": "150"}, {"things": ["car ahead=75 speed=20 ramp=5"]}, {"ramp": "150:200", "drive": DRIVE}):
+      with self.assertRaises(ValueError):
+        sc.make(name="wrong", **wrong)
 
   def test_perfect_sight_knows_that_the_car_ahead_brakes(self):
     seen = []

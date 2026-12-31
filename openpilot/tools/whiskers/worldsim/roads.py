@@ -9,6 +9,31 @@ import numpy as np
 LANE = 3.6
 
 
+@dataclass(frozen=True)
+class Ramp:
+  """An on-ramp from the right: a road that comes nearer, then a lane beside ours, which narrows away at its end. m along the road, and to the right of
+  our outer line."""
+  start: float     # where it has reached ours
+  end: float       # up to where its lane is a full one
+  lane: float
+  APPROACH = 150.0
+  TAPER = 70.0
+  APART = 9.0      # between the two roads where it comes into sight
+  SHOULDER = 1.5
+
+  def inner(self, s):
+    return self.APART * np.clip((self.start - np.asarray(s, dtype=np.float64)) / self.APPROACH, 0, 1) ** 1.5
+
+  def outer(self, s):
+    return self.inner(s) + self.lane * np.interp(s, [self.end, self.end + self.TAPER], [1.0, 0.0])
+
+  def middle(self, s):
+    return self.inner(s) + self.lane / 2
+
+  def there(self, s) -> np.ndarray:
+    return (np.asarray(s) > self.start - self.APPROACH) & (np.asarray(s) < self.end + self.TAPER)
+
+
 @dataclass
 class Track:
   """The middle of the car's lane, every half meter or so. Other lanes are beside it."""

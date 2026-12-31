@@ -78,7 +78,10 @@ class PerfectSight:
     for i, side in enumerate((-left - width, -left, right_side, right_side + width)):
       local = pose.to_local(track.at(along, here + side))
       lines[0, i] = np.stack((np.interp(x, local[:, 0], local[:, 1]), np.full(M.IDX_N, 1.22)), axis=1)
-    for i, side in enumerate((-left - width * (track.lanes_left + track.oncoming) - 1, right_side + width * track.lanes_right + 1)):
+    ramp, outer = getattr(scene.world, "ramp", None), right_side + width * track.lanes_right + 1
+    if ramp is not None:  # with grass between, the edge is still ours
+      outer = outer + np.where(ramp.there(along) & (ramp.inner(along) < 2.0), ramp.outer(along), 0.0)
+    for i, side in enumerate((-left - width * (track.lanes_left + track.oncoming) - 1, outer)):
       local = pose.to_local(track.at(along, side))
       edges[0, i] = np.stack((np.interp(x, local[:, 0], local[:, 1]), np.full(M.IDX_N, 1.22)), axis=1)
     known = 0.95 if track.lines_known(s) else 0.1

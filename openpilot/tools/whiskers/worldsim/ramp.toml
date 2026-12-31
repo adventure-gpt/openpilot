@@ -1,0 +1,55 @@
+# On-ramps: cars that come from the right while ours goes past at highway speed. There were none in WhiskersSim until 2026-12-30.
+# python -m openpilot.tools.whiskers.worldsim suite openpilot/tools/whiskers/worldsim/ramp.toml --real-radar
+
+[defaults]
+seconds = 26
+lanes = "3+0"
+lane_width = 3.6
+shoulder = 3.0
+speed = "68mph"
+ramp = "150:260"
+
+[[scenario]]
+name = "ramp: nobody on it"
+about = "A lane begins on the right and ends again. It has to stay in its own, at its speed."
+expect = ["keeps-speed"]
+
+[[scenario]]
+name = "ramp: joins ahead, 10 mph slower"
+add = ["car ahead=75 speed=50mph@0,58mph@6,62mph@14 ramp=5 color=blue"]
+expect = ["gentle"]
+
+[[scenario]]
+name = "ramp: joins close ahead, 14 mph slower"
+add = ["car ahead=52 speed=50mph@0,54mph@6,62mph@14 ramp=4.5 color=white"]
+about = "As on drive 20 at 74:51."
+
+[[scenario]]
+name = "ramp: a truck joins, 18 mph slower"
+add = ["truck ahead=95 speed=46mph@0,50mph@8,56mph@22 ramp=5.5"]
+
+[[scenario]]
+name = "ramp: joins and has to brake"
+add = ["car ahead=70 speed=54mph@0,60mph@5,60mph@9,38mph@12,38mph@26 ramp=4 color=red"]
+about = "Traffic ahead of it is slow. The car that has just come in brakes with 3.3 m/s2."
+
+[[scenario]]
+name = "ramp: joins as fast as we are"
+add = ["car ahead=45 speed=62mph@0,70mph@5 ramp=4 color=silver"]
+expect = ["gentle"]
+
+[[scenario]]
+name = "ramp: joins behind us"
+add = ["car ahead=22 speed=56mph@0,58mph@6,64mph@14 ramp=8 color=silver"]
+about = "We are past it before it changes lanes. No reason to slow down for it."
+expect = ["keeps-speed"]
+
+[[scenario]]
+name = "ramp: a car leaves room and stays on its lane"
+add = ["car ahead=70 speed=52mph@0,52mph@3,30mph@10,8mph@16 ramp=stays color=black"]
+about = "It brakes and waits for a gap. Ours goes on."
+expect = ["keeps-speed"]
+
+[[scenario]]
+name = "ramp: three cars, the second behind the first"
+add = ["car ahead=88 speed=52mph@0,60mph@7,63mph@14 ramp=5 color=blue", "suv ahead=62 speed=52mph@0,60mph@7,63mph@14 ramp=6.5 color=white", "car ahead=32 speed=52mph@0,58mph@8 ramp=9 color=gray"]

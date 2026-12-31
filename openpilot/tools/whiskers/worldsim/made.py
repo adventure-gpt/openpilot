@@ -10,7 +10,7 @@ from functools import cached_property
 
 import numpy as np
 
-from openpilot.tools.whiskers.worldsim.roads import Track
+from openpilot.tools.whiskers.worldsim.roads import Ramp, Track
 from openpilot.tools.whiskers.worldsim.shapes import Light
 from openpilot.tools.whiskers.worldsim.space import CAMERA_HEIGHT, Planes, Pose, View, to_yuv
 
@@ -41,7 +41,7 @@ def _noise(size: int, seed: int, coarse: int) -> np.ndarray:
 class MadeWorld:
   kind = "generated"
 
-  def __init__(self, track: Track, look: str = "day", seed: int = 1, shoulder: float = 1.6):
+  def __init__(self, track: Track, look: str = "day", seed: int = 1, shoulder: float = 1.6, ramp: Ramp | None = None):
     if look not in SKY:
       raise ValueError(f"look is one of {', '.join(SKY)}")
     self.track, self.look_of, self.shoulder = track, look, shoulder
@@ -58,6 +58,10 @@ class MadeWorld:
     self.trees = np.stack((rng.uniform(0, track.length + FAR, n), np.where(side < 0, outer[0], outer[1]) + side * rng.uniform(3.5, 40, n),
                            rng.uniform(1.0, 9.0, n), rng.uniform(1.2, 4.5, n), rng.uniform(0.6, 1.15, n)), axis=1)
     self.trees = self.trees[np.argsort(self.trees[:, 0])]
+    self.ramp = ramp
+    if ramp is not None:
+      s, d = self.trees[:, 0], self.trees[:, 1]
+      self.trees = self.trees[~(ramp.there(s) & (d > 0) & (d < self.line() + ramp.outer(s) + 6.0))]
     self.hills = np.interp(np.arange(3600), np.linspace(0, 3600, 73), np.r_[(h := rng.uniform(0.004, 0.035, 72)), h[0]])
 
   @cached_property
@@ -67,6 +71,10 @@ class MadeWorld:
   @cached_property
   def road_noise(self) -> np.ndarray:
     return _noise(256, self.seed + 1, 16)
+
+  def line(self) -> float:
+    """d of the outermost line on the right."""
+    return float(self.track.right[0]) + float(self.track.left[0] + self.track.right[0]) * self.track.lanes_right
 
   def edges(self) -> tuple[float, float]:
     """d of the asphalt's left and right edge."""
@@ -132,6 +140,8 @@ class MadeWorld:
     ahead = near + np.r_[np.linspace(-6, 40, 47), np.geomspace(42, FAR, 60)]
     left, outer = self.edges()
     self._strip(mask, view, pose, ahead, left, outer, 255)
+    if len(beside := self._ramp(near)):
+      self._strip(mask, view, pose, beside, self.line() + self.ramp.inner(beside) - 0.6, self.line() + self.ramp.outer(beside) + self.ramp.SHOULDER, 255)
     for at in self._crossings_near(near):
       self._crossing(mask, view, pose, at)
     road = mask[horizon:] > 127
@@ -144,6 +154,13 @@ class MadeWorld:
     return to_yuv(image)
 
   # drawing
+
+  def _ramp(self, near: float) -> np.ndarray:
+    """The meters along the road where there is a ramp beside it, for a drawing of what lies ahead"""
+    if self.ramp is None:
+      return np.empty(0)
+    first, last = max(near - 6, self.ramp.start - self.ramp.APPROACH), min(near + FAR, self.ramp.end + self.ramp.TAPER)
+    return np.arange(first, last, 2.0) if last - first > 4 else np.empty(0)
 
   def _rays(self, view: View):
     """What stays the same for every picture of a view: where each pixel meets the ground, in the car's frame."""
@@ -160,7 +177,8 @@ class MadeWorld:
     value = float(color) if np.isscalar(color) else tuple(float(v) for v in color)
     cv2.fillPoly(image, [np.round(np.clip(pixels, -30000, 30000) * 16).astype(np.int32)], value, cv2.LINE_AA, 4)
 
-  def _strip(self, image, view: View, pose: Pose, s: np.ndarray, a: float, b: float, color) -> None:
+  def _strip(self, image, view: View, pose: Pose, s: np.ndarray, a, b, color) -> None:
+    """Between a and b to the right of the lane's middle: a number each, or one for each s."""
     one, two = pose.to_local(self.track.at(s, a)), pose.to_local(self.track.at(s, b))
     good = (one[:, 0] > 0.6) & (two[:, 0] > 0.6)
     if good.sum() < 2:
@@ -196,7 +214,11 @@ class MadeWorld:
     t, half = self.track, float(self.track.left[0])
     lane = float(t.left[0] + t.right[0])
     color = self._shaded(WHITE, 15.0)
-    self._line(image, view, pose, near, ahead, half + lane * t.lanes_right - 0.07, half + lane * t.lanes_right + 0.07, color)
+    outer = self.line()
+    if self.ramp is None:
+      self._line(image, view, pose, near, ahead, outer - 0.07, outer + 0.07, color)
+    else:
+      self._ramp_lines(image, view, pose, near, ahead, color)
     inner = -half - lane * t.lanes_left
     if t.oncoming:
       for off in (-0.16, 0.06):
@@ -210,6 +232,21 @@ class MadeWorld:
         continue
       for at in dashed:
         self._strip(image, view, pose, np.linspace(start, start + 3.05, 5), at - 0.07, at + 0.07, self._shaded(WHITE, start - near))
+
+  def _ramp_lines(self, image, view: View, pose: Pose, near: float, ahead: np.ndarray, color) -> None:
+    """Our outer line is solid up to the ramp and after it, and dotted beside its lane"""
+    ramp, outer = self.ramp, self.line()
+    for part in (np.r_[ahead[ahead < ramp.start], ramp.start], np.r_[ramp.end + ramp.TAPER, ahead[ahead > ramp.end + ramp.TAPER]]):
+      if len(part) > 1:
+        self._strip(image, view, pose, part, outer - 0.07, outer + 0.07, color)
+    for start in np.arange(max(ramp.start, near - 6), min(ramp.end, near + 170), 3.66):
+      self._strip(image, view, pose, np.array([start, start + 0.92]), outer - 0.07, outer + 0.07, self._shaded(WHITE, start - near))
+    beside = self._ramp(near)
+    if len(beside):
+      self._strip(image, view, pose, beside, outer + ramp.outer(beside) - 0.07, outer + ramp.outer(beside) + 0.07, color)
+      before = beside[beside < ramp.start]
+      if len(before) > 1:
+        self._strip(image, view, pose, before, outer + ramp.inner(before) - 0.07, outer + ramp.inner(before) + 0.07, self._shaded(YELLOW, 15.0))
 
   def _trees(self, image, view: View, pose: Pose, near: float) -> None:
     a, b = np.searchsorted(self.trees[:, 0], (near - 5, near + 200))

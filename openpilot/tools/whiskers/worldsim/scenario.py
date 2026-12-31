@@ -7,6 +7,7 @@
   light ahead=120 state=red@0,green@15
   cyclist ahead=80 speed=12mph side=1.3              at the right edge, 1.3 m to the right of the lane's middle
   person ahead=60 side=5@0,5@1,-5@7                  somebody who crosses, in meters to the right of the lane's middle
+  car ahead=70 speed=50mph ramp=5                    on the on-ramp of `ramp = "150:250"`, into our lane after 5 s. ramp=stays: never
   signal left@2 nudge=3                              the driver's turn signal, and a nudge of the wheel a second later
 
 A speed is in m/s unless it says mph or kph. value@time,value@time is a profile: straight lines between the points, times in seconds from the moment
@@ -69,7 +70,7 @@ class Profile:
 
 EXPECT = ("keeps-speed", "changes-lane", "gentle", "stops-behind", "goes-around", "stops-as-recorded")  # judge.py explains them
 THINGS = {"car", "suv", "truck", "person", "cyclist", "cone", "barrier", "stop-sign", "light", "signal", "gas"}
-KEYS = {"ahead", "speed", "lane", "side", "when", "color", "map", "state", "yaw", "nudge", "for", "name", "line", "sign"}
+KEYS = {"ahead", "speed", "lane", "side", "when", "color", "map", "state", "yaw", "nudge", "for", "name", "line", "sign", "ramp"}
 COLORS = {"silver": (150, 154, 160), "white": (206, 208, 210), "black": (38, 40, 44), "red": (150, 30, 34), "blue": (40, 62, 128), "green": (62, 88, 66),
           "gray": (96, 98, 102)}
 
@@ -115,6 +116,7 @@ class Scenario:
   lanes: str = "1+1"                # ours + oncoming: "2+0" is one side of a highway, with the car in the right one
   lane_width: float = 3.6           # m
   shoulder: float = 1.6             # m of pavement beside the outer lines
+  ramp: str = ""                    # an on-ramp from the right: "150:250" reaches our road 150 m ahead, and its lane is there for 250 m
   # ...or a recorded one
   drive: str = ""
   at: float = 0.0                   # s into the drive
@@ -182,6 +184,18 @@ def road_pieces(text: str) -> list[tuple[float, float]]:
   return [*pieces, (3000.0, 0.0)]
 
 
+def ramp_at(text: str) -> tuple[float, float]:
+  """m ahead to where it reaches our road, and how long its lane is there"""
+  try:
+    start, length = (float(p) for p in text.split(":"))
+  except ValueError as e:
+    raise ValueError(f"a ramp is like 150:250, not {text!r}") from e
+  return start, length
+
+
+JOINS = 3.0  # s for the change from the ramp's lane into ours
+
+
 def _typed(key: str, value: Any) -> Any:
   if key in ("speed", "set_speed"):
     return number(value)
@@ -223,6 +237,10 @@ def make(**values: Any) -> Scenario:
     Cast(thing, 20.0)  # says now what is wrong with it, not in the middle of a run
   if not out.recorded:
     road_pieces(out.road)
+  if out.ramp:
+    ramp_at(out.ramp)
+  if (out.recorded and out.ramp) or (not out.ramp and any(t.get("ramp") for t in out.things)):
+    raise ValueError("a ramp is on a generated road, and a car on it needs one: ramp = \"150:250\"")
   if wrong := set(out.expect) - set(EXPECT):
     raise ValueError(f"unknown expectation: {', '.join(sorted(wrong))}. There are {', '.join(EXPECT)}")
   if out.wheel not in ("model", "recorded") or (out.wheel == "recorded" and not out.recorded):
@@ -264,6 +282,8 @@ class Cast:
     self.side = Profile.read(t.get("side", "0"))
     self.lane = Profile.read(t.get("lane", "0"))
     self.when = number(t.get("when")) if t.get("when") else None
+    self.joins = {"": None, "stays": math.inf}[t.get("ramp")] if t.get("ramp") in ("", "stays") else number(t.get("ramp"))
+    self.on_ramp = None  # m along the road -> m to the right, from the scene
     self.color = COLORS.get(t.get("color", "silver"), COLORS["silver"])
     self.on_map = t.get("map", "no").lower() in YES
     self.states = [(float(at or 0), state) for state, _, at in (p.partition("@") for p in t.get("state", "red").split(","))]
@@ -301,7 +321,15 @@ class Cast:
     self.s = front + self.ahead
     if self.v < 0:
       self.s += body.length
-    self.d = self.side.at(0.0) + self.lane.at(0.0) * lane_width
+    self.d = self.across(lane_width)
+
+  def across(self, lane_width: float) -> float:
+    d = self.side.at(self.clock) + self.lane.at(self.clock) * lane_width
+    if self.joins is None or self.on_ramp is None:
+      return d
+    done = min(max((self.clock - self.joins) / JOINS, 0.0), 1.0)
+    done = done * done * (3 - 2 * done)
+    return (1 - done) * float(self.on_ramp(self.s)) + done * d
 
   def step(self, dt: float, t: float, gap: float, lane_width: float) -> None:
     if not self.moves:
@@ -312,7 +340,7 @@ class Cast:
       self.clock += dt
     self.v = self.speed.at(self.clock)
     self.s += self.v * dt
-    d = self.side.at(self.clock) + self.lane.at(self.clock) * lane_width
+    d = self.across(lane_width)
     self.side_v = (d - self.d) / dt if dt else 0.0
     self.d = d
     self.walked += math.hypot(self.v, self.side_v) * dt
