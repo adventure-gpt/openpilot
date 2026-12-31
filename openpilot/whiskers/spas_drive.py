@@ -513,6 +513,10 @@ class SpasDrive:
     self.frame += 1
     self.read(can)
     before = self.state
-    sends = self.park(CS, CC) if self.mode in (PARKED, PARKED_SILENCE) else self.drive(CS, CC, vp)
+    if self.mode in (PARKED, PARKED_SILENCE):
+      sends = self.park(CS, CC)
+      self.take_over = self.end is not None  # nothing steers before the car has been switched off
+    else:
+      sends = self.drive(CS, CC, vp)
     self.watch_release(before, CS)
     return sends

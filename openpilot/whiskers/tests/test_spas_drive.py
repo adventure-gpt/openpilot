@@ -6,11 +6,13 @@ from types import SimpleNamespace
 
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.hyundai.values import CAR, SPAS_CAPS, HyundaiSafetyFlags
-from opendbc.car.structs import CarParams
+from opendbc.car.structs import CarParams, car
 from opendbc.car.vehicle_model import VehicleModel, calc_slip_factor
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.car.car_events import CarEvents
+from openpilot.selfdrive.selfdrived.events import ET, EVENTS, EventName
 from openpilot.whiskers.spas_drive import MAX_MPH, MODE, PARKED, PARKED_SILENCE, PASSED, PATH, ROLLING, Locked, SpasDrive, create, locked, spas11
 
 SONATA = 44036
@@ -155,6 +157,44 @@ class TestSpasDrive(OpenpilotTestCase):
     assert isinstance(test, Locked) and test.take_over and not test.owns and CP.safetyConfigs[-1].safetyParam == before
     assert test.update(None, None, None, []) == test.lost_control(None) == [] and said == ["Test Locked"]
     assert locked(PATH, 12, ALL_OK | {"rollingRelease": {"travel": -26.6}}) == ["releaseTooFar"]
+
+  def events_of(self, frames):
+    """(nothing steers, m/s, hand) per frame, as card gives it to selfdrived. The kinds of steering events in each frame"""
+    events, before, kinds = CarEvents(params_of_car()), car.CarState.new_message(), []
+    for fault, v, hand in frames:
+      CS = car.CarState.new_message(vEgo=v, standstill=v == 0, steeringPressed=hand, canValid=True, gearShifter="drive", steerFaultPermanent=fault)
+      now = events.update(CS, before, car.CarControl.new_message())
+      kinds.append({t for t in (ET.IMMEDIATE_DISABLE, ET.NO_ENTRY) if EventName.steerUnavailable in now.names and t in EVENTS[EventName.steerUnavailable]})
+      before = CS
+    return kinds
+
+  def test_nothing_steers_never_stays_engaged(self):
+    ends = {ET.IMMEDIATE_DISABLE, ET.NO_ENTRY}
+    assert not any(self.events_of([(False, 3.0, False)] * 5))
+    # locked, from the first frame on
+    assert all(k == ends for k in self.events_of([(True, 0.0, False)] * 300 + [(True, 3.0, False)] * 300))
+    # the driver's hand, with the module's own say
+    car_ = Car(PATH, 25, v=9.0)
+    car_.engage()
+    car_.run(2)
+    car_.hand = 200.0
+    frames = []
+    for _ in range(100):
+      car_.step()
+      frames.append((car_.test.take_over, 9.0, True))
+    assert self.events_of(frames)[-1] == ends and self.events_of(frames)[5] == ends
+    car_.engage(False)
+    car_.step()
+    assert not car_.test.take_over                      # Set works again
+
+  def test_after_the_parked_test_nothing_can_be_engaged(self):
+    for car_ in (self.parked(PARKED), self.parked(PARKED, holds=False), self.parked(PARKED, Eps(never=True)), self.parked(PARKED_SILENCE)):
+      assert car_.test.end is not None and car_.test.take_over
+      car_.cs.gearShifter, car_.cs.brakePressed, car_.cs.parkingBrake, car_.cs.vEgo = "drive", False, False, 5.0
+      car_.run(5)
+      car_.engage()
+      car_.run(1)
+      assert car_.test.take_over and car_.test.owns
 
   def test_only_the_planned_release_counts(self):
     for eps, brake in ((Eps(never=True), False), (Eps(), True)):

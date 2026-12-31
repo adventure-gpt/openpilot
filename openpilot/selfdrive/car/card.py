@@ -210,7 +210,7 @@ class Car:
     if self.spas is not None:  # WhiskersPilot: this test version only
       self.can_now = [m for _, msgs in can_list for m in msgs]
       if self.spas.take_over:
-        CS.steerFaultTemporary = True
+        CS.steerFaultPermanent = True  # the temporary one is only a quiet warning after the driver's hand, or from the start on
 
     can_rcv_valid = len(can_strs) > 0
 
