@@ -37,9 +37,10 @@ from openpilot.common.prefix import OpenpilotPrefix
 MPH, PSI, METERS_PER_DEGREE = 0.44704, 6.894757, 111_320.0
 TOO_HOT = 88.0  # °C. openpilot's own limit for driving is higher
 TOO_LOW = 4.55  # V, of a 5 V supply
-PROCESSES = ("camerad", "encoderd", "modeld", "mapsd")
+PROCESSES = ("camerad", "encoderd", "modeld", "mapsd", "signsd")
 SETTINGS = ("WhiskersStopColors", "WhiskersSteeringBar", "WhiskersStoppedTimer", "WhiskersSideView", "WhiskersSpeedLimitSign", "WhiskersLeadMarker",
-            "WhiskersBlindSpotMarks", "WhiskersOutsideTemp", "WhiskersTirePressure", "WhiskersStopAhead", "WhiskersLargeText", "WhiskersNightScreen")
+            "WhiskersBlindSpotMarks", "WhiskersOutsideTemp", "WhiskersTirePressure", "WhiskersStopAhead", "WhiskersLargeText", "WhiskersNightScreen",
+            "WhiskersSignCamera")
 FED = ("deviceState", "pandaStates", "selfdriveState", "carState", "carControl", "carOutput", "controlsState", "vehicleParameters", "radarState",
        "extrinsicsCalibration", "driverMonitoringState", "lateralDelay", "longitudinalPlan", "whiskersCarState", "whiskersMapInfo", "navInstruction",
        "navRoute", "gpsLocationExternal")

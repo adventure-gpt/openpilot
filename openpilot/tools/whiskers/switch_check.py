@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check model switching in the real modeld process on recorded frames: "auto" with a route that is already running.
 
-Engaged: modeld must keep the stock model and report the k-model as pending. Disengaged: it must switch, once, and
+Engaged: modeld must keep the stock model and report the k-model as pending, also while the car stands. Disengaged, or standing with only the
+steering on: it must switch, once, and
 report route-conditioned driving only after that. Failing: when the k-model raises in the middle of a drive, modeld
 must carry on with the stock model without missing more than that frame, and say so without counting a switch.
 """
@@ -30,7 +31,7 @@ def fail_after(frames: int):
   return lambda: setattr(modeld.ModelState, "run", original)
 
 
-def run(lr, frs, engaged: bool, mode: str = "auto"):
+def run(lr, frs, engaged: bool, mode: str = "auto", speed_control: bool = True, stands: bool = False):
   server = MapServer(straight_frame())
   base = get_process_config("modeld")
   cfg = dataclasses.replace(base, pubs=base.pubs + ["navInstruction"], subs=base.subs + ["whiskersModelState"], config_callback=server.config_callback)
@@ -40,7 +41,11 @@ def run(lr, frs, engaged: bool, mode: str = "auto"):
   for m in logs:
     if m.which() == "carControl":
       m = m.as_builder()
-      m.carControl.enabled = engaged
+      m.carControl.enabled, m.carControl.latActive, m.carControl.longActive = engaged, engaged and not stands, engaged and speed_control
+      m = m.as_reader()
+    if m.which() == "carState" and stands:
+      m = m.as_builder()
+      m.carState.standstill, m.carState.gasPressed = True, False
       m = m.as_reader()
     out.append(m)
   try:
@@ -57,13 +62,19 @@ def main() -> int:
   print("engaged:   ", engaged, n)
   disengaged, m = run(lr, frs, False)
   print("disengaged:", disengaged, m)
+  held, h = run(lr, frs, True, stands=True)
+  print("held:      ", held, h)
+  only_steering, s = run(lr, frs, True, speed_control=False, stands=True)
+  print("only steering, stands:", only_steering, s)
   restore = fail_after(25)
   failing, k = run(lr, frs, True, "knav")
   restore()
   print("failing:   ", failing, k)
   before, after = [s for s in failing if s[0] == "knav"], [s for s in failing if s[0] == "stock"]
+  stays = all(s[0] == "stock" and not s[2] and s[3] == 0 for s in held) and held[-1][1] == "knav" and h == FRAMES
+  switches = only_steering[-1][0] == "knav" and only_steering[-1][2] and only_steering[-1][3] == 1 and s == FRAMES
   survived = bool(before and after) and {s[3] for s in failing} == {0} and k >= FRAMES - 1 and failing == before + after
-  ok = survived and (all(s[0] == "stock" and not s[2] and s[3] == 0 for s in engaged) and engaged[-1][1] == "knav" and
+  ok = survived and stays and switches and (all(s[0] == "stock" and not s[2] and s[3] == 0 for s in engaged) and engaged[-1][1] == "knav" and
         # one switch counted means it started on the stock model; the first status can come after the switch on a slow PC
         disengaged[-1][0] == "knav" and disengaged[-1][2] and disengaged[-1][3] == 1 and n == m == FRAMES)
   print("PASS" if ok else "FAIL")

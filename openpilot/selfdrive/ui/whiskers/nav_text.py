@@ -93,7 +93,7 @@ def route_use_status(model, model_alive: bool, steering: bool) -> tuple[str, boo
     missing = "map" if not model.navMapValid else "directions"
     return f"Directions only: waiting for the {missing}", False
   if model.pendingModel == 'knav':
-    return "Disengage once to follow the route", False
+    return "Press Cancel once to follow the route", False
   if model.requestedMode == 'stock':
     return "Directions only: stock model selected", False
   if not model.knavAvailable:

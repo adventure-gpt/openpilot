@@ -12,11 +12,16 @@ By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): th
 * What the driver sets with the buttons stays until the limit changes, also when they turn WhiskersPilot off and on again in between, and it is back
   if the old limit is back within RETURN_SECONDS: at a crossing the map can take another road for the car's. A higher limit never lowers it either: who
   drives 79 where 55 is allowed doesn't want 70 because it is 65 now.
-* When WhiskersPilot is turned on, the limit of here counts, not the next one, and a speed taken with Set is the driver's own, above the limit and
-  below it. So is one set with + or - just before the limit is known, as at the end of a ramp: from 30 to 80, and the map would have made it 75 after
-  0.4 s. The limit is only offered then. Resume brings back an old speed, maybe from another road, and that follows the limit.
+* When WhiskersPilot is turned on, the limit of here counts, not the next one. A speed taken with Set is the driver's own above the limit, and BELOW_LIMIT
+  or more under it: the limit is only offered then. Closer below it, or where Set gives the lowest speed there is because the car is slower, the limit is
+  taken. In 9.9 hours of drives the driver pressed + up to the limit or more after all eight such starts, and left alone the one that was 13 mph below.
+  A speed set with + or - just before the limit is known is their own, as at the end of a ramp: from 30 to 80, and the map would have made it 75 after
+  0.4 s, or up to JUST_BEFORE before the map shows a higher one, whose sign they have seen by then. One set longer ago, where the map knows no limit,
+  was for that street, and the next limit is taken. Resume brings back
+  an old speed, maybe from another road, and that follows the limit.
 * A lower limit never raises the set speed. And who chose to drive BELOW_LIMIT or more under the limit, in snow or behind somebody, has a reason that
-  doesn't end at the next sign: from then on new limits are only offered, higher and lower ones, until they press a button for another speed.
+  doesn't end at the next sign: until they press a button for another speed, no limit takes it higher than that by itself, and a higher one is only
+  offered. A limit below their speed still counts: 60 chosen where 70 is allowed is no speed for a 45 zone. After it their own speed is back.
 * Faster than FAST, a lower limit on another road than before is only offered at first. The map can show a parallel road's for 10 s, and a car that
   brakes from 70 to 50 for it on a highway is a danger. It is taken after SURE_SECONDS, or once the car is slower. The same road's counts at once.
 * A much lower one while the car is still fast is only offered, unless the car follows a route. The map takes the road beside a highway for the car's
@@ -53,8 +58,9 @@ SEEN_SECONDS = 0.5       # offered for this long when the button goes down: a pr
 LEAST = {True: 5, False: 3}  # by metric: a set speed this close is left alone
 JUST_SET = 2 * CV.MPH_TO_KPH         # a set speed this close to the car's as it is turned on comes from Set. Resume brings back an old one
 JUST_SET_SECONDS = 3.0               # that it may take until the limit is known, also after a press of + or -
+JUST_BEFORE = 2.0                    # s before the map shows a higher limit: the driver has seen the sign first, and what they set was for it
 TURNING_ON = 0.2                     # s in which the set speed changes because it is turned on, not for a button
-BELOW_LIMIT = {True: 8, False: 5}    # by metric: a speed of their own that is this much below the limit is meant to be slow
+BELOW_LIMIT = {True: 16, False: 10}  # by metric: a speed of their own that is this much below the limit is meant to be slow
 FAST = 55 * CV.MPH_TO_MS             # above this, a lower limit on another road counts after...
 OTHER_ROAD_SECONDS = 3.0             # ...this long, only as an offer, and by itself after...
 SURE_SECONDS = 12.0                  # ...this long
@@ -82,6 +88,8 @@ class LimitPress:
     self.own: tuple[int, float] | None = None  # the limit at which the driver chose a speed of their own, and that speed, km/h
     self.own_age = 0.0               # s that the map has shown another limit since
     self.on_for = self.pressed = math.inf  # s since it was turned on, and since the driver changed the set speed where no limit was known...
+    self.since_press = math.inf      # s since the driver last changed the set speed, but not by...
+    self.took = False                # ...taking an offer: that was for the limit of then
     self.v_on = 0.0                  # ...and how fast the car was then, km/h
     self.old_speed = self.last_on = 0.0  # km/h, the set speed from before it was turned on, and the one while it was on
     self.low = 0.0                   # km/h, a set speed that the driver chose well below the limit. It counts for as long as it is set
@@ -151,9 +159,10 @@ class LimitPress:
     self.taken += DT_CTRL
     self.on_for += DT_CTRL
     self.pressed += DT_CTRL
+    self.since_press += DT_CTRL
     limit = self._read(sm, v_ego, metric)
     self.settled = self.settled + DT_CTRL if limit == self.last else 0.0
-    self.last = limit
+    begins, self.last = limit != self.last, limit
     toll_zone = self.toll and limit == self.here
     began, self.engaged = enabled and not self.engaged, enabled
     chosen = enabled and set_speed != self.set_speed  # by the driver
@@ -168,6 +177,11 @@ class LimitPress:
       if limit and limit != self.limit:  # the new one is there and about to count: the press was for it
         self.pressed = 0.0
     elif chosen and self.on_for > TURNING_ON:
+      self.pressed = 0.0
+    if chosen and self.on_for > TURNING_ON:
+      self.since_press, self.took = math.inf if self.took else 0.0, False
+    if self.auto and begins and limit > self.limit > 0 and self.since_press < JUST_BEFORE and \
+       set_speed < (limit + self.over[metric]) * (1.0 if metric else IMPERIAL_INCREMENT):  # else it isn't raised anyway, and stays theirs for the old one
       self.pressed = 0.0
     self.set_speed = set_speed
     if enabled:
@@ -185,6 +199,8 @@ class LimitPress:
     other_road = self.auto and 0 < limit < self.limit and v_ego > FAST and not (self.announced and limit == self.here) and \
                  not (self.road and sm['whiskersMapInfo'].roadName == self.road)
     if enabled and limit and limit != self.limit and self.settled >= (OTHER_ROAD_SECONDS if other_road else SETTLED_SECONDS):
+      if self.auto and sm['whiskersMapInfo'].highwayDistance > 0.0:  # what they set a while ago without a known limit was for the street before the ramp
+        self.on_for, self.pressed = (math.inf if since >= JUST_SET_SECONDS else since for since in (self.on_for, self.pressed))
       lower, self.limit, self.road = limit < self.limit, limit, sm['whiskersMapInfo'].roadName
       self._make(limit, set_speed, metric)
       if self.auto and self.offer and not self.asks and not (lower and self.up) and not (toll_zone and not self.up):
@@ -229,22 +245,32 @@ class LimitPress:
     unit = 1.0 if metric else IMPERIAL_INCREMENT  # the steps of the buttons, so that a long press goes on from there
     # Set takes the car's speed, or the lowest one there is, Resume the old one
     by_set = self.on_for < math.inf and (abs(set_speed - self.v_on) < JUST_SET or set_speed != self.old_speed or set_speed <= V_CRUISE_INITIAL)
-    just_set = self.auto and min(self.pressed, self.on_for if by_set else math.inf) < JUST_SET_SECONDS
+    now = round(set_speed / unit)
+    lowest = by_set and self.pressed == math.inf and set_speed <= V_CRUISE_INITIAL and self.v_on < set_speed - JUST_SET
+    chose = by_set and not lowest and not 0 <= limit - now < BELOW_LIMIT[metric]
+    just_set = self.auto and min(self.pressed, self.on_for if chose else math.inf) < JUST_SET_SECONDS
     if just_set:
       self.own, self.own_age = (limit, set_speed), 0.0
+    elif (by_set or self.pressed < math.inf) and self.own is not None and self.own[1] != set_speed:
+      self.own, self.kept = None, False  # they have just chosen another one, so the one from before is over
     if just_set or by_set or self.pressed < math.inf:
       self._note_low(limit, set_speed, metric)
+      if lowest or min(self.pressed, self.on_for) >= JUST_SET_SECONDS:  # or it was chosen for the street before, of which the map knows no limit
+        self.low = 0.0
     self.on_for = self.pressed = math.inf
-    self.asks = just_set or (self.auto and self.low == set_speed)
     wanted = limit + self.over[metric]
+    careful = self.auto and 0 < round(self.low / unit) < wanted
+    if careful and self.low > set_speed:  # it went down for a lower limit, and goes back to what they chose
+      wanted = round(self.low / unit)
+    self.asks = just_set or (careful and self.low <= set_speed)
     if self.auto and not self.asks and self.own is not None and self.own[0] == limit:
       wanted = round(self.own[1] / unit)
     wanted = max(min(wanted, int(V_CRUISE_MAX / unit)), math.ceil(V_CRUISE_MIN / unit))
     # only what they set themselves: a set speed that is still there because a much lower limit was only offered is none of their choice
-    self.kept = self.auto and not just_set and self.own is not None and self.own[0] < limit and self.own[1] == set_speed and wanted < round(set_speed / unit)
+    self.kept = self.auto and not just_set and self.own is not None and self.own[0] < limit and self.own[1] == set_speed and wanted < now
     if self.kept:
-      wanted = round(set_speed / unit)
-    away = wanted - round(set_speed / unit)
+      wanted = now
+    away = wanted - now
     self.offer = round(wanted * unit, 1) if abs(away) >= (1 if self.auto else LEAST[metric]) else 0.0
     self.waits = 0.0
     self.up = away > 0
@@ -254,5 +280,5 @@ class LimitPress:
     """The set speed in km/h for a short press that was held for so many seconds, or None if it is an ordinary one."""
     if not self.offer or up != self.up or self.shown - held < SEEN_SECONDS:
       return None
-    taken, self.offer = self.offer, 0.0
+    taken, self.offer, self.took = self.offer, 0.0, True
     return taken

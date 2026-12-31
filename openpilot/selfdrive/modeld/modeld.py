@@ -51,7 +51,7 @@ from openpilot.whiskers.lane_change import LaneChangeAssist
 from openpilot.whiskers.model_guard import ModelGuard
 from openpilot.whiskers.route_turn import TurnDesire
 from openpilot.whiskers.signal_at_stop import SignalAtStop
-from openpilot.whiskers.models import KNAV, ROUTE_MODELS, STOCK, ModelSelector, normalize_mode, route_model_for
+from openpilot.whiskers.models import KNAV, ROUTE_MODELS, STOCK, ModelSelector, drives_the_car, normalize_mode, route_model_for
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
@@ -558,11 +558,11 @@ def run_modeld(demo=False):
       'action_t': np.array([lat_action_t, long_action_t], dtype=np.float32),
     }
 
-    # WhiskersPilot: pick the driving model (switches only while disengaged) and feed route inputs to the k-model
+    # WhiskersPilot: pick the driving model (switches only while it doesn't move the car) and feed route inputs to the k-model
     route_active = bool(sm.valid['navInstruction'] and sm.alive['navInstruction'])
     selection = None
     if not model.chestnut:
-      selection = selector.update(route_active, sm['carControl'].enabled, time.monotonic())
+      selection = selector.update(route_active, drives_the_car(sm['carControl'], sm['carState'], CP.openpilotLongitudinalControl), time.monotonic())
       if selection.switched:
         new_model = local_models[selection.active]
         assert new_model is not None

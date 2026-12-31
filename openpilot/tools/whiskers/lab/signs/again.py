@@ -147,9 +147,9 @@ def again(drive: Drive, truth: list[dict], speed: float, use_map: bool = True, l
     newest = int(np.searchsorted(road.map_places, place, side="right")) - 1
     if newest >= 0 and (newest != mapped or now % 1.0 < DT_MDL):  # once a second also where the recorded car was faster than this one
       mapped = newest
-      at, (_, valid, listed, _) = road.maps[newest]
+      at, (_, valid, listed, _, *motorway) = road.maps[newest]
       stops = [Box(distance=d + at - place, kind=kind, facesUs=faces, basis=basis) for d, kind, faces, basis, _ in listed if d + at - place > 0.0]
-      sm.tell('whiskersMapInfo', Box(stops=stops), valid and use_map)
+      sm.tell('whiskersMapInfo', Box(stops=stops, motorway=any(motorway)), valid and use_map)
     signs.drive(sm, now)
     if now - looked >= LOOK - 1e-6:
       looked = now

@@ -2,12 +2,16 @@
 
 radard follows a car only when the driving model is more than 50% sure of it, and HardBrake waits for 80%. In Bryan's drives the model takes a
 typical 1.7 s from its first hint to 80%, and at 45 mph that is 33 m of road. A sensor that has been reporting the same thing at the same place
-and speed is a reason not to wait for that. Four rules, all only for the nearest lead:
+and speed is a reason not to wait for that. Five rules, all only for the nearest lead:
 
   confirm  The model hints at a car (25%), and an object agrees with it about distance, speed and side for a moment. It counts as the car ahead
            from then on instead of from 50%.
   nearer   The model sees a car, and a moving object is in the path well before that car. The object counts as the car ahead: somebody has cut in,
            and the model still follows the one that was there before.
+  merges   The same a moment earlier: a moving object isn't in the path yet but slides into it, and the model is torn between that car and the one before
+           it. Then it gives a distance between the two, where no car is, and says itself that it is unsure. On 2026-12-30 (drive 00000020, 57:46) the
+           radar had the car that merged for 3.5 s before it counted, 28 m ahead of us at 64 mph. In 248 minutes of four drives this rule speaks for 7
+           slower cars that came in, 0.1 to 2.2 s sooner, and once for 0.1 s for one that didn't.
   stays    An object was the model's car, and then the model's distance drifts away from it. radard drops it at 5 m of difference and goes on with the
            model's distance. In the simulator that let go of the brakes in the last 12 m before a standing car, which the model had 7 m further away.
            The object stays the car ahead as long as the model is sure of one, its own distance doesn't jump, and the object is in the path.
@@ -52,6 +56,15 @@ STANDS_FRAMES = 12     # 0.6 s
 STANDS_SHARE = 0.5     # how much of our own speed the model's distance has to shrink with. Before standing cars it was 0.55 to 0.99 in the simulator
 STANDS_SLOWER = 0.8    # the model has to see the car slower than this share of our speed. On Bryan's drives its distance shrank like that 12 times in 4.4
                        # minutes behind moving cars, for a moment. In 10 of them it saw a car as fast as ours
+MERGE_FRAMES = 15      # 0.75 s of its way to the side
+MERGES = 0.4           # m/s toward the middle of the path...
+MERGE_SOON = 2.5       # s, ...so that it is in the path by then
+MERGE_SIDE = 3.4       # m from the middle, that is the next lane
+MERGE_NEAREST = 8.0    # m, a car beside us seems to slide in while we pass it
+MERGE_TORN = 8.0       # m, how unsure the model has to be about its distance...
+MERGE_SEEN = 90.0      # m, ...which has to be nearer than this: with nobody ahead it is just as unsure, about a car 100 to 120 m ahead
+MERGE_SLOWER = 0.3     # m/s slower than us. Most cars that come in have just passed us, and braking sooner for those is no use
+MERGE_JUMP = 1.0       # m to the side in one frame: another car
 SAME = 2.0, 1.0        # m, m/s: a new object this close to where the car ahead was one frame ago is that car. Radars renumber them
 HARD_BRAKE_PROB = 0.5  # what HardBrake needs of the model when there is a second witness, instead of 0.8
 
@@ -91,6 +104,8 @@ class SecondWitness:
     self.in_path: dict[int, int] = {}
     self.confirmed: int | None = None  # the tracks that are used now
     self.nearer: int | None = None
+    self.sides: dict[int, deque[float]] = {}  # by track: how far it was to the side of the path
+    self.merging: dict[int, int] = {}         # by track: frames in a row
     self.kept: int | None = None
     self.stands: int | None = None
     self.followed: int | None = None   # the track that radard itself took for the model's car, or that was kept since
@@ -112,7 +127,8 @@ class SecondWitness:
       lead = lead | {'modelProb': prob}
     following = lead['dRel'] if lead['present'] else None
     matched = lead['radarTrackId'] if lead['present'] and lead['radar'] and lead['modelProb'] > 0.0 else None  # 0: only its rule for walking pace
-    track = self.update(v_ego, prob, seen, tracks, path, following, matched)
+    torn = model.leadsV3[0].xStd[0] if len(model.leadsV3[0].xStd) else 0.0
+    track = self.update(v_ego, prob, seen, tracks, path, following, matched, torn)
     if track is None:
       return lead
     if self.nearer is not None:
@@ -124,10 +140,11 @@ class SecondWitness:
     return state
 
   def update(self, v_ego: float, prob: float, seen: tuple[float, float, float], tracks: Iterable[Any], path: Callable[[float], float],
-             following: float | None, matched: int | None = None) -> Any | None:
+             following: float | None, matched: int | None = None, torn: float = 0.0) -> Any | None:
     """The track to take for the car ahead instead, or None to leave it at what radard found.
     prob, seen: the model's certainty now, and the distance, side and speed it sees. path: the side of the path at a distance, left positive.
-    following, matched: the distance of the car that radard follows, None without one, and its track, None if it has only the model's word for it."""
+    following, matched: the distance of the car that radard follows, None without one, and its track, None if it has only the model's word for it.
+    torn: how unsure the model is about the distance, in m."""
     tracks = list(tracks)
     if self.followed is not None and not any(t.identifier == self.followed for t in tracks):
       self.followed = next((t.identifier for t in tracks if t.cnt <= 1 and abs(t.dRel - self.followed_at[0]) < SAME[0] and
@@ -136,6 +153,9 @@ class SecondWitness:
                    if agrees(v_ego, t.dRel, t.yRel, t.vLead, *seen, slack=1.5 if t.identifier == self.confirmed else 1.0)}
     self.in_path = {t.identifier: self.in_path.get(t.identifier, 0) + 1 for t in tracks
                     if abs(t.yRel - path(t.dRel)) < (OUT_OF_PATH if t.identifier == self.nearer else IN_PATH)}
+
+    self._slide(tracks, path)
+    self.merging = {t.identifier: self.merging.get(t.identifier, 0) + 1 for t in tracks if self._merges(t, v_ego, seen[0], torn)}
 
     confirmed = self._nearest(t for t in tracks if self._confirms(t, prob)) if following is None else None
     self.confirmed = None if confirmed is None else confirmed.identifier
@@ -188,12 +208,32 @@ class SecondWitness:
     return shrinks > STANDS_SHARE * v_ego
 
   def _is_nearer(self, t, v_ego: float, prob: float, following: float) -> bool:
-    if t.identifier not in self.in_path or t.vLead < MOVING or t.dRel < 1.0:
+    merges = self.merging.get(t.identifier, 0)
+    if (t.identifier not in self.in_path and merges == 0) or t.vLead < MOVING or t.dRel < 1.0:
       return False
     if t.identifier == self.nearer:
       return prob >= HINT_GONE and t.dRel < following - 1.0
-    return prob >= HINT and t.cnt >= OLD_ENOUGH and self.in_path[t.identifier] >= FRAMES and t.dRel < min(NEAR, max(NEAR_TIME * v_ego, 10.0)) and \
-           t.dRel < following - max(4.0, 0.2 * following)
+    return prob >= HINT and t.cnt >= OLD_ENOUGH and max(self.in_path.get(t.identifier, 0), merges) >= FRAMES and \
+           t.dRel < min(NEAR, max(NEAR_TIME * v_ego, 10.0)) and t.dRel < following - max(4.0, 0.2 * following)
+
+  def _slide(self, tracks: list[Any], path: Callable[[float], float]) -> None:
+    sides = {}
+    for t in tracks:
+      side, before = t.yRel - path(t.dRel), self.sides.get(t.identifier)
+      sides[t.identifier] = before if before is not None and abs(side - before[-1]) < MERGE_JUMP else deque(maxlen=MERGE_FRAMES)
+      sides[t.identifier].append(side)
+    self.sides = sides
+
+  def _merges(self, t, v_ego: float, d_model: float, torn: float) -> bool:
+    sides = self.sides[t.identifier]
+    if len(sides) < MERGE_FRAMES or t.dRel < MERGE_NEAREST:
+      return False
+    toward = -float(np.polyfit(np.arange(MERGE_FRAMES) * DT_MDL, sides, 1)[0]) * np.sign(sides[-1])
+    if t.identifier == self.nearer:  # once it counts, until it is in the path or stays where it is
+      return toward > 0.0 and abs(sides[-1]) < MERGE_SIDE
+    if torn < MERGE_TORN or d_model > MERGE_SEEN or t.vLead > v_ego - MERGE_SLOWER:
+      return False
+    return toward > MERGES and abs(sides[-1]) < MERGE_SIDE and abs(sides[-1]) - MERGE_SOON * toward < IN_PATH
 
   @staticmethod
   def _nearest(tracks: Iterable[Any]) -> Any | None:

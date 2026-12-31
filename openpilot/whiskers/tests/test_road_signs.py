@@ -508,11 +508,11 @@ class TestPace(unittest.TestCase):
   def setUp(self):
     self.pace, self.now = signsd.Pace(), 100.0
 
-  def looks(self, seconds: float, look: float = 0.068, model=0.031, drops=0.0, stopping=False) -> str:
+  def looks(self, seconds: float, look: float = 0.068, model=0.031, drops=0.0, stopping=False, behind=0.0) -> str:
     """Why it paused, if it did"""
     for _ in range(round(seconds / 0.25)):
       self.now += 0.25
-      self.pace.update(self.now, 0.25, look, model, drops, stopping)
+      self.pace.update(self.now, 0.25, look, model, drops, stopping, behind)
       if self.pace.stopped:
         break
     return self.pace.stopped
@@ -527,6 +527,15 @@ class TestPace(unittest.TestCase):
         self.setUp()
         began = self.now
         assert self.looks(60.0, **how) == why and self.now - began < 4.0
+
+  def test_beside_the_route_model(self):
+    """On the processor its 46 ms are no reason to stop, but it still goes first"""
+    for how, why in (({}, ""), ({"behind": 0.06}, ""), ({"model": 0.049}, "a look took too long"), ({"behind": 0.09}, "the driving model was late"),
+                     ({"drops": 5.0}, "the driving model lost pictures")):
+      with self.subTest(how):
+        self.setUp()
+        self.pace = signsd.Pace(signsd.MODEL_MOST_BESIDE)
+        self.assertEqual(self.looks(60.0, 0.1, **{"model": 0.0465} | how), why)
 
   def test_one_slow_look_is_nothing(self):
     for _ in range(200):
@@ -614,6 +623,26 @@ class FakeNetwork:
     return None if self.busy else np.zeros(1)
 
 
+class FakeProcessor:
+  """Finds nothing either, and is done some pictures later"""
+  looks, pictures = 0, 2
+
+  def __init__(self, width, height):
+    self.busy, self.took = False, [0.004, 0.097]
+
+  def start(self, data, matrix):
+    assert not self.busy
+    self.busy, self.left = True, self.pictures
+
+  def step(self):
+    self.left -= 1
+    if self.left >= 0:
+      return None
+    self.busy = False
+    FakeProcessor.looks += 1
+    return np.zeros(1)
+
+
 class FakeCamera:
   width, height = 1928, 1208
   there, frames = True, True
@@ -639,7 +668,7 @@ class Enough(BaseException):
 
 class TestProcess(OpenpilotTestCase):
   """signsd's own loop, with a made-up camera and network. Its parts were all tested when it turned itself off in the car and nobody was told"""
-  def run_it(self, pictures: int, setting=True, each=None, model=lambda n: 0.034, **limits) -> list:
+  def run_it(self, pictures: int, setting=True, each=None, model=lambda n: 0.034, processor=False, **limits) -> list:
     """What it said to each of the driving model's pictures: (looking, why). model: s that it takes"""
     Params().put_bool("WhiskersSignCamera", setting, block=True)
     said, frame = [], itertools.count()
@@ -665,7 +694,8 @@ class TestProcess(OpenpilotTestCase):
     with mock.patch.object(messaging, "SubMaster", Model), mock.patch.object(messaging, "PubMaster", Mail), \
          mock.patch("msgq.visionipc.VisionIpcClient", FakeCamera), \
          mock.patch.object(signsd, "config_realtime_process"), mock.patch.object(signsd, "read", lambda output: []), \
-         mock.patch.multiple(signsd, Network=FakeNetwork, **limits), self.assertRaises(Enough):
+         mock.patch.multiple(signsd, Network=FakeNetwork, OnProcessor=FakeProcessor, **limits), \
+         mock.patch.object(signsd.signs_cpu, "available", lambda: processor), self.assertRaises(Enough):
       signsd.main()
     return said
 
@@ -684,6 +714,16 @@ class TestProcess(OpenpilotTestCase):
     said = [s for s, _ in itertools.groupby(self.run_it(700, each=lambda n: (slow(n), time.sleep(0.002)), LOOK_MOST=0.05, TROUBLE=0.3, PAUSE=0.5))]
     self.assertEqual(said, [(True, ""), (False, "a look took too long"), (True, "")])
 
+  def test_each_thread_has_a_core_of_its_own(self):
+    """The 3X's kernel never moves a thread between cores 6 and 7 (isolcpus). Both free to use both, they shared one, and a look took 200 ms"""
+    given: list[set[int]] = []
+    with mock.patch.object(signsd, "COMMA_HARDWARE", True), mock.patch.object(signsd.os, "sched_setscheduler"), \
+         mock.patch.object(signsd.os, "sched_setaffinity", lambda pid, cores: given.append(set(cores))), \
+         mock.patch.object(signsd.signs_cpu, "Look", side_effect=lambda cores: given.append(set(cores))), self.assertRaises(RuntimeError):
+      signsd.OnProcessor(1928, 1208)  # there is no network, so it ends there
+    self.assertEqual(sorted(map(len, given)), [1, 1])
+    self.assertEqual(set.union(*given), set(signsd.CORES))
+
   def test_not_beside_the_route_model(self):
     """A route from picture 101 to 300: not one more try, and by itself again afterwards"""
     steps = {}
@@ -693,6 +733,17 @@ class TestProcess(OpenpilotTestCase):
     self.assertLessEqual(steps[300] - steps[101], signsd.SLOW_FRAMES)
     self.assertEqual(steps[340], steps[300])
     self.assertGreater(steps[499] - steps[345], 110)
+
+  def test_beside_the_route_model(self):
+    """On the processor it looks four times a second all along, whichever model drives"""
+    FakeProcessor.looks = 0
+    said = self.run_it(500, model=lambda n: 0.046 if 100 < n <= 300 else 0.034, processor=True)
+    self.assertEqual(set(said), {(True, "")})
+    self.assertGreaterEqual(FakeProcessor.looks, 99)
+
+  def test_the_processor_fails(self):
+    with mock.patch.object(FakeProcessor, "step", side_effect=RuntimeError("no memory")):
+      self.assertEqual(self.run_it(200, each=lambda n: time.sleep(0.002), processor=True)[-1], (False, "it failed"))
 
   def test_no_camera(self):
     for name in ("there", "frames"):

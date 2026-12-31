@@ -46,7 +46,11 @@ uses for the turn signal below 20 mph, and that was switched off with a map. Try
 
 **From a stop: you begin it, the car finishes it (2026-12-30).** `WhiskersFinishTurn`, on. Below 10 mph your signal pauses the steering (Pause Steering on Signal). At a turn of
 the route you steer into it. Once the car has turned 45 degrees, you have let go of the wheel for 0.2 seconds, and the driving model plans the rest of the turn, WhiskersPilot
-takes the steering back, instead of a second after the signal goes out. Keep your hand on it and it stays yours.
+takes the steering back, instead of a second after the signal goes out, with a chime and "Finishing Your Turn". Keep your hand on it and it stays yours.
+It doesn't take over with your foot on the brake or while the car stands: you may be waiting for somebody. If it already has the turn and you brake to a stop, it goes on with the
+turn when you press the gas, and chimes again. The chime comes with every setting of the chimes. A hand that only lies on the wheel counts as let go: the sensor can't tell the two apart (measured: 50 to 60 of the 150 that
+count as steering while the wheel slips back through his hands, up to 140). If you brake to the stop yourself and then turn by hand, Keep Steering After Braking switches off as always, and there is
+nothing to finish: this is for when WhiskersPilot itself has stopped at the sign and you press the gas.
 
 Why not all by itself: measured with the route model on recorded pictures of five corners, the car standing 1 to 20 m before them and pulling away with the gas.
 

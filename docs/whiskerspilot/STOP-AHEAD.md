@@ -57,11 +57,12 @@ driven with it: what it changes by being there can't be told from recordings.
 with one limit and one set speed for 15 s or more, he was over the limit on 28, at it on 13 and under it on one, and the middle one is 5 over. The set speed becomes the limit plus that number, and the plate under the sign says "Set 50" for 6 s.
 
 - A higher limit counts from its sign on, a lower one up to 8 s before it, and the car coasts down to it (Ease Down to the Set Speed).
-- **What you choose with Set, + or - stays until the limit changes**, above the limit and below it: Set at 25 in a 45 zone stays 25, and the limit is only offered, for one
-  press. Resume brings back an old speed, and that follows the limit. If the map shows another limit for less than 20 s, as at a crossing, your own speed comes back
-  with the old limit.
-- **A lower limit never raises the set speed.** And while you choose to drive 5 mph (8 km/h) or more below the limit, as in snow, new limits are only offered, higher and
-  lower ones, until you choose another speed.
+- **What you choose with + or - stays until the limit changes.** So does Set above the limit, or 10 mph (16 km/h) or more below it: Set at 25 in a 45 zone stays 25, and
+  the limit is only offered, for one press. Closer below the limit, or where Set gives 25 because the car is slower than that, the limit is taken, and
+  so is the first limit after a street of which the map knows none. Resume brings back an
+  old speed, and that follows the limit. If the map shows another limit for less than 20 s, as at a crossing, your own speed comes back with the old limit.
+- **A lower limit never raises the set speed.** And while you choose to drive 10 mph (16 km/h) or more below the limit, as in snow, higher limits are only offered, until
+  you choose another speed. A limit below your speed still lowers it, and after it your own speed is back.
 - Faster than 55 mph, a lower limit on a road with another name, as on a parallel road, is offered after 3 s, and taken only if it is still there after 12 s or the car is
   slower by then. On the same road it counts after 1 s, as before.
 - A limit that is more than 20 mph below the set speed is only offered, for a press of -, while the car is fast and has no route: the map now and then takes the road
@@ -72,7 +73,8 @@ with one limit and one set speed for 15 s or more, he was over the limit on 28, 
   has no limits for ramps, so the street's stayed there: on all four such ramps of three recorded drives the driver took over the gas for more than half of
   the ramp, and where WhiskersPilot had the speed they pressed + up from 30 or 35 mph. In a replay of these drives it would have gone up within
   about 3 s of when the driver sped up, and nowhere else. Not on an exit, not before a curve that is still to come, not with a street close beside the
-  ramp, and it never lowers the set speed. Merging stays yours: look, signal, and nudge the wheel.
+  ramp, and it never lowers the set speed. Without a route it also waits until the last fork of the ramp is behind the car: on the map of New England 6 of about
+  2500 on-ramps have a branch to a street. Merging stays yours: look, signal, and nudge the wheel.
 - Where the map knows no limit, nothing changes. **In towns that is half of the time** (see above), and work zones aren't on the map at all.
 - Never more than 90 mph. Curves, stops, turns and cars ahead slow the car down as before: this only sets the upper limit.
 - With it on, New Speed Limit with One Press has nothing left to do, whatever it is set to.

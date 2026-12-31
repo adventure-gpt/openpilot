@@ -74,10 +74,11 @@ FEATURES: tuple[Feature, ...] = (
     "it, instead of several. Without that press nothing changes. The map can be wrong: look at the number first."),
     default=1, choices=((0, tr_noop("Off")), (1, tr_noop("The limit")), (2, tr_noop("5 over"))), next_drive=True),
   Feature("WhiskersAutoSetSpeed", Place.DRIVING, tr_noop("Set Speed Follows the Limit"), tr_noop(
-    "When the speed limit on the map changes, the set speed becomes the new limit plus the number below. What you choose with Set, + or - stays until " +
-    "the next change, and while you choose to drive well below the limit, new ones are only offered. On a ramp onto a highway it goes up after the last " +
-    "tight curve. A much lower limit, or a highway's while you are much slower, is only offered at first, unless you follow a route. The map can be " +
-    "wrong, and it can miss work zones: watch the signs. Needs WhiskersPilot's gas and brake and the map on this device."), default=True, next_drive=True),
+    "When the speed limit on the map changes, the set speed becomes the new limit plus the number below. What you choose with + or -, or with Set above " +
+    "the limit or well below it, stays until the next change. While it is well below the limit, a higher one is only offered. On a ramp onto a highway " +
+    "it goes up after the last tight curve. A much lower limit, or a highway's while you are much slower, is only offered at first, unless you follow a " +
+    "route. The map can be wrong, and it can miss work zones: watch the signs. Needs WhiskersPilot's gas and brake and the map on this device."),
+    default=True, next_drive=True),
   Feature("WhiskersLimitOver", Place.DRIVING, tr_noop("Over or Under the Limit"), tr_noop(
     "For Set Speed Follows the Limit: how much is added to the limit, in mph, or km/h with metric units. 0 is the limit itself."),
     default=5, choices=((-5, "-5"), (0, "0"), (3, "+3"), (5, "+5"), (7, "+7"), (10, "+10"), (15, "+15")), next_drive=True),
@@ -204,8 +205,9 @@ FEATURES: tuple[Feature, ...] = (
     choices=((0, tr_noop("Off")), (10, tr_noop("10 mph")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),
   Feature("WhiskersFinishTurn", Place.DRIVING, tr_noop("Finish the Turn You Start"), tr_noop(
     "While your turn signal pauses the steering at a turn on your route: once you have steered about half of the turn and let go of the wheel, " +
-    "WhiskersPilot steers the rest, if the driving model plans it. Keep your hand on the wheel to do it all yourself. It can end up a few feet beside the " +
-    "way that you would take: be ready to steer. Needs Pause Steering on Signal, a destination and the driving model for routes."),
+    "WhiskersPilot chimes and steers the rest, if the driving model plans it. Not while you brake or stand. Hold the wheel firmly to do it all yourself: it " +
+    "can't feel a light hand, and doesn't look for people or oncoming cars. It can end up a few feet beside the way that you would take. Needs " +
+    "Pause Steering on Signal, a destination and the driving model for routes."),
     default=True, next_drive=True),
   Feature("WhiskersSignalAtStop", Place.DRIVING, tr_noop("Tell Turns from Lane Changes"), tr_noop(
     "Below 35 mph while you slow down, and close to a stop, your turn signal is taken for a turn: it doesn't start or offer a lane change until " +
@@ -240,8 +242,8 @@ FEATURES: tuple[Feature, ...] = (
     "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong."), default=True, untried=False),
   Feature("WhiskersSignCamera", Place.ALERTS, tr_noop("Look for Signs and Lights"), tr_noop(
     "Looks for stop signs and traffic lights in the road camera's picture, four times a second, and joins them with the map. They are shown, and Stop " +
-    "Ahead Warning also warns of signs that the map doesn't have and of red lights. It never brakes by itself. It stops looking when the driving model " +
-    "needs the time, as the route model always does, and says so."), default=True, next_drive=True, untried=False),
+    "Ahead Warning also warns of signs that the map doesn't have and of red lights. It never brakes by itself. It also looks while a route is on. " +
+    "It stops when that would hold up the driving model, and says so."), default=True, next_drive=True, untried=False),
   Feature("WhiskersLeadDeparture", Place.ALERTS, tr_noop("Car Ahead Has Left"), tr_noop(
     "A quiet chime when you stand still and the car in front of you has driven off."), default=True),
   Feature("WhiskersRainIce", Place.ALERTS, tr_noop("Rain and Ice"), tr_noop(

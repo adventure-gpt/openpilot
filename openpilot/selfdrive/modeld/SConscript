@@ -110,6 +110,17 @@ if all(os.path.isfile(File(f'models/{name}.onnx').srcnode().abspath) for name in
     lenv.Depends(part, signs)
     signs = part
 
+  # the same network for the processor, beside the route model (whiskers/signs_cpu.py). x86: one that all of CI's computers have, they share a cache
+  if arch != 'Darwin':
+    cpu, plan = File('#openpilot/whiskers/signs_cpu.py'), File('models/road_signs_cpu.bin').abspath
+    onnx_files = [File(f'models/{name}.onnx').abspath for name in sign_parts]
+    cmd = f'DEV=CPU python3 "{cpu.abspath}" ' + ' '.join(f'"{x}"' for x in onnx_files) + f' --output "{plan}"'
+    lenv.Command(plan, onnx_files + tinygrad_files + [cpu, Value(cmd)], Action(warp_optional, "  [SIGNS, optional] $TARGET"))
+    code, library = File('#openpilot/whiskers/signs_cpu.c'), File('#openpilot/whiskers/libsigns_cpu.so')
+    march = '-march=armv8.2-a+fp16 -mtune=cortex-a75' if arch == 'comma_arm64' else '-march=haswell' if arch == 'x86_64' else ''
+    cmd = f'clang -O3 {march} -ffast-math -fno-finite-math-only -shared -fPIC "{code.abspath}" -o "{library.abspath}" -lm -lpthread'
+    lenv.Command(library, [code, Value(cmd)], Action(warp_optional, "  [SIGNS, optional] $TARGET"))
+
   for cam_w, cam_h in camera_configs:
     signs_warp = File(f"models/signs_warp_{cam_w}x{cam_h}_tinygrad.safetensors").abspath
     stride, y_height, uv_height, frame_size = get_nv12_info(cam_w, cam_h)
