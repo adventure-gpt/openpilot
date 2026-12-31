@@ -19,10 +19,11 @@ Only up to 41 mph: two older Hyundai forks hand over at 41 and at 30 mph, one of
 needs that much steering. Taken again below 38, so that it doesn't go back and forth, and both ways only after half a second of straight road: whoever steers
 finishes the bend. Only at 45 mph the usual torque takes over in a bend, too, and the driver is told. panda ends it at 47.
 
-Only for tight turns (WhiskersSpasOnlyTight, on by default): the usual torque steers, and the angle is asked for when the driving model's path needs more in
-the next 4 s than torque holds well: 60 % of the sideways acceleration of full torque, or 72 degrees at the wheel. That is while the road is still straight, so
+Below 30 mph it always steers by angle, on straight road too. From there to 41 mph only for tight turns (WhiskersSpasOnlyTight, on by default): the usual
+torque steers, and the angle is asked for when the driving model's path needs 40 % of what torque can do in the next 4 s. That is low because the model shows a
+bend too wide while it is ahead: in the simulator 0.40 to 0.55 of a bend that needed 0.75. That is while the road is still straight, so
 it steers before the turn begins. A turn that came without notice stays with torque: nobody hands over in a bend. It goes back to torque once the path has
-needed less than 40 % for 1.5 s, on straight road. Every handback is a state 7, so whether the power steering is ready again after it counts at every turn.
+needed less than 25 % for 1.5 s, on straight road. Every handback is a state 7, so whether the power steering is ready again after it counts at every turn.
 Any error in here ends angle steering for the drive, and torque goes on.
 
 A hand on the wheel only pauses it: state 7 at once, and it asks again by itself 0.4 s after the hand is gone, from wherever the wheel is then, slowly at
@@ -85,10 +86,11 @@ WARN = round(1.0 / DT_CTRL)
 WARN_ABOVE = 2.0                     # m/s
 LOOK_AHEAD = 4.0                     # s of the driving model's path
 FULL_ANGLE = 120.0                   # degrees that count as all that torque can do. It reports a fault beyond 90 when it is asked for longer
-START_LOAD, STOP_LOAD = 0.6, 0.4     # of what torque can do
+START_LOAD, STOP_LOAD = 0.4, 0.25     # of what torque can do
 SURE = 4                             # of the model's messages in a row, 0.2 s
 QUIET = round(1.5 / DT_CTRL)         # without a need before it goes back to torque. Also after the model's last message
 AFTER_TURN = round(1.0 / DT_CTRL)    # before it is asked for the next turn
+ALWAYS_BELOW, ALWAYS_UNTIL = 30 * CV.MPH_TO_MS, 33 * CV.MPH_TO_MS  # by angle whatever the road is. Between the two it stays as it was
 PLAN_MIN = 2.0                       # m/s: slower points of the path say nothing about its curvature
 FREE = round(0.4 / DT_CTRL)          # no hand on the wheel, before it goes on where the hand paused it
 LIGHT_HAND = 100.0                   # of the 150 that count as a hand
@@ -141,6 +143,7 @@ class SpasSteering:
     self.tight = 0                   # of the model's messages
     self.quiet = QUIET               # steps
     self.need = False
+    self.always = False              # slow enough to steer by angle all the time
     self.broken = 0                  # steps since an error in here
     self.VM, self.VM_limits = VehicleModel(CP), VehicleModel(CP)
     self.state = "off"               # off, ask, steer, cancel
@@ -283,6 +286,10 @@ class SpasSteering:
     return [spas11(5, self.command, self.alive)]
 
   @property
+  def wanted(self) -> bool:
+    return self.always or self.need or not self.only_tight
+
+  @property
   def owns(self) -> bool:
     """Whether the usual torque has to stay away. panda refuses both together, and for the time of one message after the last state 5"""
     return self.state in ("ask", "steer") or (self.state == "cancel" and self.since < 3)
@@ -362,12 +369,15 @@ class SpasSteering:
       self.note("noTorque", CS)
       self.no_torque, self.tell = 0, TELL
 
+    self.always = CS.vEgo < (ALWAYS_UNTIL if self.always else ALWAYS_BELOW)
+    if self.only_tight:
+      self.look_ahead(model)
     self.hands_off = 0 if CS.steeringPressed else self.hands_off + 1
     self.free = 0 if CS.steeringPressed or abs(CS.steeringTorque) > LIGHT_HAND else self.free + 1
     self.soft = min(self.soft + 1, SOFT_FOR)
     if self.state in ("ask", "steer") and CS.steeringPressed:
       self.resume = True
-    if CS.brakePressed or paused or not CC.enabled or (self.only_tight and not self.need):
+    if CS.brakePressed or paused or not CC.enabled or not self.wanted:
       self.resume = False
     if vp is not None:
       self.wheel_accel = abs(self.VM.calc_curvature(math.radians(CS.steeringAngleDeg - vp.angleOffsetDeg), CS.vEgo, 0.0)) * CS.vEgo ** 2
@@ -383,8 +393,6 @@ class SpasSteering:
     is_straight = abs(CS.steeringAngleDeg - target) < min(5.0, self.may_be_behind(CS, self.VM_limits)) and \
                   abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT
     self.straight = self.straight + 1 if is_straight else 0
-    if self.only_tight:
-      self.look_ahead(model)
     centered = vp is not None and abs(CS.steeringAngleDeg - vp.angleOffsetDeg) < CENTERED
     too_fast = CS.vEgo > GIVE_ALWAYS
     if self.state in ("ask", "steer") and want and (too_fast or (CS.vEgo > GIVE_ABOVE and self.straight >= STRAIGHT_FOR)):
@@ -394,14 +402,14 @@ class SpasSteering:
       if too_fast and not is_straight:
         self.warn = WARN             # torque begins from nothing in a bend
       want = False
-    elif self.state == "steer" and want and self.only_tight and not self.need and self.straight >= STRAIGHT_FOR and centered and not slow:
+    elif self.state == "steer" and want and not self.wanted and self.straight >= STRAIGHT_FOR and centered and not slow:
       self.note("turnOver", CS)
       self.wait = AFTER_TURN
       self.go("cancel")
       want = False
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
       want = want and not slow and not self.wait and self.refused < MAX_REFUSED and \
-             (in_bend or not CS.gasPressed) and CS.vEgo < TAKE_BELOW and (self.need or not self.only_tight)
+             (in_bend or not CS.gasPressed) and CS.vEgo < TAKE_BELOW and self.wanted
       if CS.vEgo > WALKING:
         want = want and (in_bend or self.straight >= STRAIGHT_FOR)
       else:                          # driving off into a turn, the path is never straight: the wheel still is

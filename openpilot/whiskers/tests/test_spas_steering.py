@@ -557,18 +557,46 @@ class TestOnlyTight(OpenpilotTestCase):
     assert not create(params_of_car(), Params()).only_tight
 
   def test_usual_steering_most_of_the_time(self):
-    for mph, k in ((10, 0.02), (25, 1 / 100), (37, 1 / 250)):  # up to 1.3 m/s^2 sideways
+    for mph, k in ((34, 1 / 260), (37, 1 / 310)):  # 0.9 m/s^2 sideways
       car, seen = self.drive(mph * MPH, bends((100, 160, k), (200, 260, -k)), 60)
       assert not seen and not car.sent and not car.false_speeds and car.torque == 6000, (mph, seen)
 
   def test_steers_before_the_tight_bend_and_hands_back_after_it(self):
-    for mph, k in ((8, 0.12), (15, 0.06), (25, 1 / 45), (36, 1 / 95)):
+    for mph, k in ((34, 1 / 85), (36, 1 / 95)):
       for sign in (-1, 1):
         v = mph * MPH
         car, seen = self.drive(v, bends((150, 200, sign * k)), 260 / v + 6)
         assert [what for _, what in seen] == ["ask", "steers", "turnOver"], (mph, seen)
         assert 150 - 4.5 * v < seen[0][0] and seen[1][0] < 150 - v and 200 < seen[2][0] < 200 + 4 * v, (mph, seen)
         assert car.spas.state == "off" and car.torque > 100 and not car.refused and not car.spas.dropped, mph
+
+  def test_always_below_30_mph(self):
+    for mph in (3, 10, 20, 29):
+      car, seen = self.drive(mph * MPH, bends(), 60)
+      assert [what for _, what in seen] == ["ask", "steers"] and car.spas.state == "steer" and not car.refused, (mph, seen)
+      car, seen = self.drive(mph * MPH, bends((150, 200, 2.0 / (mph * MPH) ** 2)) if mph > 15 else bends((60, 90, 0.05)), 40)
+      assert [what for _, what in seen] == ["ask", "steers"] and car.spas.state == "steer" and not car.refused, (mph, seen)
+
+  def test_up_and_down_in_speed_on_a_straight_road(self):
+    car = Car(v=25 * MPH, only_tight=True)
+    car.road = bends()
+    car.engage().run(3)
+    for mph, state in ((32, "steer"), (30, "steer"), (34, "off"), (31, "off"), (45, "off"), (31, "off"), (29, "steer"), (32.5, "steer")):
+      while abs(car.cs.vEgo - mph * MPH) > 0.02:
+        car.cs.vEgo += math.copysign(0.01, mph * MPH - car.cs.vEgo)
+        car.step()
+      car.run(8)
+      assert car.spas.state == state and not car.spas.dropped, (mph, car.happened())
+    assert car.happened() == ["ask", "steers", "turnOver", "ask", "steers"] and not car.refused
+
+  def test_faster_than_30_in_a_bend_changes_nothing(self):
+    car = Car(v=28 * MPH, only_tight=True)
+    car.road = bends((60, 400, 1 / 90))
+    car.engage()
+    while car.at < 380:
+      car.cs.vEgo = min(car.cs.vEgo + 0.005, 37 * MPH)
+      car.step()
+      assert car.at < 30 or car.spas.state == "steer", car.happened()
 
   def test_the_wheel_follows_without_a_step(self):
     car = Car(v=25 * MPH, only_tight=True)
@@ -581,29 +609,29 @@ class TestOnlyTight(OpenpilotTestCase):
     assert not car.refused
 
   def test_an_s_bend_is_one(self):
-    _, seen = self.drive(25 * MPH, bends((150, 190, 1 / 45), (200, 240, -1 / 45), (265, 300, 1 / 45)), 40)
+    _, seen = self.drive(35 * MPH, bends((150, 200, 1 / 90), (215, 265, -1 / 90), (285, 330, 1 / 90)), 30)
     assert [what for _, what in seen] == ["ask", "steers", "turnOver"], seen
 
   def test_every_turn_again(self):
-    car, seen = self.drive(20 * MPH, bends(*((a, a + 40, 0.035 * (-1) ** (a // 200)) for a in range(200, 2000, 200))), 230)
+    car, seen = self.drive(35 * MPH, bends(*((a, a + 40, (-1) ** (a // 200) / 90) for a in range(200, 2000, 200))), 130)
     assert [what for _, what in seen] == ["ask", "steers", "turnOver"] * 9 and not car.refused, seen
 
   def test_a_bend_that_came_without_notice_stays_with_torque(self):
-    car = Car(v=25 * MPH, only_tight=True)
+    car = Car(v=35 * MPH, only_tight=True)
     car.engage().run(3)
-    car.road = lambda x: 1 / 45
+    car.road = lambda x: 1 / 90
     car.run(10)
     assert not car.sent and car.torque == 1300
 
   def test_a_path_that_flickers(self):
-    car = Car(v=25 * MPH, only_tight=True)
+    car = Car(v=35 * MPH, only_tight=True)
     car.engage()
     for i in range(6000):                                # tight in 2 of the model's messages of every 10
-      car.road = bends((car.at + 20, car.at + 60, 1 / 45)) if i // 5 % 10 < 2 else bends()
+      car.road = bends((car.at + 20, car.at + 60, 1 / 90)) if i // 5 % 10 < 2 else bends()
       car.step()
     assert not car.sent
     for i in range(6000):                                # around both limits: never back and forth
-      car.road = bends((car.at + 20, car.at + 60, (0.53 + 0.1 * math.sin(i / 100)) * car.spas.capacity / car.cs.vEgo ** 2))
+      car.road = bends((car.at + 20, car.at + 60, (0.36 + 0.1 * math.sin(i / 100)) * car.spas.capacity / car.cs.vEgo ** 2))
       car.step()
     assert car.happened() == ["ask", "steers"]
 
@@ -761,7 +789,7 @@ class TestOnlyTight(OpenpilotTestCase):
     assert out[99] == 0 and max(abs(b - a) for a, b in pairwise(out)) <= 4.01 and out[-1] > 380
 
   def test_no_model_no_angle(self):
-    car, _ = self.drive(25 * MPH, bends((150, 190, 1 / 45)), 13.0)
+    car, _ = self.drive(35 * MPH, bends((190, 240, 1 / 90)), 13.0)
     assert car.spas.state == "steer"
     car.road, car.cc.actuators.curvature = None, 0.0     # its messages stop
     car.run(5)
@@ -769,7 +797,7 @@ class TestOnlyTight(OpenpilotTestCase):
 
   def test_any_error_is_torque(self):
     for at in (5.0, 13.0):
-      car, _ = self.drive(25 * MPH, bends((150, 400, 1 / 45)), at)
+      car, _ = self.drive(35 * MPH, bends((190, 500, 1 / 90)), at)
       steers = car.spas.state == "steer"
       assert steers == (at > 10)
       def broken(*args):
@@ -786,7 +814,7 @@ class TestOnlyTight(OpenpilotTestCase):
 
   def test_never_ready_again_after_a_turn(self):
     # the power steering stays at 7: the first turn by angle, torque for the others, and it isn't asked forever
-    car, seen = self.drive(20 * MPH, bends(*((a, a + 40, 0.035) for a in range(200, 4000, 200))), 450, Eps(again=False))
+    car, seen = self.drive(35 * MPH, bends(*((a, a + 40, 1 / 90) for a in range(200, 4000, 200))), 256, Eps(again=False))
     assert seen[1][1] == "steers" and [w for _, w in seen].count("refusedAfter3") <= 3 and car.torque > 5000 and not car.spas.take_over
     assert car.without <= 140, car.without             # 0.35 s for each of the four times
 
