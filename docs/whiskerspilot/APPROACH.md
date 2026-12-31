@@ -484,3 +484,9 @@ nine tenths of the steering's power: that hasn't been seen on the road.
 The car ahead turns off, 45 mph is set, and the car stays slow: in the simulator (home13) it gained 0.6 m/s² from 16 mph, and in one of six runs it stayed at 17 mph, because
 Keep Up Speed began at 18. On five drives his own foot gave 1.0 m/s² in the middle from 18 to 25 mph with nothing ahead, 1.1 from 25 to 35, 0.8 to 50 and 0.7 above;
 openpilot gave 0.3 from 18 to 25 (only 9 s of it). So where 20 mph or more are missing the push goes up to 1.0 m/s² below 29 mph, and begins at 15 mph. All reasons to stay slow count as before.
+
+## Far behind a car in a queue isn't the first row (2026-12-31)
+
+Complete Stop, Then Wait for You held the car wherever nobody stood within 10 m. Stopped 11 or 16 m behind the car ahead, it stayed when that car drove off, until the gas pedal: 2 of 8 simulated stops in traffic.
+On five real drives 4 of 17 stops behind a car were over 10 m. Now the car it drove up behind, standing up to 25 m ahead, is a queue, unless the map has a stop sign, a light or another line between them.
+A car on the other side of a crossing doesn't count when openpilot was engaged while standing. Never driven.

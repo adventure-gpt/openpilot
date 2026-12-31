@@ -279,6 +279,10 @@ LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is wh
 LEAD_OVER_LINE = 2.0     # m past our place at a sign, or, if it drives faster than this...
 LEAD_LEAVES = 2.5        # m/s
 LEAD_LEAVING = -2.0      # ...this
+# Farther behind than that it held as in the first row, and when the car ahead drove off ours stood until the gas pedal: 11 and 16 m behind, 2 of 8 stops
+# (simulated). On five real drives 4 of 17 stops behind a car were over 10 m. So the car it came behind, standing this close, is a queue if the map has no
+# line between
+LEAD_QUEUE = 25.0        # m
 LEAD_LOST = 3.0          # s that a standing car ahead still counts after the camera lost it. Behind one it did so for up to 1.4 s at a time
 
 # a model that brakes lightly for something far away that nothing else knows of. Of nine brakings for nothing on the first drives four were this: it saw a
@@ -455,6 +459,7 @@ class Approach:
     self.push = self.feels = 0.0       # feels: the model's request over the last second
     self.lead_left = 0.0               # s that a standing car ahead still counts
     self.led_for = 0.0                 # s that the car ahead has been the same one...
+    self.came_behind = False           # whether it drove up behind that car, unlike one that stands beyond a crossing
     self.led_at = math.inf             # ...and m to it in the last frame
     self.known_for = 0.0               # the same, with jumps as large as the camera makes far away
     self.pulling = 0.0                 # s left of setting off behind it
@@ -779,6 +784,13 @@ class Approach:
     distance, speed = w.leads[0]
     return distance < PULLS_BEHIND and speed > PULLS_LEAD and not any(line.distance < distance for line in self._ahead(w))
 
+  def _in_queue(self, w: World) -> bool:
+    """Whether it stands behind the car it came behind, and the map has no line between them"""
+    if not w.leads or w.v >= STANDING or not self.came_behind or self.led_for < PULLS_AFTER:
+      return False
+    distance, speed = w.leads[0]
+    return distance < LEAD_QUEUE and speed < PULLS_LEAD and not any(line.distance < distance for line in self._ahead(w))
+
   def _stop(self, w: World, planned: float) -> float:
     """A stop that the model plans, or the map knows, made complete: once it is settled, the car stands before it goes on."""
     if self.holding:
@@ -802,6 +814,8 @@ class Approach:
       self.lead_left = LEAD_LOST if min(near) < 1.0 else 0.0  # one that drives off is gone
     else:
       self.lead_left = max(self.lead_left - self.dt, 0.0)
+    if self._in_queue(w):
+      self.lead_left = LEAD_LOST
     behind = bool(near) or (self.lead_left > 0.0 and w.v < 2.0)
     drives = self._behind_one_that_drives(w)
     goes_on = planned > PULLS_STILL and not any(line.distance < PULLS_BEHIND for line in self._ahead(w))
@@ -903,6 +917,8 @@ class Approach:
     self.led_for = self.led_for + self.dt if w.leads and abs(ahead - self.led_at) < PULLS_JUMP else 0.0
     self.known_for = self.known_for + self.dt if w.leads and abs(ahead - self.led_at) < max(PULLS_JUMP, LEAD_SAME * ahead) else 0.0
     self.led_at = ahead
+    if w.v > 1.0:
+      self.came_behind = self.led_for >= PULLS_AFTER
     if planned > 0.0:
       planned = self._uncrowded(w, planned)
       planned = self._easy_gas(w, planned) if self.on.curve else planned
