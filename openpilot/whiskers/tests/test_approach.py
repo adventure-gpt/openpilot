@@ -164,6 +164,27 @@ class TestStop(unittest.TestCase):
       rule.cap(world(0.0, **still), 0.0)
     assert rule.hold
 
+  def test_far_behind_a_standing_car_is_a_queue(self):
+    """It stopped 11 to 24 m behind the car ahead and stood until the gas pedal. Unless the map has a line between them, or that car only crosses"""
+    def stand(gap: float, lines: tuple = (), seen_from: int = 0) -> Approach:
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for i, v in enumerate([*np.linspace(8, 0, 100), *np.zeros(40)]):
+        x, speeds = plan_to_stop(v, 2 * v)
+        rule.cap(world(v, x=x, speeds=speeds, leads=((2 * v + gap, 0.0),) if i >= seen_from else (), lines=lines), -0.5 if v else 0.0)
+      return rule
+    for gap in (11.0, 16.0, 24.0):
+      rule = stand(gap)
+      assert not rule.hold, gap
+      for i in range(60):  # it drives off, and ours goes with it as soon as the model wants to
+        ahead = gap + 0.75 * (i * DT_MDL) ** 2
+        wants = 0.4 if i > 20 else 0.0
+        out = rule.cap(world(0.0, x=T * wants, speeds=np.ones(len(T)) * wants, leads=((ahead, 1.5 * i * DT_MDL),)), wants)
+        assert not rule.hold
+      assert out > 0.3, (gap, out)
+    assert stand(30.0).hold
+    assert stand(16.0, lines=(Line(6.0),)).hold
+    assert stand(16.0, seen_from=95).hold
+
   def test_second_in_line_stops_again_at_the_line(self):
     rule = Approach(ONLY["stop"], DT_MDL)
     for v in [*np.linspace(5, 0, 100), *np.zeros(40)]:
