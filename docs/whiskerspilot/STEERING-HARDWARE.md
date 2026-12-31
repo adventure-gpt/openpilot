@@ -13,7 +13,7 @@ recordings; prices are listings found that day; **estimate** means nobody has me
    safety limit, so it needs the operator's yes.
 4. **If the power steering refuses more than about 410, only its firmware is left.** Nobody was found who has done that for this car. The way in is a used column on a workbench, from about $175,
    never the one in the car.
-5. **Don't buy:** a torque interceptor, a motor for the steering wheel, a parking-assist hack, a separate motor controller, or the N Line's rack for this purpose.
+5. **Don't buy:** a motor for the steering wheel, a parking-assist hack, a separate motor controller, or the N Line's rack for this purpose. An own [torque interceptor](TORQUE-INTERCEPTOR.md) is a bench project for later, if the lot test isn't enough.
 6. **There is no 180° cap on this car.** Its lane-keeping input still moved the motor with the wheel at 180 to 363°, with hardly any hand on it. The other claims from the Gemini chat are checked [below](#the-gemini-chat-checked).
 7. **Physical changes** ([below](#physical-ways-to-turn-better)) mostly don't help. A quicker steering ratio makes it **worse**: the 3X would lose a third of its force. More steering lock
    and rear-wheel steering make U-turns tighter, but no kit was found and the 3X doesn't use the lock it has. The only physical thing with a big gain is a motor that turns the steering wheel, and that belongs on a closed test site.
@@ -107,7 +107,7 @@ Ordered by what I would do.
 | F | Rack-mounted power steering from the N Line | About 7% from the ratio at best; more torque unproven | $500 used or $2,260 new, plus column, wiring, labor: about $2,500 to $5,000 (estimate) | Several days, coding | High | No |
 | G | Column of a Sonata with parking assist | Full lock, at parking speed only | $300 to $1,600 for the part | Column swap and new software | High | No |
 | H | Motor on the steering wheel | Large: the car's own power steering helps it like a hand | $300 to $620 | Custom mount | **Very high** | No on the road |
-| I | Torque interceptor | Large | No product for Hyundai | New electronics | **Very high** | No |
+| I | Torque interceptor, our own | Two to three times below 12 mph | About $790 for a bench | New electronics | **Very high** in the car | Bench only, and only if B isn't enough: [own study](TORQUE-INTERCEPTOR.md) |
 | K | Full bypass with an own motor controller | All of the motor | $600 to $1,200 for a bench (estimate) | Months | **Extreme** in the car | No; bench only as a hobby |
 | J | Bigger motor, other gears, stronger battery, better angle sensor | None | | | | Pointless |
 
@@ -187,8 +187,8 @@ Motors for tractor steering (Keya KY170 and KY173, 12 V, 7 Nm, 13 Nm peak, about
 But it sits in front of the airbag, can fight or injure the driver's hands, isn't built for cars, and panda doesn't guard it. Only for a private test site, and not in this car.
 
 ### I. Torque interceptor
-A box between the torque sensor and the computer that fakes the driver's hand. It is sold for certain Mazdas; I found none for Hyundai. comma: "Unless you have experience with ASIL-D hardware and software engineering,
-you shouldn't be messing with this" [6]. Here the sensor's harness belongs to the column: if it is damaged, Hyundai has the whole column replaced [1].
+A box between the torque sensor and the computer that adds to the driver's hand. It is sold for certain Mazdas, none for Hyundai. **Building our own is worked out in [TORQUE-INTERCEPTOR.md](TORQUE-INTERCEPTOR.md).** In short: it was done on a Kia Soul and
+would very probably work here, with 1.1 to 1.9 Nm of faked hand for ordinary corners. The danger is a fault that sends full strength. So: after B, on a bench, not in the car.
 
 ### K. Full bypass: own motor controller (VESC, ODrive)
 Take the motor away from Hyundai's computer and drive it with a separate controller. Gemini is right that this alone removes every limit of the unit. It also removes the unit: **no power steering for the driver** unless we write that too, from the torque
@@ -322,7 +322,8 @@ Not legal advice.
 | **Recommended: A, B, C** | **$0** | The real limit of this car, and up to a third more torque below 20 mph |
 | With D | up to about $200 (estimate) | The same, with the steering as light as Hyundai meant it |
 | If B stops near 409 and curiosity wins: E, bench only | $175, then up to about $900 (estimate) | Knowledge and a spare column. Perhaps nothing for driving |
-| F, G, H, I, K, and the physical changes above | $0 | Don't, except tires and alignment |
+| If B isn't enough: I, bench only | about $624 to listen, $790 in all (estimate) | Knowledge, and a working bench model |
+| F, G, H, K, and the physical changes above | $0 | Don't, except tires and alignment |
 
 If full city corners without a hand are the goal, the better buy is some day **a car whose steering takes angle commands**, not parts for this one.
 
