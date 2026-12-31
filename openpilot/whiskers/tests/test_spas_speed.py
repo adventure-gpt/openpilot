@@ -14,7 +14,7 @@ REAL = bytes.fromhex("11a60c110e0001")  # Sonata, 2026-12-31, engine on in Park
 
 
 class SpeedEps(Eps):
-  """hears its speed in one message, and doesn't take 4 above walking pace, as on the road. 0 doesn't wake it after a cancel, 3 may"""
+  """hears its speed in one message, and only takes 4 while that says 0, as on the road. 0 doesn't wake it after a cancel, 3 may"""
   def __init__(self, listens=None, again=True, never=False):
     super().__init__(again=again, never=never)
     self.listens, self.speed, self.states = listens, 0.0, []
@@ -32,7 +32,7 @@ class SpeedEps(Eps):
       self.stat = 2 if state == 2 else 6
     elif state in (0, 1, 2):
       self.stat = 2
-    elif state == 3 or self.speed < 5:
+    elif state == 3 or self.speed < 1:
       self.stat = state
 
 
@@ -202,7 +202,7 @@ class RollingCar(SpeedCar):
         self.echo.append((m.address, m.dat, 128 if ok else 192))
         self.fakes.append((ok, m.address, m.dat[5]))
         self.false_now = self.n if ok else self.false_now
-      self.eps.speed = 2 if self.eps.latest and self.n - self.false_now < 2 else v
+      self.eps.speed = 0 if self.eps.latest and self.n - self.false_now < 2 else v
       if self.eps.stat in (4, 5) and self.eps.speed > 5:
         self.eps.stat = 3
       return [m for m in sends if m.address == 0x390]
@@ -224,7 +224,7 @@ class TestLowSpeed(OpenpilotTestCase):
     for latest, v, answer in ((True, 4.5, "holds"), (False, 4.5, "realSpeedWins")):
       car = self.go(latest, v)
       assert car.result["lowSpeed"] == answer and car.saved["end"] == "done" and car.test.take_over, car.result
-      assert all(ok and a == EMS_366 and kph == 2 for ok, a, kph in car.fakes) and 0 < len(car.fakes) < 200 and car.angle == 0 and not car.refused
+      assert all(ok and a == EMS_366 and kph == 0 for ok, a, kph in car.fakes) and 0 < len(car.fakes) < 200 and car.angle == 0 and not car.refused
       assert not car.result["real1"]["accepted"] and car.result["real1"]["how"] == "refusedAfter4"
 
   def test_nothing_unless_engaged_at_the_right_speed(self):
@@ -240,7 +240,7 @@ class TestLowSpeed(OpenpilotTestCase):
       car.engage()
       car.run(30)
       assert car.result["lowSpeed"] == answer and car.saved["end"] == "done" and not car.refused and 0 < len(car.fakes) < 200, car.result
-      assert all(ok and kph == 2 for ok, _, kph in car.fakes) and "lowSpeedAt10" not in car.test.passed
+      assert all(ok and kph == 0 for ok, _, kph in car.fakes) and "lowSpeedAt10" not in car.test.passed
     for v in (4.5, 12.1, 14.8, 20.0):
       car = RollingCar(RollingEps(True), v, mode=8)
       car.engage()

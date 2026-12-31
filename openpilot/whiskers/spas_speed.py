@@ -12,7 +12,7 @@ The result is in WhiskersSpasResult under its number.
 
 5, 2026-12-31: 0x366 is it. Asked for 4 with false speeds in between, the power steering went to 4 only in a gap of 20 ms without one, and left it at the next.
 So it looks at the speed all the time, and the real one comes 100 times a second.
-WhiskersSpasMode 7  rolling at 10 mph on an empty lot: 2 km/h in 0x366. Does it take the handshake then, and does it stay in state 5 between the real messages?
+WhiskersSpasMode 7  rolling at 10 mph on an empty lot: 0 km/h in 0x366. Does it take the handshake then, and does it stay in state 5 between the real messages?
 WhiskersSpasMode 8  the same at 30 mph, with the 45 mph cap. Locked until both tries of 7 with the false speed held.
 The wheel is only asked to stay where it is, for half a second. The driver steers, openpilot only keeps the speed, and the brake ends it.
 """
@@ -31,7 +31,7 @@ ENOUGH = 0.5                                             # of the false messages
 TRIES = 2                                                # panda has 2 s, a try takes 0.7
 
 
-LOW_KPH = 2                                             # it took angle steering at that speed
+LOW_KPH = 0                                             # it only ever began angle steering while 0x366 said 0, and refused at 3 and at 12 to 69
 BETWEEN = {7: (3.0, 6.0), 8: (12.3, 14.7)}               # m/s. panda: 2.0 to 6.3, and 12.0 to 15.0
 MOST_ANGLE = {7: 15.0, 8: 5.0}                           # degrees. Straight on
 MOVED = 2.0                                              # degrees that the wheel may move by itself or by hand in a try
