@@ -32,6 +32,7 @@ LEDGER = HOME / "runs.json"
 LIST = Path(__file__).with_name("hunt.toml")
 FORK = "adventure-gpt/openpilot"
 SIMULATOR = "whiskerspilot-pipeline"  # the branch whose simulator drives them all, or a difference could be the simulator's
+FILES = ("openpilot/tools/whiskers/worldsim", "openpilot/tools/whiskers/lab/driver.py")  # what whiskers-ci.yml takes from there
 AT_ONCE = 2
 SHARES = (1, 2, 3)
 GIVE_UP = 4 * 3600.0  # s
@@ -161,9 +162,16 @@ def twin(commit: str, ledger: list[dict]) -> str:
   return next((c for c in dict.fromkeys(r["commit"] for r in ledger) if files(c) == mine), commit)
 
 
-def due(ledger: list[dict], wanted: dict[str, str], todo: list[dict], car: dict[str, str]) -> list[tuple[dict, str, str]]:
-  """(batch, commit, its words) that nobody has driven yet, batch by batch, so that a comparison is complete as early as possible."""
-  there = {(r["batch"], r["sim"], r["commit"]) for r in ledger if r["state"] != "failed" or r.get("tries", 1) >= 2}
+def simulator() -> str:
+  """Changes with the simulator's own files. On 2026-12-31 its car learned to pull like the real one and its rules got stricter, and the runs from before
+  would have been compared with the next version's."""
+  return hashlib.sha256(run("git", "ls-tree", f"origin/{SIMULATOR}", *FILES).encode()).hexdigest()[:8]
+
+
+def due(ledger: list[dict], wanted: dict[str, str], todo: list[dict], car: dict[str, str], drives_them: str = "") -> list[tuple[dict, str, str]]:
+  """(batch, commit, its words) that nobody has driven yet in this simulator, batch by batch, so that a comparison is complete as early as possible."""
+  there = {(r["batch"], r["sim"], r["commit"]) for r in ledger
+           if (r["state"] != "failed" or r.get("tries", 1) >= 2) and r.get("simulator", "") == drives_them}
   every = [(b, c, words(b, c, car)) for b in todo for c in dict.fromkeys(wanted.values())]
   return [(b, c, sim) for b, c, sim in every if (b["name"], sim, c) not in there]
 
@@ -204,16 +212,18 @@ def _start(db, say, most: int) -> int:
     say("enough is running already")
     return 0
   car = car_settings()
-  going = due(ledger, {which: twin(c, ledger) for which, c in versions(db).items()}, batches(), car)
+  wanted = {which: twin(c, ledger) for which, c in versions(db).items()}  # fetches
+  drives_them = simulator()
+  going = due(ledger, wanted, batches(), car, drives_them)
   for batch, commit, sim in going[:free]:
     url = run("gh", "workflow", "run", "whiskers-ci.yml", "-R", FORK, "--ref", SIMULATOR, "-f", f"worldsim={sim}", "-f", f"worldsim_ref={commit}",
               "-f", "lint=false", "-f", "tests=test_worldsim")
     number = re.search(r"/runs/(\d+)", url)
     if number is None:
       raise RuntimeError(f"GitHub didn't say which run it is: {url[:200]}")
-    tries = 1 + sum((r["batch"], r["commit"], r["sim"]) == (batch["name"], commit, sim) for r in ledger)
+    tries = 1 + sum((r["batch"], r["commit"], r["sim"], r.get("simulator", "")) == (batch["name"], commit, sim, drives_them) for r in ledger)
     ledger.append({"batch": batch["name"], "sim": sim, "commit": commit, "run": int(number[1]), "state": "running", "began": time.time(),  # noqa: TID251
-                   "tries": tries, "as_the_car": bool(car)})
+                   "tries": tries, "as_the_car": bool(car), "simulator": drives_them})
     write(LEDGER, ledger)
     say(f"started: {batch['name']} with {commit[:9]}, run {number[1]}")
   if not going:
@@ -223,6 +233,7 @@ def _start(db, say, most: int) -> int:
 
 def folder(entry: dict) -> Path:
   mark = "-" + hashlib.sha256(entry["sim"].encode()).hexdigest()[:6] if entry.get("as_the_car") else ""
+  mark += "-" + entry["simulator"] if entry.get("simulator") else ""
   return HOME / "results" / entry["batch"] / (entry["commit"][:9] + mark)
 
 
@@ -324,7 +335,8 @@ def report(say=print) -> None:
     if entry["state"] == "done":
       done[entry["batch"]].append(entry)
   for name, entries in done.items():
-    entries = [e for e in entries if e.get("as_the_car") == entries[-1].get("as_the_car")]  # never one with the car's settings against one without
+    # never one with the car's settings against one without, nor two simulators against each other
+    entries = [e for e in entries if all(e.get(k) == entries[-1].get(k) for k in ("as_the_car", "simulator"))]
     one, two = entries[-2:] if len(entries) > 1 else (entries[-1], entries[-1])
     a, b = results(folder(one)), results(folder(two))
     say(f"\n{name}: {one['commit'][:9]}" + (f" against {two['commit'][:9]}" if one is not two else " alone") + f", {len(b)} drives")

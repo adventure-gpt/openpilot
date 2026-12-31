@@ -1189,12 +1189,30 @@ class TestHunt(Temporary):
       self.assertEqual(hunt.start(None, self.said.append), 0)
       self.assertEqual([(r["batch"], r["commit"][0]) for r in json.loads((self.tmp / "runs.json").read_text())], [("a", "c"), ("a", "d")])
       self.assertEqual(len(hunt.collect(self.said.append)), 2)
-      self.assertEqual(sorted(hunt.results(self.tmp / "results/a" / ("c" * 9))), ["scene 1", "scene 2", "scene 3"])
+      self.assertEqual(sorted(hunt.results(next((self.tmp / "results/a").glob("c" * 9 + "*")))), ["scene 1", "scene 2", "scene 3"])
       self.assertEqual(hunt.start(None, self.said.append), 2)
       hunt.collect(self.said.append)
       self.assertEqual(hunt.start(None, self.said.append), 0)
     self.assertIn('worldsim=sweep "x y" speed=1', sum(self.asked, ()))
     hunt.report(self.said.append)
+
+  def test_another_simulator_drives_both_again(self):
+    with mock.patch.object(hunt, "run", self.github), mock.patch.object(hunt, "versions", return_value={"car": "c" * 40, "next": "d" * 40}), \
+         mock.patch.object(hunt, "batches", return_value=[{"name": "a", "sim": "suite"}]), mock.patch.object(hunt, "simulator", return_value="old") as sim:
+      self.assertEqual(hunt.start(None, self.said.append), 2)
+      hunt.collect(self.said.append)
+      self.assertEqual(hunt.start(None, self.said.append), 0)
+      sim.return_value = "new"
+      self.assertEqual(hunt.start(None, self.said.append, most=1), 1)
+      hunt.collect(self.said.append)
+      self.said.clear()
+      hunt.report(self.said.append)
+      self.assertEqual([line for line in self.said if "against" in line], [], "the old run says nothing about the new one")
+      self.assertEqual(hunt.start(None, self.said.append), 1)
+      hunt.collect(self.said.append)
+    self.assertEqual(len({hunt.folder(r) for r in json.loads((self.tmp / "runs.json").read_text())}), 4)
+    hunt.report(self.said.append)
+    self.assertIn(f"a: {'c' * 9} against {'d' * 9}", " ".join(self.said))
 
   KEYS = """    {"WhiskersTurnSpeed", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSeenStops", {PERSISTENT | BACKUP, INT, "0"}},  // 0 off, 1 what the map has too
