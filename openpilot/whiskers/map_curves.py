@@ -5,6 +5,7 @@ From 65 mph to a 35 mph ramp takes some 300 m of gentle braking, and the driving
 * Only on the active route, and only for a curve that asks for less than the current speed.
 * The speed for a curve is what lateral() gives in its radius, below what openpilot's own curve_speed.py tolerates, or what the advisory sign says.
 * Braking begins when it takes START, is never more than MAX_DECEL, and comes and goes at JERK. It can only make the plan slower.
+* It doesn't speed up toward a curve that it is about to slow down for: from 61 to 64 mph, and a second later down to 57 with all it may.
 * Once the model can see the curve, a path that is clearly straight ends it: the map is wrong, or the car isn't going that way.
 * A driver who gives gas meanwhile wants to be faster in that curve: up to PUSHED times as fast. It braked again a second after the foot had left the pedal.
 * It ends behind the curve, when the plan brakes by itself for a curve the model sees, when the map is silent, and after MAX_SECONDS at the latest.
@@ -36,6 +37,7 @@ MAX_RADIUS = 500.0         # m, wider curves need no help...
 MIN_HEADING = 20.0         # degrees, ...and neither do slight bends, which are often just how the road is drawn
 START = 0.8                # m/s^2, begin when slowing down in time takes this much...
 MAX_DECEL = 1.5            # ...and never ask for more
+MAX_ACCEL = 2.0            # what the plan may speed up with, so that it isn't held back while there is room
 JERK = 1.0                 # m/s^3, on and off
 MARGIN = 15.0              # m before the curve, where the speed should be reached
 STALE_SECONDS = 3.0        # mapinfod sends once a second
@@ -170,12 +172,14 @@ class MapCurves:
     elif curve.seconds > MAX_SECONDS:
       self._end(curve, "timed out")
 
-  def _wanted(self, curve: Curve, v_ego: float) -> float:
+  def _wanted(self, curve: Curve, v_ego: float, accel: float) -> float:
     ahead = max(curve.start - self.odometer - MARGIN, 0.0)
-    allowed = math.sqrt(curve.target ** 2 + 2 * START * ahead)  # this fast, slowing down in time takes START
+    turning = v_ego * max(accel + START, 0.0) / (2 * JERK)  # m that are gone before it brakes with START, more of them while it speeds up
+    allowed = math.sqrt(curve.target ** 2 + 2 * START * max(ahead - turning, 0.0))  # this fast, slowing down in time takes START
     if ahead > 0 and v_ego > allowed - 0.5:
-      return -min(self._required(curve, v_ego), MAX_DECEL)
-    return float(np.clip((allowed - v_ego) * 0.5, -MAX_DECEL, 1.0))
+      # letting go of the brake takes a while, too: it went 2 mph below the curve's speed
+      return -min(self._required(curve, v_ego), MAX_DECEL, math.sqrt(2 * JERK * max(v_ego - curve.target, 0.0)))
+    return float(np.clip((allowed - v_ego) * 0.5, -MAX_DECEL, MAX_ACCEL))
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     if self.pushed is not None and math.isinf(self.age) and v_ego < self.pushed[2] - BRAKED:
@@ -196,14 +200,18 @@ class MapCurves:
       if curve.done:
         continue
       if not curve.begun:
-        if not (curve.listed and curve.start - self.odometer > MARGIN and v_ego > curve.target + MIN_OVER and self._required(curve, v_ego) >= START):
+        if not (curve.listed and curve.start - self.odometer > MARGIN and v_ego > curve.target + MIN_OVER):
+          continue
+        in_vain = planned > 0.0 and self._wanted(curve, v_ego, planned) < planned  # it speeds up, and would have to brake for that, too
+        if not in_vain and self._required(curve, v_ego) < START:
           continue
         curve.begun = True
         self.why = f"{round(curve.target * CV.MS_TO_MPH)} mph curve in {round(curve.start - self.odometer)} m"
       self._check(sm, curve, v_ego)
 
     begun = [c for c in self.curves if c.begun and not c.done]
-    self.active = min(begun, key=lambda c: self._wanted(c, v_ego), default=None)
+    accel = min(planned, max(a_ego, 0.0)) if self.accel is None else self.accel
+    self.active = min(begun, key=lambda c: self._wanted(c, v_ego, accel), default=None)
     if self.active is None:
       if self.accel is None:
         return None
@@ -212,9 +220,7 @@ class MapCurves:
         self.accel = None
       return self.accel
 
-    wanted = self._wanted(self.active, v_ego)
-    if self.accel is None:
-      self.accel = min(planned, max(a_ego, 0.0))
+    self.accel, wanted = accel, self._wanted(self.active, v_ego, accel)
     # never further above the plan than it takes to matter, so that it can't come on late
     step = JERK * self.dt
     self.accel = float(np.clip(wanted, min(self.accel, max(planned, wanted)) - step, self.accel + step))
