@@ -110,8 +110,8 @@ FEATURES: tuple[Feature, ...] = (
     "Eases off a little on the highway when the radar sees a slower car come from an on-ramp on the right, so that it fits in ahead of you. It never brakes " +
     "hard and only sees cars ahead of your bumper: brake yourself if it gets tight."), default=True, next_drive=True),
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
-    "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
-    "that the road bends, and it never speeds up."), default=True, next_drive=True, untried=False),
+    "Starts to slow down for ramps, sharp curves and corners on your route before the camera can see them. If the camera then sees a straight road, it " +
+    "lets go. It never speeds up."), default=True, next_drive=True, untried=False),
   Feature("WhiskersFactoryCameraLead", Place.DRIVING, tr_noop("Follow Cars with the Car's Own Camera"), tr_noop(
     "Takes the distance and speed of the car ahead from the Sonata's own front camera when WhiskersPilot's camera sees the same car. Meant to notice " +
     "sooner that it brakes. It does nothing if the radar reports objects, which is better."), next_drive=True),
