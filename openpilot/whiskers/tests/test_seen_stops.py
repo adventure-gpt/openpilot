@@ -493,7 +493,7 @@ class TestSeenStops(OpenpilotTestCase):
 
   def _stands_by_approach(self, kind="stopSign", car=None):
     """approach.py has stopped the car 4 m before the line, and this source had nothing to do"""
-    drive, there = Told(0.0), (4.0, {"onMap": True, "kind": kind, "lamp": "red" if kind == "signal" else "unknown"})
+    drive, there = Told(0.0), (4.0, {"onMap": True, "kind": kind, **({"lamp": "red"} if kind == "signal" else {})})
     drive.source.planned_stops = (0.0,)
     if car is not None:
       self._lead(drive, car)
