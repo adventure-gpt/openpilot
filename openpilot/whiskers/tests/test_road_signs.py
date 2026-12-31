@@ -593,8 +593,35 @@ class TestPace(unittest.TestCase):
                      ({"drops": 5.0}, "the driving model lost pictures")):
       with self.subTest(how):
         self.setUp()
-        self.pace = signsd.Pace(signsd.MODEL_MOST_BESIDE)
+        self.pace = signsd.Pace(beside=True)
         self.assertEqual(self.looks(60.0, 0.1, **{"model": 0.0465} | how), why)
+
+  def test_the_way_to_a_red_light_on_0x3f(self):
+    """ms of each look until the camera was turned off at the crossing (2026-12-31). The driving model took 31 ms and lost nothing.
+    For the last five the light was no longer red, so the car wasn't stopping for it, and the 8 s of patience with that were over"""
+    looks = [128, 129, 128, 125, 154, 161, 152, 131, 166, 161, 160, 159, 157, 160, 160, 156, 156, 158, 160, 160, 160, 162, 160, 156,
+             160, 158, 161, 158, 157, 161, 162, 162, 165, 161, 165, 162, 161, 168, 167, 169, 162, 160, 168, 161, 164, 159, 161, 160,
+             161]
+    for beside, paused in ((False, True), (True, False)):
+      with self.subTest(beside=beside):
+        self.setUp()
+        self.pace = signsd.Pace(beside)
+        self.assertEqual(any(self.looks(0.25, look / 1e3, stopping=n < len(looks) - 5) for n, look in enumerate(looks)), paused)
+        if beside:
+          self.assertEqual(self.looks(600.0, max(looks) / 1e3, behind=0.05), "", "nor if it stays like that")
+
+  def test_long_looks_alone_pause_only_shortly(self):
+    """Beside a driving model without trouble, however often. With trouble it stays at a minute, and four times"""
+    self.pace = signsd.Pace(beside=True)
+    for _ in range(3 * signsd.MOST_PAUSES):
+      self.assertEqual(self.looks(10.0, 0.24), "a look took too long")
+      self.now += signsd.SHORT_PAUSE + 1
+      self.assertTrue(self.pace.again(self.now))
+    for pause in range(1, signsd.MOST_PAUSES + 1):
+      self.assertTrue(self.looks(10.0, 0.24, drops=5.0))
+      self.assertFalse(self.pace.again(self.now + signsd.SHORT_PAUSE + 1))
+      self.now += signsd.PAUSE + 1
+      self.assertEqual(self.pace.again(self.now), pause < signsd.MOST_PAUSES)
 
   def test_one_slow_look_is_nothing(self):
     for _ in range(200):
@@ -799,6 +826,17 @@ class TestProcess(OpenpilotTestCase):
     said = self.run_it(500, model=lambda n: 0.046 if 100 < n <= 300 else 0.034, processor=True)
     self.assertEqual(set(said), {(True, "")})
     self.assertGreaterEqual(FakeProcessor.looks, 99)
+
+  def test_long_looks_on_the_processor(self):
+    """signsd itself has to use the processor's limits: 169 ms was the longest look on 0x3f"""
+    for seconds, expected in ((0.169, {(True, "")}), (0.240, {(True, ""), (False, "a look took too long")})):
+      class Slow(FakeProcessor):
+        def __init__(self, width, height, seconds=seconds):
+          super().__init__(width, height)
+          self.took = [0.006, seconds - 0.006]
+      with self.subTest(seconds), mock.patch(f"{__name__}.FakeProcessor", Slow):
+        said = self.run_it(300, each=lambda n: time.sleep(0.002), processor=True, TROUBLE=0.1, PUT_OFF=0.0)
+        self.assertEqual(set(said), expected)
 
   def test_the_processor_fails(self):
     with mock.patch.object(FakeProcessor, "step", side_effect=RuntimeError("no memory")):

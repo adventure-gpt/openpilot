@@ -12,8 +12,8 @@ Where that wasn't built, the network runs on the graphics unit in pieces, one ri
 and what it finds is known 0.15 s after the picture. The standard model leaves room for that, the route model doesn't. Room sees that without trying.
 
 Pace watches what looking costs: if the driving model loses pictures, gets slow or late, or a look takes too long, it pauses for a minute, and after a few
-pauses for the rest of the drive. Without the network, whether it wasn't built or has paused, the map's stops are still sent, and sign_camera_off.py tells
-the driver.
+pauses for the rest of the drive. On the processor a look may take longer, and where only the looks are long, it pauses for some seconds. Without the network,
+whether it wasn't built or has paused, the map's stops are still sent, and sign_camera_off.py tells the driver.
 """
 from __future__ import annotations
 
@@ -43,6 +43,10 @@ LOOK_MOST = 0.160        # s for all pieces of a look
 MODEL_MOST = 0.042       # s for the driving model, of the 0.050 between two pictures
 # On the processor a look doesn't take the driving model's time, so the route model's 41 to 46 ms are no trouble. At 48 modeld gives a route model up
 MODEL_MOST_BESIDE = 0.048  # s for the driving model then
+# Nor does a long look there take anything from the driving model. It only has to be done before the next one, 0.25 s later. On 0x3f (2026-12-31) looks
+# went from 125 to 169 ms on the way to a red light, for 11 s, while the driving model took 31 ms and lost nothing. With LOOK_MOST that turned the camera
+# off for a minute, at the crossing. In 10656 looks of that day's six drives only one took longer than 169 ms
+LOOK_MOST_BESIDE = 0.200  # s for a look then
 LATE = 0.075             # s from the end of a picture to the driving model's answer. 0.053 is usual, and 0x20 and 0x23 wandered up to 0.1
 CORES = (6, 7)           # the planner, the radar and the cameras are on the one, modeld on the other. All of them go before this
 DROPS = 4.0              # percent of the driving model's pictures lost, modelV2.frameDropPerc
@@ -50,6 +54,7 @@ TROUBLE = 3.0            # s of either before it pauses...
 PUT_OFF = 8.0            # ...so much later while the car stops for something that the camera sees
 PAUSE = 60.0             # s until it tries again...
 MOST_PAUSES = 4          # ...but after so many pauses not in this drive
+SHORT_PAUSE = 10.0       # s, on the processor, when only the looks were long and the driving model had no trouble. Those pauses aren't counted
 # On 0x20 (2026-12-30) the route model drove for three minutes. Each look beside it cost up to 5.6 % of its pictures, and as this tried again after each
 # pause, "Driving Model Lagging" came four times and once "TAKE CONTROL IMMEDIATELY". The standard model takes 33.9 ms, and up to 44 beside the first piece
 # of a look, but never for two pictures in a row (0x1c and 0x1f, 14335 pictures)
@@ -69,9 +74,12 @@ SERVICES = ['modelV2', 'carState', 'whiskersMapInfo', 'extrinsicsCalibration', '
 class Pace:
   """Whether to look at all, so that the driving model never waits. Looking half as often is no way out: over 186 recorded minutes that braked for three
   wrong red lights, two of them a crossing's red hand, and late for real signs."""
-  def __init__(self, model_most: float | None = None):
-    self.model_most = MODEL_MOST if model_most is None else model_most  # s
+  def __init__(self, beside: bool = False):
+    """beside: the network runs on the processor, beside the driving model and not in its time"""
+    self.beside = beside
+    self.model_most, self.look_most = (MODEL_MOST_BESIDE, LOOK_MOST_BESIDE) if beside else (MODEL_MOST, LOOK_MOST)  # s
     self.trouble = 0.0
+    self.model_suffers = False  # in this trouble
     self.pauses = 0
     self.until = 0.0
     self.stopped = ""
@@ -81,12 +89,17 @@ class Pace:
     stopping: the car is on its way to a sign or light that the camera sees, and would let go of the brakes without it,
     behind: s from a picture to the driving model's answer"""
     dt = min(dt, 2.0)
-    too_long = look > LOOK_MOST or model_seconds > self.model_most
-    self.trouble = self.trouble + dt if too_long or drops > DROPS or behind > LATE else max(self.trouble - dt, 0.0)
+    too_long = look > self.look_most or model_seconds > self.model_most
+    suffers = model_seconds > self.model_most or drops > DROPS or behind > LATE
+    self.trouble = self.trouble + dt if too_long or suffers else max(self.trouble - dt, 0.0)
+    self.model_suffers = suffers or (self.model_suffers and self.trouble > 0.0)
     if self.trouble > (TROUBLE + PUT_OFF if stopping else TROUBLE):
-      self.trouble = 0.0
-      self.pauses += 1
-      self.until = now + PAUSE if self.pauses < MOST_PAUSES else math.inf
+      if self.beside and not self.model_suffers:
+        self.until = now + SHORT_PAUSE
+      else:
+        self.pauses += 1
+        self.until = now + PAUSE if self.pauses < MOST_PAUSES else math.inf
+      self.trouble, self.model_suffers = 0.0, False
       self.stopped = "a look took too long" if too_long else "the driving model lost pictures" if drops > DROPS else "the driving model was late"
 
   def again(self, now: float) -> bool:
@@ -373,7 +386,7 @@ def main():
   pm = messaging.PubMaster(['whiskersRoadSigns'])
   camera = features.on(Params(), "WhiskersSignCamera")
   on_processor = signs_cpu.available()
-  signs, pace, room, network, matrix, client = RoadSigns(), Pace(MODEL_MOST_BESIDE if on_processor else None), Room(), None, np.eye(3, dtype=np.float32), None
+  signs, pace, room, network, matrix, client = RoadSigns(), Pace(on_processor), Room(), None, np.eye(3, dtype=np.float32), None
   why = "" if camera else SWITCHED_OFF
   seen: list[Seen] = []
   frame, when, looked_at, sent_at = 0, 0.0, 0.0, 0.0
