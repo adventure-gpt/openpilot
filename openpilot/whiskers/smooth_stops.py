@@ -10,8 +10,8 @@ It changes the acceleration that openpilot asks of the car (controlsd, after Lon
   the car by 0.2 only. So it is told once it stands (setting WhiskersLimoStop). For ROLL_TIME and ROLL_ROOM at most, and at once if anything below is urgent.
 
 Letting off the brake lengthens the stop. What that costs is counted while it happens, and at MAX_EXTRA meters the request is passed through
-unchanged for the rest of the stop. It is also passed through, at once, whenever the plan or the request is HARD or more, the forward collision
-warning is up, the car ahead is close, or nothing is known about the car ahead. Measured on public Sonata drives (tools/whiskers/simcar_fit.py on
+unchanged for the rest of the stop. It is also passed through, at once, whenever the plan or the request is HARD or more (from HARD_TO_THE_END on for the
+rest of the stop), the forward collision warning is up, the car ahead is close, or nothing is known about the car ahead. Measured on public Sonata drives (tools/whiskers/simcar_fit.py on
 branch whiskerspilot-simcar), openpilot's stops on this car end at a median of 0.6 m/s^2, 0.8 in one of ten.
 
 Written for this fork. Never tried in a car. See docs/whiskerspilot/SMOOTH-STOPS.md.
@@ -32,7 +32,10 @@ FLICKER = 0.7           # s
 HALT = 3.0              # s from the first time it is to stop. Later it is the plan that starts to drive off
 GOES = 0.25             # m/s^2. The flickers ask for up to 0.18
 LEAD_GOES = 0.15        # m/s
-HARD = 2.0              # m/s^2 of braking from which on nothing is changed
+HARD = 2.0              # m/s^2 of braking from which on nothing is changed...
+# ...and from here on for the rest of the stop, too. It was HARD: a firm stop at a sign asks for 2.0 to 2.5 at 10 to 5 mph, and so the end of just those stops
+# was never made soft, and never a limo stop. 0000003d 1:21, 2026-12-31: 2.4 at the most, and it still braked with 1.4 at 1 mph
+HARD_TO_THE_END = 3.0
 BUILD = 2.0             # m/s^3, braking builds no faster than this below V_SOFT, and no faster than HOLD_BUILD once standing
 HOLD_BUILD = 1.5        # m/s^3
 RELEASE_BACK = 3.0      # m/s^3 to get back to the request once the softening has to end
@@ -134,8 +137,9 @@ class SmoothStops:
     last = wanted if self.out is None else self.out
     # LongControl brakes harder and harder while it is to stop, and is at HARD after 1.5 s: that says nothing about the road
     ramps = self.limo and stopping and last > -HARD
-    emergency = fcw or close or (planned if ramps else min(wanted, planned)) < -HARD
-    if emergency:
+    asked = planned if ramps else min(wanted, planned)
+    emergency = fcw or close or asked < -HARD
+    if fcw or close or asked < -HARD_TO_THE_END:
       self.off = self.urgent = True
     if self.limo:
       self.halting = self._halts(v_ego, stopping, planned, lead_goes)

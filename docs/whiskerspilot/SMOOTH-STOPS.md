@@ -29,9 +29,14 @@ The planner is unchanged and sees what the car does.
 
 ## When it keeps its hands off
 
-It passes the request through at once, and for the rest of that stop, when the plan or the request is 2 m/s² or more of braking, the forward
+It passes the request through at once while the plan or the request is 2 m/s² or more of braking. It does so for the rest of that stop as well when it is 3 or more, the forward
 collision warning is up, the car ahead is so close that standing 3.5 m behind it takes more than 1.5 m/s² (until 2026-12-29: within 3 s, so it was off at every stop behind a car), or nothing fresh is known about the car ahead. It never
 asks for more braking than openpilot does.
+
+Until 2026-12-31, 2 m/s² was enough to leave it out for the rest of the stop. Bryan, that day: "The limo stop is still quite hard". It was on in all of his drives, but at the one stop
+that the car made by itself (0000003d 1:21, a stop sign) the plan had asked for up to 2.4 m/s² at 10 mph, so that stop had neither a soft end nor a limo stop. Replayed with the measured
+brakes, the car still slows down with 0.35 m/s² instead of 1.08 as it comes to rest there, and with 0.36 instead of 1.07 at 0000000e 4:24, 0.1 m further on. Stops that ask for less than 2 are the same
+as before. Never driven.
 
 ## What it costs
 
