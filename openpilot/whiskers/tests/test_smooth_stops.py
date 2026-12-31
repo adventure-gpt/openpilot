@@ -12,7 +12,7 @@ from opendbc.car.structs import car
 from openpilot.tools.whiskers.lead_scenarios import MPH, Messages, Scenario, simulate, sonata
 from openpilot.whiskers.long_extras import LongExtras
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
-from openpilot.whiskers.smooth_stops import HARD, ROLL_ROOM, ROLL_TIME, START_JERK, SmoothStops, lead_is_close
+from openpilot.whiskers.smooth_stops import HARD, HARD_TO_THE_END, ROLL_ROOM, ROLL_TIME, START_JERK, SmoothStops, lead_is_close
 
 MAX_LONGER = 0.5  # m, what the softening may add to a stop, lag and all. The count inside SmoothStops is 0.25
 
@@ -43,7 +43,7 @@ class TestSmoothStops(unittest.TestCase):
       self.assertGreaterEqual(s.update(v, wanted, wanted, False, False), wanted)
 
   def test_stays_out_of_emergencies(self):
-    for kwargs in ({"planned": -HARD - 0.1}, {"fcw": True}, {"close": True}):
+    for kwargs in ({"planned": -HARD_TO_THE_END - 0.1}, {"fcw": True}, {"close": True}):
       s = SmoothStops()
       run(s, 3.0, -1.0, 100)
       self.assertEqual(run(s, 0.3, -1.0, **kwargs), -1.0, kwargs)
@@ -51,6 +51,17 @@ class TestSmoothStops(unittest.TestCase):
     s = SmoothStops()
     run(s, 3.0, -1.0, 100)
     self.assertEqual(run(s, 0.3, -HARD - 0.5), -HARD - 0.5)
+
+  def test_a_firm_stop_ends_softly_too(self):
+    """0000003d 1:21: the plan asked for up to 2.4 on the way to a sign, and so the car had no soft end and no limo stop"""
+    s = SmoothStops(limo=True)
+    for v, planned in ((3.2, -2.35), (2.6, -2.3), (2.1, -2.2)):
+      self.assertEqual(run(s, v, planned, 20), planned, "as asked while it is hard")
+    run(s, 1.2, -1.4, 30)
+    self.assertFalse(s.off or s.urgent)
+    self.assertGreater(run(s, 0.6, -1.2, 30), -0.9)
+    s.update(0.4, -0.8, -0.8, False, False, stopping=True)
+    self.assertTrue(s.rolls_in)
 
   def test_next_stop_is_smooth_again(self):
     s = SmoothStops()
@@ -141,7 +152,7 @@ class TestLimoStop(unittest.TestCase):
 
   def test_told_at_once_when_it_matters(self):
     self.assertAlmostEqual(last_meters(True, close=True)[2], last_meters(False, close=True)[2])
-    for urgent in ({"fcw": True}, {"close": True}, {"planned": -HARD - 0.1}):
+    for urgent in ({"fcw": True}, {"close": True}, {"planned": -HARD_TO_THE_END - 0.1}):
       s = SmoothStops(limo=True)
       s.update(0.28, -0.5, urgent.get("planned", -0.5), urgent.get("fcw", False), urgent.get("close", False), stopping=True)
       self.assertFalse(s.rolls_in, urgent)
