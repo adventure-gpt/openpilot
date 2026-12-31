@@ -396,7 +396,14 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
   if on_it and answer.get("running") not in (None, answer["head"]):
     wrong.append(f"The 3X still runs {answer['running'][:9]} until it restarts.")
   when = next((v["at"] for v in reversed(installed) if v["commit"] == car), None)
-  trial = {c: only_for_a_test(c, git_) for c in {v["commit"] for v in installed[-4:]} | {car} if c}
+  trial = {car: only_for_a_test(car, git_)} if car else {}
+  for n, v in enumerate(reversed(installed)):  # back to the last one for driving, however many tests came after it. Long ago the branches had other names
+    if n >= 4 and not all(trial.values()):
+      break
+    trial[v["commit"]] = only_for_a_test(v["commit"], git_)
+  for v in reversed(installed):      # back to the last one for driving, however many tests came after it. The oldest ones are on no branch that would say so
+    if not trial.setdefault(v["commit"], only_for_a_test(v["commit"], git_)):
+      break
   road = car if car and not trial[car] else next((v["commit"] for v in reversed(installed) if not trial.get(v["commit"])), "")
   never = refused(log, known)
   waiting = in_order(log, road, never, git_) if road else []

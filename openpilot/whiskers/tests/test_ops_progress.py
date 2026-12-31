@@ -245,6 +245,25 @@ class TestProgress(unittest.TestCase):
     got = self.seen(self.on_it(self.car, 1798600000.0))
     self.assertEqual((got["car"]["commit"], got["car"]["trial"], got["next"]["commit"]), (self.car[:9], False, home[:9]))
 
+  def test_many_tests_in_a_row_are_not_for_driving(self):
+    """2026-12-31: after five installations for a test in a day, the page named the first of them as the version for driving."""
+    self.git("checkout", "-q", "-b", "whiskerspilot-steer-test", self.car)
+    tried = [self.commit(f"Steering test {n}") for n in range(6)]
+    self.log(*(f"- 2026-12-29 {20 + n // 6}:{n % 6}5Z INSTALLED {c[:9]} (every file verified)" for n, c in enumerate([self.car, *tried])))
+    self.items()
+    got = self.seen(self.on_it(tried[-1], 1798600000.0))
+    self.assertEqual((got["car"]["trial"], got["car"]["road"]), (True, self.car[:9]))
+
+  def test_many_tests_in_a_row(self):
+    """2026-12-31: five test versions after home17, and the first of them was shown as the one for driving."""
+    self.git("checkout", "-q", "-b", "whiskerspilot-spas", self.car)
+    tried = [self.commit(f"Test {n}") for n in range(6)]
+    self.log(f"- 2026-12-29 20:00Z INSTALLED {self.car[:9]}", *(f"- 21:{n}0Z INSTALLED {c[:9]}" for n, c in enumerate(tried)))
+    self.items()
+    got = self.look()
+    self.assertEqual((got["car"]["commit"], got["car"]["trial"], got["car"]["road"]), (tried[-1][:9], True, self.car[:9]))
+    self.assertTrue(all(v["trial"] for v in got["versions"]), got["versions"])
+
   def test_the_next_ones_in_the_order_of_the_release(self):
     self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)")
     self.items({"id": "soft", "commits": []})
