@@ -505,7 +505,7 @@ openpilot gave 0.3 from 18 to 25 (only 9 s of it). So where 20 mph or more are m
 ## Far behind a car in a queue isn't the first row (2026-12-31)
 
 Complete Stop, Then Wait for You held the car wherever nobody stood within 10 m. Stopped 11 or 16 m behind the car ahead, it stayed when that car drove off, until the gas pedal: 2 of 8 simulated stops in traffic.
-On five real drives 4 of 17 stops behind a car were over 10 m. Now the car it drove up behind, standing up to 25 m ahead, is a queue, unless the map has a stop sign, a light or another line between them.
+On five real drives 4 of 17 stops behind a car were over 10 m. Now the car it drove up behind, standing up to 25 m ahead, is a queue, unless the map has a stop sign, a light or another line between them. Before a stop sign or a light of the map it is one up to 45 m ahead, also while ours still rolls: simulated on 0e 24:30 ours stopped 34 m behind a car at a light and stayed there when the queue drove off. Now it closes up slowly and leaves with it. Never driven.
 A car on the other side of a crossing doesn't count when openpilot was engaged while standing. Never driven.
 
 The recorded moments again, with the car's own speed: on the ramp neither rule brakes any more (1.5 and 1.2 before), nor at an interchange that it had slowed for from 67 to 59 mph (0000001d,
