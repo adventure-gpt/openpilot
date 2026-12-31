@@ -417,6 +417,9 @@ def drives(db, say=print) -> None:
   fresh = [name[:8] for name, km in new if km >= MOVED]
   parked = [name for name, km in new if km < MOVED]  # asked about again: the minutes in which it drives off may still be on their way
   say(f"new drives: {', '.join(fresh) or 'none'}")
+  # every session asks here, and only the first hears of a drive: on 2026-12-31 the others took "none" for a day without driving
+  if not fresh and (last := db.execute("select drive, km from drives where km >= ? order by drive desc limit 1", (MOVED,)).fetchone()):
+    say(f"  since somebody last asked. The last that moved: {last[0][:8]}, {last[1]:.1f} km")
   if still := [name[:8] for name in parked if name > known]:
     say(f"  only parked so far: {', '.join(still)}")
   for kind, count, times, early in nags(db, min(known, fresh[0])) if fresh else []:

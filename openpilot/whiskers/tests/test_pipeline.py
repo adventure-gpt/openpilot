@@ -1396,7 +1396,7 @@ class TestHunt(Temporary):
     self.assertEqual(self.said, ["new drives: 00000001", "  only parked so far: 00000002"])
     self.said.clear()
     hunt.drives(self.db, self.said.append)
-    self.assertEqual(self.said, ["new drives: none"])
+    self.assertEqual(self.said, ["new drives: none", "  since somebody last asked. The last that moved: 00000001, 12.0 km"])
     self.said.clear()
     self.db.execute("update drives set km = 3 where drive = '00000002--b'")  # the rest of it has arrived
     alert = json.dumps({"text": "whiskersIce/warning"})
@@ -1405,7 +1405,7 @@ class TestHunt(Temporary):
     self.assertEqual(self.said, ["new drives: 00000002", "  whiskersIce/warning: 1 times in 1 of them, 1 at the start"])
     self.said.clear()
     hunt.drives(self.db, self.said.append)
-    self.assertEqual(self.said, ["new drives: none"])
+    self.assertEqual(self.said, ["new drives: none", "  since somebody last asked. The last that moved: 00000002, 3.0 km"])
 
   def test_nags(self):
     for drive in ("00000001--a", "00000002--b", "00000003--c"):
