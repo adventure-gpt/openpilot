@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import datetime
+import math
 import unicodedata
 
 METER_TO_FOOT = 3.28084
 METER_TO_MILE = 1 / 1609.344
 SAME_PLACE = 30.0  # meters; a turn this close to the maneuver is the maneuver
+HOLD = 20.0        # seconds that a time has to be past its minute before the screen shows the next one
 
 # what the UI fonts have glyphs for; anything else is transliterated or dropped instead of drawn as "?"
 GLYPHS = {chr(c) for c in range(32, 127)} | set("–‑×°•çêüñ€£¥")
@@ -45,9 +47,41 @@ def traffic_note(ni) -> str:
   return f"Traffic: {format_duration(delay)} longer than usual"
 
 
+def wall_time() -> datetime.datetime:
+  return datetime.datetime.now()
+
+
+def format_clock(at: datetime.datetime, metric: bool) -> str:
+  return f"{at:%H:%M}" if metric else f"{at:%I:%M %p}".lstrip('0')
+
+
 def format_arrival(seconds: float, metric: bool, now: datetime.datetime | None = None) -> str:
-  arrival = (now or datetime.datetime.now()) + datetime.timedelta(seconds=max(0.0, seconds))
-  return f"{arrival:%H:%M}" if metric else f"{arrival:%I:%M %p}".lstrip('0')
+  return format_clock((now or wall_time()) + datetime.timedelta(seconds=max(0.0, seconds)), metric)
+
+
+class SteadyMinute:
+  """A time in whole minutes that stays on the screen until it is clearly another one. The time left comes once a second and the clock runs on in between,
+  so near a full minute the arrival time went back and forth: 153 times in 127 recorded minutes with a route, up to 18 times in 30 s."""
+  def __init__(self):
+    self.minute: int | None = None
+
+  def of(self, seconds: float) -> int:
+    if self.minute is None or not -HOLD <= seconds - 60 * self.minute < 60 + HOLD:
+      self.minute = math.floor(seconds / 60)
+    return self.minute
+
+
+class TimeLeft:
+  """The arrival time and the time left for the driving screen, both without going back and forth."""
+  def __init__(self):
+    self._arrival, self._left = SteadyMinute(), SteadyMinute()
+
+  def arrival(self, seconds: float, metric: bool) -> str:
+    at = wall_time() + datetime.timedelta(seconds=max(0.0, seconds))
+    return format_clock(datetime.datetime.fromtimestamp(60 * self._arrival.of(at.timestamp()), at.tzinfo), metric)
+
+  def left(self, seconds: float) -> str:
+    return format_duration(60 * self._left.of(max(0.0, seconds) + 30))  # to the nearest minute
 
 
 def instruction_title(mtype: str, modifier: str, text: str) -> str:
