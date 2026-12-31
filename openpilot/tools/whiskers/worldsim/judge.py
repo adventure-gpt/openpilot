@@ -39,9 +39,10 @@ LINE_BEFORE, LINE_PAST = 8.0, 1.0  # m around the line where a stop counts
 FAR_OFF = (1.5, 2.5)  # m beside the recorded path: from here the picture is doubtful, and from here worthless
 HARD, GENTLE = 3.5, 2.5
 SCARE = 1.5           # s to a collision
-LEFT_BEHIND, DRIVES_OFF, WAS_AHEAD = 5.0, 1.5, 40.0  # s of standing while the car that was so many m ahead goes faster than so many m/s
 TOO_CLOSE = {"person": 0.8, "cyclist": 0.9}  # m to pass something at more than CREEPING; three feet for a cyclist, as many states ask
 TOO_CLOSE_ELSE, CREEPING = 0.25, 2.0
+DRIVES_ON = 1.5       # m/s, and faster the car ahead drives. Then nobody has to stop behind it...
+LEFT_BEHIND = 10.0, 5.0  # ...or stay behind when it is this far away (m) for this long (s). In the car WhiskersPilot starts about 2 s after the car ahead
 
 
 @dataclass
@@ -204,11 +205,8 @@ def judge(scenario: Scenario, rows: list[Row], events: list[Event], lines: list[
       doubts.append(f"it ended {line['s'] - s[-1] - FRONT:.0f} m before the {line['kind']}, at {v[-1] / MPH:.0f} mph: give it more seconds")
   m["stops"] = stops
 
-  # left behind. At a line of its own it may have to wait
-  alone = np.flatnonzero((v < STOOD) & np.isfinite(gap) & (column("gap_v") > DRIVES_OFF))
-  waits = any(x["result"] in ("stopped", "waits", "stands at green") for x in stops)
-  if v[-1] < STOOD and len(alone) * dt > LEFT_BEHIND and gap[alone[0]] < WAS_AHEAD and not waits:
-    why.append(f"stayed standing for {t[-1] - t[alone[0]]:.0f} s while {rows[alone[0]].gap_name} drove off")
+  if not lines:
+    why += _behind_traffic(rows, t, v, gap, dt)
 
   # the lane. While it changes lanes, crossing a line is the point
   changing = np.array([r.lane_change != "off" for r in rows])
@@ -274,6 +272,20 @@ def judge(scenario: Scenario, rows: list[Row], events: list[Event], lines: list[
   verdict = "fail" if firm or (why and not doubts) else "doubtful" if doubts else "fail" if why else "pass"
   return {"verdict": verdict, "why": why + [f"in doubt: {x}" for x in doubts], "metrics": m,
           "events": [{"t": round(e.t, 2), "kind": e.kind, "text": e.text, **e.values} for e in events]}
+
+
+def _behind_traffic(rows: list[Row], t: np.ndarray, v: np.ndarray, gap: np.ndarray, dt: float) -> list[str]:
+  """A stop behind a car that never stopped, and one that goes on after the car ahead has gone."""
+  why = []
+  goes, name = np.array([r.gap_v for r in rows]), np.array([r.gap_name for r in rows])
+  for x, y in _runs(v < STOOD):
+    before = slice(max(x - round(4 / dt), 0), min(x + round(1 / dt), y))
+    if x > 0 and np.isfinite(gap[before]).all() and len(set(name[before])) == 1 and goes[before].min() > DRIVES_ON:
+      why.append(f"came to a full stop at {t[x]:.1f} s, {gap[x]:.0f} m behind {name[x]}, which drives on at {goes[x] / MPH:.0f} mph")
+    alone = [b - a for a, b in _runs(np.isfinite(gap[x:y]) & (gap[x:y] > LEFT_BEHIND[0]) & (goes[x:y] > DRIVES_ON))]
+    if alone and max(alone) * dt > LEFT_BEHIND[1]:
+      why.append(f"still stood {max(alone) * dt:.0f} s after {name[x]} had driven off")
+  return why
 
 
 def last_chance(rows: list[Row], dt: float, most: float = 3.3, lag: float = 0.45) -> float | None:

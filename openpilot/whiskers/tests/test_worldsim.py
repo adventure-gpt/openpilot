@@ -284,6 +284,24 @@ class TestVerdicts(unittest.TestCase):
     self.assertEqual(r["verdict"], "fail")
     self.assertIn("0.1 m to spare", r["why"][0])
 
+  def test_stops_behind_traffic(self):
+    v, s = braking(2.0, 4.0)
+    self.assertEqual(verdict(drive(v=v, s=s, gap=lambda t: 40 - s(t) + 40 - 0.1 * t, gap_v=0.0, gap_name="car"))["verdict"], "pass", "it stands, too")
+    crawls = verdict(drive(180, v=v, s=s, gap=12.0, gap_v=4.5, gap_name="car"))
+    self.assertEqual((crawls["verdict"], len(crawls["why"])), ("fail", 1))
+    self.assertIn("full stop at 7.0 s, 12 m behind car, which drives on at 10 mph", crawls["why"][0])
+    gone = drive(400, v=v, s=s, gap=lambda t: 5.0 + 5 * max(t - 9, 0), gap_v=lambda t: 5.0 if t > 9 else 0.0, gap_name="car")
+    self.assertIn("still stood 10 s after car had driven off", verdict(gone)["why"][0])
+    self.assertEqual(verdict(gone[:270])["verdict"], "pass", "it may take a moment")
+
+  def test_the_cruise_never_stands(self):
+    """As in the Sonata with WhiskersPilot's own gas and brakes. It once did here, and after a stop the brakes never let go"""
+    driver, sent = object.__new__(stack.Stack), []
+    driver.VM, driver.mail = SimpleNamespace(get_steer_from_curvature=lambda *_: 0.0), SimpleNamespace(put=sent.append)
+    driver._car_state(stack.Senses(v=0.0, a=0.0, curvature=0.0, set_speed=20.0))
+    self.assertTrue(sent[0].carState.standstill)
+    self.assertFalse(sent[0].carState.cruiseState.standstill)
+
   def test_over_the_line(self):
     over = drive(line_left=lambda t: -0.3 if 4 < t < 5 else 0.8)
     r = verdict(over)
@@ -314,15 +332,6 @@ class TestVerdicts(unittest.TestCase):
     light = {"name": "light", "kind": "light", "s": 230.0, "red": [(0, 99)]}
     self.assertEqual(verdict(drive(), lines=[light])["verdict"], "doubtful")
     self.assertEqual(verdict(drive(), lines=[self.sign(230.0)], drive="0000000a--0123456789")["verdict"], "pass")  # a piece of a real drive
-
-  def test_left_behind(self):
-    v, s = braking(1.0, 4.0)  # stands from 6 s on
-    gone = {"gap": lambda t: 6.0 + s(20) - s(t) + max(t - 8.0, 0.0) * 5.0, "gap_v": lambda t: 5.0 if t > 8 else 0.0, "gap_name": "car"}
-    self.assertIn("while car drove off", verdict(drive(400, v=v, s=s, **gone))["why"][0])
-    self.assertEqual(verdict(drive(240, v=v, s=s, **gone))["verdict"], "pass")  # not for long yet
-    self.assertEqual(verdict(drive(400, v=v, s=s, **gone), lines=[self.sign(s(20) + j.FRONT + 1)])["verdict"], "pass")  # it stands at the sign
-    goes = drive(400, v=lambda t: v(t) if t < 10 else 5.0, s=s, **gone)
-    self.assertEqual(verdict(goes)["verdict"], "pass")
 
   def test_what_the_driving_model_could_not_know_is_in_doubt(self):
     rows = drive()
