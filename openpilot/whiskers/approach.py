@@ -161,6 +161,9 @@ STANDING = 0.3           # m/s, as openpilot's own should_stop: held only from h
 STOOD = 0.5              # s of standing without anybody ahead that is a stop as well
 TAP = 1.0                # s, a shorter press of the gas pedal while moving only moves the car up: the stop stays (0000000e, 17:11)...
 TAP_SPEED = 3.0          # m/s, ...slower than this
+TAP_SLOW = 1.5           # s instead, that slow and that near. He crept with 1.2 s of gas from 5 mph, 8 m before the stop, and the car then pulled off by
+# itself: the stop was gone after a second (0000003a, 2:58). Of 31 recorded presses near a stop none from there that meant "drive on" was under 2.6 s
+TAP_NO_GAS = (0.1, 0.3)   # m/s^2: after a tap the plan's gas fades out where stopping there takes this much. It gave 0.5 for half a second with 7 m left
 TAP_NEAR = 10.0          # m, ...and this close to the line. Or at any speed for a sign that is on the map. Any other stop may be a mistake: a press ends it
 AFTER_GAS = 12.0         # m that the driver's gas pedal is good for: the same line doesn't stop the car again
 MAP_STALE = 3.0          # s, and...
@@ -453,12 +456,18 @@ class Demand:
     return (middle if was else agreed) if self.active else 0.0  # once it goes on, one frame without doesn't let the brakes off
 
 
+def tap_time(v: float, at: float) -> float:
+  """s, a shorter press of the gas pedal than this is a tap. at: m to the stop"""
+  return TAP_SLOW if v < TAP_SPEED and at < TAP_NEAR else TAP
+
+
 class Approach:
   def __init__(self, settings: Settings, dt: float):
     self.on, self.dt = settings, dt
     self.past_line = 0.0  # m that are left of the driver's gas pedal
     self.dismissed = 0.0  # m ahead of the car up to which the map's stops don't count: the driver went on with the gas pedal
     self.go_gently = 0.0  # m that are left of setting off gently
+    self.tapped = False   # the driver has moved the car up with a tap, and the stop is still to come
     self.gas_for = 0.0    # s that the driver has pressed the gas pedal
     self.grip = math.inf  # m/s^2, the most that the car had when it fell short, for the rest of the drive
     self.odometer = 0.0
@@ -512,13 +521,13 @@ class Approach:
     self.history.clear()
     self._drive_on(v_ego)
     self.gas_for = self.gas_for + self.dt if gas else 0.0
-    if gas and self.gas_for < TAP and v_ego > STANDING and not self.holding and self._only_a_tap(v_ego, lines):
+    if gas and v_ego > STANDING and not self.holding and self._only_a_tap(v_ego, lines):
       sign, slowing = self.sign, self.demands["sign"].active
       stop = self.stop_at, self.by_sign, self.unmapped, self.fixed
       self._clear()
       self.stop_at, self.by_sign, self.unmapped, self.fixed = stop
       self.sign, self.demands["sign"].active = sign, slowing
-      self.moved = True
+      self.moved = self.tapped = True
       return
     if gas:
       self.past_line = AFTER_GAS
@@ -529,7 +538,7 @@ class Approach:
       self.dismissed = max([self.dismissed, *(distance + DISMISSED for distance in meant)])
       if self.by_sign or any(line.sure and line.kind == "stopSign" and -2.0 < line.distance < AFTER_GAS for line in lines):
         self.go_gently = AFTER_GAS
-    self.moved = False
+    self.moved = self.tapped = False
     self._clear()
     self.clear_for = FLOOR_CLEAR if gas else 0.0  # who presses the gas has seen that the road is clear, and wants to go faster
 
@@ -540,7 +549,7 @@ class Approach:
       return False
     # at a learned place the pedal is how the driver corrects the car
     known = any(line.kind == "stopSign" and line.sure and not line.learned and abs(line.distance - at) < MAP_NEAR for line in lines)
-    return known or (v_ego < TAP_SPEED and at < TAP_NEAR)
+    return self.gas_for < tap_time(v_ego, at) and (known or (v_ego < TAP_SPEED and at < TAP_NEAR))
 
   @property
   def stops(self) -> tuple[float, ...]:
@@ -1018,6 +1027,9 @@ class Approach:
       planned = self._easy_gas(w, planned) if self.on.curve else planned
       if self.go_gently > 0.0 and w.v < GO_GENTLY_BELOW:
         planned = min(planned, GO_GENTLY)
+      self.tapped = self.tapped and self.stop_at is not None and not self.holding
+      if self.tapped:
+        planned *= float(np.interp(w.v ** 2 / (2 * max(self.stop_at, 0.5)), TAP_NO_GAS, (1.0, 0.0)))
     else:
       self.pull = self.gas = None
 

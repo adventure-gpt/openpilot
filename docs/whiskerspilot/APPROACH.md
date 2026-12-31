@@ -384,7 +384,7 @@ To check any drive: `openpilot/tools/whiskers/approach_check.py` as below.
 
 | Note | Now |
 |---|---|
-| 0.4 s of gas cancelled a stop at a sign (0e, 17:11) | A press under a second leaves the stop, below 7 mph within 10 m of the line, and at any speed for a sign on the map. **Any other stop ends with any press**: it may be a mistake |
+| 0.4 s of gas cancelled a stop at a sign (0e, 17:11) | A press under a second leaves the stop, below 7 mph within 10 m of the line (there under 1.5 s, since 0000003a, 2:58, and no gas is given on the way that is left if stopping there already takes braking), and at any speed for a sign on the map. **Any other stop ends with any press**: it may be a mistake |
 | A sign that no map has, and where the plan bends or a car drives off ahead (0e, 16:13) | A plan whose slowest place stays put on the road for 10 m while the car comes closer is a line, if the plan is straight within 6 m of it. A car past the line that drives off doesn't take the stop away |
 | The last 40 m took too long | It begins later than evenly, brakes firmly once, and eases off from 6 mph |
 | As on Gentle for ten minutes after the wipers, also in warm rain | Only with the wipers on at 3 °C or colder, and for 30 minutes after. And, as before, begins earlier once the brakes gave clearly less than asked |
