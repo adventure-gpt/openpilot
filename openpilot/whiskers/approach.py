@@ -240,6 +240,12 @@ LEAD_HARDEST = 2.0
 LEAD_EASY = 0.7          # m/s^2, no more than this for the sake of the extra room...
 LEAD_SETTLE = 0.35       # 1/s, and no more than this times how much slower that car is: at almost its speed it braked with 0.7, and pulled again after
 LEAD_CLOSE = 0.5         # ...and more only to stay out of this many s less than openpilot keeps
+# 1/s, but no more than this times how much slower it is. For a car that merges closer than that no room was left, and one that was 6 mph slower got all of
+# the 2 m/s^2, where the lead planner asked for 0.5 to 0.9 (65 mph, drive 00000020, 57:51). From 3 m/s on nothing
+# changes. With 0.4 it was softer yet, but when that car then braked with 3 m/s^2 the least gap was 3 m smaller, now 0.5 m at most (simulated)
+LEAD_CLOSE_SETTLE = 0.7
+LEAD_CLOSE_BRAKES = 0.4  # m/s^2: but all of it is there at once when one of the cars ahead brakes with this, and for so long after:
+LEAD_CLOSE_FOR = 3.0     # s
 # behind a car that stops, the braking began weak and ended hardest: 2.6 m/s^2 at 6 to 10 mph where 1.2 to 1.4 all the way would have done. So it counts on
 # that car to go on braking, on its own brakes to answer late, and keeps something to spare that shrinks with the speed: firm first, gentle at the end
 LEAD_BRAKES = 0.5        # m/s^2 of the car ahead, from here on it is taken to be stopping...
@@ -272,6 +278,9 @@ CROWD_CATCH = 0.8        # 1/s, ...than for how much faster that car is
 CROWD_JERK = 1.0         # m/s^3
 CROWD_ABOVE = 4.0        # m/s. Slower than that it is pulling off, where every car is close
 LEAD_HISTORY = 25        # frames of distance, from which the closing speed is checked
+# ...where the camera can be wrong: far away. The radar measures the speed itself, and near a car that it says is no slower than ours the distance shrinks
+# because the camera goes over from one car to another that cuts in: 1.8 m/s^2 at 60 mph for one that was 2 mph faster (drive 0000001d, 11:41)
+LEAD_NEAR = 1.6          # s
 LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is why it stops
 LEAD_OVER_LINE = 2.0     # m past our place at a sign, or, if it drives faster than this...
 LEAD_LEAVES = 2.5        # m/s
@@ -352,6 +361,7 @@ class World:
   yaw_rates: np.ndarray
   roll: float = 0.0
   leads: tuple = ()                 # (distance, speed) of the cars that radard is sure of
+  measured: bool = False            # the radar has the first of them, not only the camera
   lead_accels: tuple = ()           # m/s^2 of the same cars
   a: float = 0.0                    # our own
   hint: float = 0.0                 # the camera's certainty of a car ahead, before radard believes it
@@ -453,6 +463,7 @@ class Approach:
     self.gas: float | None = None  # m/s^2 of gas that a bend leaves, None: as much as planned
     self.lead_history: list[tuple[float, float]] = []
     self.lead_brakes: list[float] = []
+    self.lead_braked = 0.0            # s that a car ahead that braked still counts as one that does
     self.pull: float | None = None     # m/s^2, what it may pull with behind a car that is too close
 
   def reset(self, v_ego: float = 0.0, gas: bool = False, lines: tuple = ()) -> None:
@@ -661,12 +672,15 @@ class Approach:
   def _lead(self, w: World) -> float:
     need = 0.0
     self.lead_history = [*self.lead_history[-(LEAD_HISTORY - 1):], (w.leads[0][0], w.v)] if w.leads else []
+    self.lead_braked = LEAD_CLOSE_FOR if any(a < -LEAD_CLOSE_BRAKES for a in w.lead_accels) else max(self.lead_braked - self.dt, 0.0)
+    settle = LEAD_CLOSE_SETTLE if self.lead_braked <= 0.0 else math.inf
     for i, (distance, speed) in enumerate(w.leads):
-      speed = max(min(speed, self._lead_speed(speed, w.v)) if i == 0 else speed, 0.0)
+      speed = max(min(speed, self._lead_speed(speed, w.v, w.measured)) if i == 0 else speed, 0.0)
       if speed < w.v:
         room, close = (distance - LEAD_GAP - max(w.follow + more, 0.5) * speed for more in (LEAD_ROOM, -LEAD_CLOSE))
-        need = max(need, *(min((w.v - speed) ** 2 / (2 * max(left, 1.0)), most)
-                           for left, most in ((room, min(LEAD_EASY, LEAD_SETTLE * (w.v - speed))), (close, LEAD_HARDEST))))
+        slower = w.v - speed
+        need = max(need, *(min(slower ** 2 / (2 * max(left, 1.0)), most)
+                           for left, most in ((room, min(LEAD_EASY, LEAD_SETTLE * slower)), (close, min(LEAD_HARDEST, settle * slower)))))
     return max(min(need, LEAD_HARDEST), self._lead_stops(w))
 
   def _lead_stops(self, w: World) -> float:
@@ -709,10 +723,10 @@ class Approach:
       return planned
     return self.pull
 
-  def _lead_speed(self, said: float, v_ego: float) -> float:
+  def _lead_speed(self, said: float, v_ego: float, measured: bool = False) -> float:
     """The camera takes a car that is far away to be faster than it is. How fast the distance shrinks says so too, once there is enough of it.
     Halfway between the two, and never more than a jump of the camera to another car explains."""
-    if len(self.lead_history) < LEAD_HISTORY:
+    if len(self.lead_history) < LEAD_HISTORY or measured or (said >= v_ego and self.lead_history[-1][0] < LEAD_NEAR * v_ego):
       return said
     distance = np.array([d for d, _ in self.lead_history])
     if np.abs(np.diff(distance)).max() > max(0.12 * distance.max(), 3.0):
@@ -1114,6 +1128,7 @@ class PlannerApproach:
     return World(
       v=v, a_model=model.action.desiredAcceleration, v_set=v_set, x=x, speeds=speeds, yaw_rates=yaw_rates, roll=sm['vehicleParameters'].roll,
       leads=tuple((lead.dRel, lead.vLead) for lead in (radar.leadOne, radar.leadTwo) if lead.present),
+      measured=radar.leadOne.present and radar.leadOne.radar,
       lead_accels=tuple(lead.aLeadK for lead in (radar.leadOne, radar.leadTwo) if lead.present), a=CS.aEgo,
       hint=model.leadsV3[0].prob if len(model.leadsV3) else 0.0, follow=follow,
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
