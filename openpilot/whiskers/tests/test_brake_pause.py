@@ -162,14 +162,14 @@ class TestSaid(unittest.TestCase):
     for _ in range(100):
       last = alert.update(True, cs(), road(60.0))
     self.assertEqual(last.audible_alert, AudibleAlert.promptRepeat)
-    for name, what in (("none", road()), ("far", road(150.0)), ("as fast", road(20.0, 20.0)), ("faster", road(8.0, 25.0)),
+    for name, what in (("none", road()), ("far", road(250.0)), ("as fast", road(20.0, 20.0)), ("faster", road(8.0, 25.0)),
                        ("a little slower", road(40.0, 18.0))):
       self.assertEqual(self.says(cs(), what), "Steering Only", name)
 
   def test_in_time(self):
     """Driving on toward a standing car: there has to be room to brake comfortably after the warning"""
     for v in (6.0, 13.0, 20.0, 29.0):
-      said, d = SteeringOnly(), 200.0
+      said, d = SteeringOnly(), 600.0
       while said.update(True, cs(v=v), road(d, v=v)).alert_text_1 == "Steering Only":
         d -= v * DT_CTRL
       after = v ** 2 / (2 * (d - 3.0 - v))
@@ -184,7 +184,8 @@ class TestSaid(unittest.TestCase):
   def test_quiet(self):
     self.assertEqual(self.says(cs(v=0.0), road(3.0, v=0.0, stop=True)), "Steering Only", "standing")
     self.assertEqual(self.says(cs(gas=True), road(wants=-1.5, stop=True)), "Steering Only", "drives on, on purpose")
-    self.assertEqual(self.says(cs(gas=True), road(60.0)), "Steering Only")
+    self.assertEqual(self.says(cs(), road(120.0)), "Not Braking for the Car Ahead")
+    self.assertEqual(self.says(cs(gas=True), road(120.0)), "Steering Only", "still room, and the driver is on the gas")
     self.assertEqual(self.says(cs(gas=True), road(30.0)), "Not Braking for the Car Ahead", "but not into a car")
 
   def test_ends(self):
