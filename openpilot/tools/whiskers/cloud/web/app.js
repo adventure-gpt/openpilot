@@ -730,17 +730,26 @@ async function statusPage(alive) {
           ["Still to be copied", said.available ? count(said.drives.reduce((sum, d) => sum + d.lacks, 0), "file") : null], ["Being looked through", said.available && said.preparing ? count(said.preparing, "video") : null],
           ["Seen", said.available ? null : said.at ? ago(said.at, said.now) : "never"]]),
         el("p", {class: "muted"}, "Every drive in full, on a disk of its own. It can be watched here while the PC is on.")));
+      if (said.available) await warnings();  // the server knows only now how the archive is doing
     }
   };
   const room = el("div", {}), doings = panel("Activity", el("p", {class: "muted"}, "Loading")), bin = el("div", {}), health = el("div", {});
+  let asked = 0, answered = 0;
+  const warnings = async () => {
+    const turn = ++asked, well = await get("/api/health");
+    if (alive() && turn > answered) {  // not an older answer over a newer one
+      answered = turn;
+      fill(health, well.problems.map((text) => el("div", {class: "bar"}, el("span", {}, text))));
+    }
+    return well;
+  };
   const more = async () => {
-    const [storage, {events}, {drives}, well] = await Promise.all(["/api/storage", "/api/events", "/api/trash", "/api/health"].map(get));
+    const [storage, {events}, {drives}, well] = await Promise.all(["/api/storage", "/api/events", "/api/trash"].map(get).concat(warnings()));
     if (!alive()) return;
     fill(room, facts([["Small videos", storage.small], ["Originals", storage.originals], ["HD copies", storage.copies], ["Logs", storage.logs], ["Recently deleted", storage.trash], ["Behind links", storage.shares], ["Of it kept", storage.kept]]
       .filter(([, n]) => n).map(([name, n]) => [name, bytes(n)])));
     fill(doings, el("h2", {}, "Activity"), events.length ? el("ul", {class: "events", tabindex: "0", "aria-label": "Activity"}, events.slice(0, 40).map((e) => el("li", {}, el("span", {}, happened(e)), el("small", {class: "muted"}, dated(e.at))))) :
       el("p", {class: "muted"}, "Nothing yet."));
-    fill(health, well.problems.map((text) => el("div", {class: "bar"}, el("span", {}, text))));
     fill(bin, drives.length ? panel("Recently deleted", el("p", {class: "muted"}, "They go for good after a week, or when their room is needed."), el("div", {class: "rows"}, drives.map((d) => el("div", {class: "row"},
       el("span", {class: "grow"}, d.title || named(d), el("small", {}, long(d.seconds) + ", " + bytes(d.size) + ", deleted " + ago(d.deleted, well.now))),
       el("button", {onclick: async (event) => {
