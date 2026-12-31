@@ -491,6 +491,56 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertTrue(0.0 < max(never.asked) < seen_stops.HARDEST_SIGN + 0.01)
     self.assertLess(never.v, 3.0)
 
+  def _stands_by_approach(self, kind="stopSign", car=None):
+    """approach.py has stopped the car 4 m before the line, and this source had nothing to do"""
+    drive, there = Told(0.0), (4.0, {"onMap": True, "kind": kind, "lamp": "red" if kind == "signal" else "unknown"})
+    drive.source.planned_stops = (0.0,)
+    if car is not None:
+      self._lead(drive, car)
+    drive.run(2.0, there)
+    return drive, there
+
+  def test_driving_on_from_a_stop_that_approach_made(self):
+    """Gas for 0.4 to 2 s, and let go before the line, where the car stopped again and was held (simulated, 2 of 6)"""
+    for kind in ("stopSign", "signal"):
+      for seconds in (0.4, 1.0, 2.0):
+        with self.subTest(kind=kind, seconds=seconds):
+          drive, there = self._stands_by_approach(kind)
+          drive.source.hold = False
+          drive.gas(seconds, 1.2)
+          drive.source.planned_stops = ()
+          drive.asked.clear()
+          drive.run(6.0, there, (there[0] + 3.0, {**there[1], "id": 9}), planned=0.5)  # the camera has it a second time
+          self.assertFalse(any(drive.asked) or drive.source.hold)
+          drive.run(20.0, (drive.x + 50.0, {**there[1], "id": 11}))
+          self.assertTrue(drive.source.hold, "the next one counts")
+
+  def test_driving_on_while_approach_brakes(self):
+    """A long press on the way ends that stop as well, a tap doesn't"""
+    for seconds, stops in ((0.4, True), (1.5, False)):
+      drive, there = Told(9.0), (45.0, {"onMap": True, "kind": "stopSign"})
+      drive.source.planned_stops = (43.0,)
+      drive.run(0.5, there)
+      self.assertIsNone(drive.source.active)
+      drive.gas(seconds, 0.5)
+      drive.source.planned_stops = ()
+      drive.run(20.0, there, planned=0.0)
+      self.assertEqual(drive.source.hold, stops, (seconds, drive.x))
+
+  def test_gas_behind_a_car_is_not_for_the_sign(self):
+    """Second in the row: he sets off with the car ahead, and has yet to stop at the line himself"""
+    drive, there = Told(0.0), (14.0, {"onMap": True, "kind": "stopSign"})
+    drive.source.planned_stops = (0.0, 12.0)
+    self._lead(drive, 6.0)
+    drive.run(2.0, there)
+    self.assertTrue(drive.source.behind_car)
+    self._lead(drive, 14.0, 3.0)
+    drive.gas(1.2, 1.2)
+    self._lead(drive)
+    drive.source.planned_stops = ()
+    drive.run(20.0, there, planned=0.5)
+    self.assertTrue(drive.source.hold and drive.x < 16.0, drive.x)
+
   @staticmethod
   def _lead(drive, distance=None, speed=0.0):
     msg = messaging.new_message('radarState', valid=True)

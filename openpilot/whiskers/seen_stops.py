@@ -13,6 +13,7 @@
   isn't enough, or at once when approach.py doesn't mean to stop there anymore.
 * The driver's gas pedal ends it, also while the car stands, and the same sign or light doesn't stop the car again. Only a short tap on the way to the
   line leaves the stop as it is, as in approach.py: where map and camera agree, and close to the line. Who taps there wants to stand farther on.
+  That goes for a stop that approach.py makes, too: this one, which had nothing to do there, stopped the car again 2 m past the line (simulated).
 * A light that turns green lets go of the brakes within half a second, and so does a sign that turns out not to be there. One look that can't tell
   the color doesn't, and once the car is about to stand at the line only green does.
 * Once the car stands, it is held until the driver presses the gas. Not in a queue, behind a car that stands before the line: that one goes first. At
@@ -116,6 +117,10 @@ class SeenStops:
     self.gas_for = 0.0  # s that the driver has pressed the gas pedal
     self.tap = False    # and so far that is only a tap, which leaves the stop as it is
     self.after_tap = 0.0  # s since then in which WhiskersPilot didn't have the speed back yet
+    self.leaves: float | None = None    # on the odometer, the stop that approach.py makes and that this press of the gas is for
+    self.from_standing = False
+    self.waved = -math.inf              # on the odometer: up to here the driver has driven on
+    self.behind_car = False             # the car stands, or stood last, behind another one before the line: that wasn't our turn yet
     self.planned_stops: tuple[float, ...] = ()  # m to where approach.py means to stand: Slowdowns.update
 
   def watch(self, sm, v_ego: float) -> None:
@@ -125,7 +130,27 @@ class SeenStops:
     self.age += self.dt
     self.gas_for = self.gas_for + self.dt if gas else 0.0
     self.after_tap = 0.0 if gas else self.after_tap + self.dt
+    if not gas:
+      self.leaves = None
+    elif self.gas_for <= self.dt:
+      self.leaves, self.from_standing = self._made_by_approach(v), v < STANDING
+    if self.leaves is not None and (self.from_standing or self.gas_for >= TAP):
+      self.waved, self.leaves = self.leaves + SAME_PLACE[0], None
     self.tap = (self.gas_for < TAP if gas else self.tap and self.after_tap < AFTER_TAP) and self._only_a_tap(v)
+
+  def _made_by_approach(self, v: float) -> float | None:
+    """The place, on the odometer, of a stop that is told here and that approach.py makes, or None"""
+    if self.active is not None or self.behind_car:
+      return None
+    for reason in sorted(self.reasons.values(), key=lambda r: r.place):
+      ahead = reason.place - self.odometer
+      if reason.target == 0.0 and ahead > PASSED and (self._planned(ahead) or (v < CRAWL and ahead < AT_LINE)):
+        return reason.place
+    return None
+
+  def _planned(self, ahead: float) -> list[float]:
+    """Those of approach.py's stops that are this one"""
+    return [place for place in self.planned_stops if abs(place - ahead) < max(SAME_STOP[0], SAME_STOP[1] * place)]
 
   def _only_a_tap(self, v: float) -> bool:
     """Whether a short press of the gas pedal leaves the stop as it is"""
@@ -150,7 +175,7 @@ class SeenStops:
   def _allowed(self, stop) -> bool:
     if str(stop.action) == "nothing" or stop.id in self.dismissed or not math.isfinite(stop.distance):
       return False
-    return stop.distance >= PASSED and (stop.onMap or self.level >= 2)
+    return stop.distance >= PASSED and self.odometer + stop.distance > self.waved and (stop.onMap or self.level >= 2)
 
   def _almost_stands(self, reason: Reason) -> bool:
     return reason is self.active and reason.target == 0.0 and self.v < CRAWL and reason.place - self.odometer < AT_IT and not reason.over
@@ -205,7 +230,7 @@ class SeenStops:
         continue
       if reason.begun or reason.known < (0.0 if reason.yellow else AGREED) or (v > FAST and not reason.both):
         continue
-      same = [place for place in self.planned_stops if abs(place - ahead) < max(SAME_STOP[0], SAME_STOP[1] * place)] if reason.target == 0.0 else []
+      same = self._planned(ahead) if reason.target == 0.0 else []
       planned = len(same) > 0
       if planned:
         ahead = max(ahead, *same)
@@ -241,6 +266,11 @@ class SeenStops:
     if self.age > STALE:
       for reason in self.reasons.values():
         reason.listed = False
+    if v < STANDING:
+      first = min((r.place for r in self.reasons.values() if r.target == 0.0), default=math.inf)
+      self.behind_car = math.isfinite(first) and (self._in_a_queue(sm, first - self.odometer) or self.behind_car)
+    elif v > CRAWL:
+      self.behind_car = False
     if self.hold:  # until the gas pedal, which comes as reset()
       self.accel = -LAST
       return min(self.accel, planned)
