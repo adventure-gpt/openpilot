@@ -82,6 +82,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLimitOver", Place.DRIVING, tr_noop("Over or Under the Limit"), tr_noop(
     "For Set Speed Follows the Limit: how much is added to the limit, in mph, or km/h with metric units. 0 is the limit itself."),
     default=5, choices=((-5, "-5"), (0, "0"), (3, "+3"), (5, "+5"), (7, "+7"), (10, "+10"), (15, "+15")), next_drive=True),
+  Feature("WhiskersDashSpeed", Place.DRIVING, tr_noop("Set Speed as on the Dash"), tr_noop(
+    "The car's speedometer shows a little more than the car drives, about 1 to 2 mph at 70. With this the car settles where the dash shows your set " +
+    "speed. Without it the dash shows more than you have set. Needs WhiskersPilot's gas and brake."), default=True, next_drive=True),
   Feature("WhiskersCalmModel", Place.DRIVING, tr_noop("Fewer False Slowdowns"), tr_noop(
     "When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only " +
     "lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on " +
