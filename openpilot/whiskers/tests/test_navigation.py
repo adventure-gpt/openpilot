@@ -416,7 +416,7 @@ class TestUnfinishedTrip(OpenpilotTestCase):
   def setUp(self):
     super().setUp()
     self.params = Params()
-    for key in ("NavDestination", unfinished_trip.PARAM, unfinished_trip.SETTING):
+    for key in ("NavDestination", unfinished_trip.PARAM, unfinished_trip.GOES_ON, unfinished_trip.SETTING):
       self.params.remove(key)
     self.now = 1_800_000_000.0
     self.enterContext(patch.object(navd, "UnfinishedTrip", lambda params: unfinished_trip.UnfinishedTrip(params, clock=lambda: self.now)))
@@ -451,6 +451,37 @@ class TestUnfinishedTrip(OpenpilotTestCase):
     for _ in range(3):
       assert self.switch_off() == "Far"
       self.drive()
+
+  def test_the_driver_is_told_while_it_goes_on(self):
+    told = lambda: self.params.get_bool(unfinished_trip.GOES_ON)  # noqa: E731
+    self.go(self.FAR, "Far")
+    assert not told(), "he has chosen it himself"
+    assert self.switch_off() == "Far"
+    self.drive()
+    assert told()
+    self.params.put("NavDestination", self.params.get("NavDestination") | {"via": [[-71.5, 43.0, 0.0]]}, block=True)
+    self.drive()
+    assert told(), "another way to the same place"
+    self.go((43.50, -71.50), "Elsewhere")
+    assert not told()
+    assert self.switch_off() == "Elsewhere"
+    self.drive()
+    assert told()
+    self.params.remove("NavDestination")
+    self.drive(1)
+    assert not told(), "he has ended it"
+
+  def test_nobody_is_told_before_there_is_a_position(self):
+    self.go(self.STORE, "Store")
+    self.params.put(unfinished_trip.PARAM, {"place": destinations.make_place(*self.STORE, "Store"), "time": self.now}, block=True)
+    self.params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
+    self.start()
+    self.engine.last_position = None
+    self.drive(5)
+    assert self.params.get("NavDestination") is not None and not self.params.get_bool(unfinished_trip.GOES_ON)
+    self.engine.last_position = self.HERE
+    self.drive(3)
+    assert self.params.get("NavDestination") is None and not self.params.get_bool(unfinished_trip.GOES_ON), "it was reached"
 
   def test_a_chosen_way_does_not_lead_back(self):
     self.go(self.FAR, "Far")
