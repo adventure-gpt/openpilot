@@ -22,7 +22,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import brake_pause, camera_objects, radar_setting, spas_steering, steering_torque
+from openpilot.whiskers import brake_pause, camera_objects, radar_setting, spas_drive, spas_steering, steering_torque
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.limit_press import LimitPress
@@ -73,7 +73,7 @@ class Car:
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
     self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'whiskersMapInfo', 'vehicleParameters'])
-    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'whiskersCarState'])
+    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'whiskersCarState', 'alertDebug'])
 
     self.can_rcv_cum_timeout_counter = 0
 
@@ -134,7 +134,8 @@ class Car:
     steering_torque.allow(self.CP, self.params)  # WhiskersPilot
     brake_pause.allow(self.CP)  # WhiskersPilot: only in the simulator
     self.can_now: list = []
-    self.spas = spas_steering.create(self.CP, self.params)  # WhiskersPilot
+    self.spas_test = spas_drive.create(self.CP, self.params, self.say)  # WhiskersPilot, this test version only: None unless a test mode is set
+    self.spas = self.spas_test if self.spas_test is not None else spas_steering.create(self.CP, self.params)  # WhiskersPilot
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
@@ -186,6 +187,12 @@ class Car:
     # card is driven by can recv, expected at 100Hz
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
+  def say(self, one: str, two: str) -> None:
+    """WhiskersPilot, this test version only: on the screen"""
+    msg = messaging.new_message('alertDebug', valid=True)
+    msg.alertDebug.alertText1, msg.alertDebug.alertText2 = one, two
+    self.pm.send('alertDebug', msg)
+
   def state_update(self) -> tuple[car.CarState, structs.RadarDataT | None]:
     """carState update loop, driven by can"""
 
@@ -203,7 +210,7 @@ class Car:
     if self.spas is not None:  # WhiskersPilot
       self.can_now = [m for _, msgs in can_list for m in msgs]
       if self.spas.take_over:
-        CS.steerFaultPermanent = True
+        CS.steerFaultPermanent = True  # the temporary one is only a quiet warning after the driver's hand, or from the start on
 
     can_rcv_valid = len(can_strs) > 0
 
@@ -215,7 +222,9 @@ class Car:
       self.can_log_mono_time = messaging.log_from_bytes(can_strs[0]).logMonoTime
 
     speed_control = self.v_cruise_helper.has_speed_control(self.sm['carControl'].enabled)
-    limit = self.v_cruise_helper.limit_press.update(self.sm, CS.vEgo, self.v_cruise_helper.v_cruise_kph, speed_control, self.is_metric)
+    limit = None
+    if self.spas_test is None:  # WhiskersPilot, this test version only: the driver alone sets the speed
+      limit = self.v_cruise_helper.limit_press.update(self.sm, CS.vEgo, self.v_cruise_helper.v_cruise_kph, speed_control, self.is_metric)
     if limit is not None:
       self.v_cruise_helper.v_cruise_kph = limit
     self.v_cruise_helper.initial_speed = self.initial_cruise_speed  # WhiskersPilot
@@ -223,6 +232,11 @@ class Car:
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:
       # Use CarState w/ buttons from the step selfdrived enables on
       self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
+      if self.spas_test is not None and self.spas_test.start_kph is not None:  # WhiskersPilot: starts slowly
+        self.v_cruise_helper.v_cruise_kph = self.v_cruise_helper.v_cruise_cluster_kph = self.spas_test.start_kph
+    if self.spas_test is not None and self.spas_test.max_set_kph is not None and self.sm['carControl'].enabled:  # WhiskersPilot: below the test's speed cap
+      self.v_cruise_helper.v_cruise_kph = min(self.v_cruise_helper.v_cruise_kph, self.spas_test.max_set_kph)
+      self.v_cruise_helper.v_cruise_cluster_kph = min(self.v_cruise_helper.v_cruise_cluster_kph, self.spas_test.max_set_kph)
 
     # TODO: mirror the carState.cruiseState struct?
     CS.vCruise = float(self.v_cruise_helper.v_cruise_kph)
@@ -261,7 +275,7 @@ class Car:
       self.car_signals.fill(whiskers_send.whiskersCarState)
       whiskers_send.whiskersCarState.setSpeedOffer = float(self.v_cruise_helper.limit_press.offer)
       whiskers_send.whiskersCarState.setSpeedByLimit = self.v_cruise_helper.limit_press.by_itself
-      whiskers_send.whiskersCarState.angleSteeringDropped = self.spas is not None and self.spas.dropped
+      whiskers_send.whiskersCarState.angleSteeringDropped = self.spas is not None and self.spas_test is None and self.spas.dropped
       self.pm.send('whiskersCarState', whiskers_send)
 
     if RD is not None:
@@ -287,8 +301,12 @@ class Car:
       spas_sends = []
       if self.spas is not None:  # WhiskersPilot: by angle where the power steering takes it, by torque otherwise
         known = self.sm.all_alive(['vehicleParameters']) and self.sm.all_valid(['vehicleParameters'])
-        spas_sends = self.spas.update(CS, CC, self.sm['vehicleParameters'] if known else None, self.can_now, bool(self.CI.CS.steer_state),
-                                      self.v_cruise_helper.brake_pause.paused)
+        vp = self.sm['vehicleParameters'] if known else None
+        if self.spas_test is not None:  # this test version only
+          self.spas_test.bus(self.sm['pandaStates'])
+          spas_sends = self.spas_test.update(CS, CC, vp, self.can_now)
+        else:
+          spas_sends = self.spas.update(CS, CC, vp, self.can_now, bool(self.CI.CS.steer_state), self.v_cruise_helper.brake_pause.paused)
         if self.spas.owns:
           CC = CC.as_builder()
           CC.latActive, CC.actuators.torque = False, 0.0

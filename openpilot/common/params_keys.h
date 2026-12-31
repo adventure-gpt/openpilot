@@ -56,6 +56,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"HasAcceptedTerms", {PERSISTENT, STRING, "0"}},
     {"WhiskersSpasResult", {PERSISTENT, JSON}},
     {"WhiskersSpasSteering", {PERSISTENT, BOOL, "1"}},
+    // TEST VERSION ONLY: whiskers/spas_drive.py
+    {"WhiskersSpasMode", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, INT}},
+    {"WhiskersSpasMaxMph", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, INT, "12"}},
+    {"WhiskersSpasPassed", {PERSISTENT, JSON}},
     {"InitialCruiseSpeedKph", {PERSISTENT, INT, "40"}},
     {"InstallDate", {PERSISTENT, TIME}},
     {"IsDriverViewEnabled", {CLEAR_ON_MANAGER_START, BOOL}},

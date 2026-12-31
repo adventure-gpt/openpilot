@@ -408,7 +408,25 @@ def longitudinal_maneuver_alert(CP: car.CarParams, CS: car.CarState, sm: messagi
 def longitudinal_maneuver_ready_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   if 'whiskersBrakeTest' in sm.data and sm.alive['whiskersBrakeTest']:
     return brake_test_alert(sm, metric, Priority.LOWER)
+  ad = sm['alertDebug']
+  if ad.alertText1:  # this test version only: whiskers/spas_drive.py talks to the driver of a parked car
+    return Alert(ad.alertText1, ad.alertText2, AlertStatus.userPrompt if 'Active' in ad.alertText1 else AlertStatus.normal, AlertSize.mid,
+                 Priority.LOWER, VisualAlert.none, AudibleAlert.prompt if 'Active' in ad.alertText1 else AudibleAlert.none, 0.2)
   return NormalPermanentAlert("Longitudinal Maneuver Mode", "Ensure road ahead is clear")
+
+
+def steer_unavailable_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  """This test version only: what whiskers/spas_drive.py says, or a real fault"""
+  ad = sm['alertDebug']
+  return NormalPermanentAlert(ad.alertText1 or "LKAS Fault: Restart the car to engage", ad.alertText2)
+
+
+def steer_unavailable_disable_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  return ImmediateDisableAlert("Nothing Steers: Steer Yourself" if sm['alertDebug'].alertText1 else "LKAS Fault: Restart the Car")
+
+
+def steer_unavailable_no_entry_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  return NoEntryAlert("Steering Not Available" if sm['alertDebug'].alertText1 else "LKAS Fault: Restart the Car")
 
 
 def brake_test_alert(sm: messaging.SubMaster, metric: bool, priority: Priority) -> Alert:
@@ -990,9 +1008,10 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.steerUnavailable: {
-    ET.IMMEDIATE_DISABLE: ImmediateDisableAlert("LKAS Fault: Restart the Car"),
-    ET.PERMANENT: NormalPermanentAlert("LKAS Fault: Restart the car to engage"),
-    ET.NO_ENTRY: NoEntryAlert("LKAS Fault: Restart the Car"),
+    # this test version only: whiskers/spas_drive.py uses it whenever nothing steers. Without a test the usual words
+    ET.IMMEDIATE_DISABLE: steer_unavailable_disable_alert,
+    ET.PERMANENT: steer_unavailable_alert,
+    ET.NO_ENTRY: steer_unavailable_no_entry_alert,
   },
 
   EventName.reverseGear: {
