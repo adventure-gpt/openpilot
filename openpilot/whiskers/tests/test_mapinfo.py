@@ -632,7 +632,7 @@ class TestRoute(MapTestCase):
     return town
 
   def test_the_stop_behind_the_fork_of_an_exit(self):
-    """On 0x20 and 0x21 the map said nothing until the car was past the fork, and the driver had to brake"""
+    """On 0x20 the map said nothing until the car was past the fork"""
     for left, right, kind in (("stop", "stop", md.STOP), ("traffic_signals", "traffic_signals", md.SIGNAL), ("stop", "traffic_signals", md.SIGNAL),
                               ("traffic_signals", None, md.SIGNAL)):
       car = self.car(self.exit_that_splits(left, right))
@@ -645,10 +645,11 @@ class TestRoute(MapTestCase):
 
   def test_a_fork_with_a_way_through(self):
     """One branch leads somewhere else without a stop: maybe the car takes that one"""
-    town = self.exit_that_splits()
-    town.road((80, 1150), (81, 1300), (80, 2000), highway="motorway_link", oneway="yes")
-    car = self.car(town)
-    assert not any(car.drive(80, north, bearing=0, speed=20.0).stops for north in range(1005, 1140, 15))
+    for control in ("stop", "traffic_signals"):
+      town = self.exit_that_splits(control, control)
+      town.road((80, 1150), (81, 1300), (80, 2000), highway="motorway_link", oneway="yes")
+      car = self.car(town)
+      assert not any(car.drive(80, north, bearing=0, speed=20.0).stops for north in range(1005, 1140, 15)), control
     car = self.car(self.exit_that_splits("stop", None))
     assert not any(s.faces_us for north in range(1005, 1140, 15) for s in car.drive(80, north, bearing=0, speed=20.0).stops)
 
