@@ -3,9 +3,11 @@
 import datetime
 import json
 import re
+import sqlite3
 import subprocess
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -37,6 +39,8 @@ class TestProgress(unittest.TestCase):
     hunt += [f"| 2 | A chime | FIXED: `{self.next[:9]}` |", "| 3 | Nothing | all right |"]
     (self.release / "HUNT.md").write_text("\n".join(hunt))
     places = {"LOG": self.release / "MATRIX.md", "SETTINGS": self.release / "settings" / "apply.sh", "FOUND": {"driving": self.release / "HUNT.md"}}
+    places["DRIVES"] = self.tmp / "drives.db"
+    self.recorded()
     self.enterContext(mock.patch.multiple(progress, FOLDER=self.list, RELEASE=self.release, BEGAN="2000-01-01", **places))
     self.enterContext(mock.patch.object(improvements, "FOLDER", self.list))
 
@@ -47,6 +51,13 @@ class TestProgress(unittest.TestCase):
   def commit(self, text):
     self.git("commit", "-q", "--allow-empty", "-m", text)
     return self.git("rev-parse", "HEAD")
+
+  def recorded(self, *drives):
+    """What the archive has: (version, km)."""
+    with closing(sqlite3.connect(self.tmp / "drives.db")) as db, db:
+      db.execute("create table if not exists drives(drive text primary key, minutes int, km real, version text)")
+      db.execute("delete from drives")
+      db.executemany("insert into drives values (?, 10, ?, ?)", [(f"{n:08x}--a", km, version[:9]) for n, (version, km) in enumerate(drives)])
 
   def log(self, *lines):
     (self.release / "MATRIX.md").write_text("\n".join(["# Release", *lines]), encoding="utf-8")
@@ -156,7 +167,8 @@ class TestProgress(unittest.TestCase):
                {"id": "soft", "commits": [home[:9]]})  # fmt: skip
     self.log(f"- 2026-12-29 23:55Z INSTALLED {self.car[:9]} (every file verified)")
     was = progress.releases((self.release / "MATRIX.md").read_text(encoding="utf-8"), lambda s: self.car if self.car.startswith(s) else "")[0][0]["at"]
-    got = self.seen(self.on_it(self.car, was, drives={"0000000a--0": was + 3600}))
+    self.recorded((self.car, 43.2))
+    got = self.seen(self.on_it(self.car, was))
     self.assertEqual((got["car"]["trial"], got["mismatch"], got["overtaken"]), (False, [], ["sign"]))  # it was driven, the words say it wasn't
     # a test version without a line in the log: the 3X is believed, and the next ones still follow the last version for driving
     got = self.seen(self.on_it(trial, was + 7200))
@@ -170,6 +182,24 @@ class TestProgress(unittest.TestCase):
     self.assertIn("hasn't confirmed it yet", got["mismatch"][0])
     self.assertIn("a version that isn't known here", self.seen(self.on_it("f" * 40, was + 7200))["mismatch"][0])
     self.assertIn("until it restarts", self.seen(self.on_it(self.car, was, running="e" * 40))["mismatch"][0])
+
+  def test_only_what_moved_was_a_drive(self):
+    """2026-12-31: four recordings of ten minutes in the driveway made 28 improvements count as driven that never were on a road."""
+    self.log(f"- 2026-12-29 21:55Z INSTALLED {self.car[:9]}", f"- 23:55Z INSTALLED {self.next[:9]}")
+    self.items({"id": "sign", "commits": [self.car[:9]], "proof": "Not driven yet."}, {"id": "radar", "commits": [self.next[:9]], "proof": "Never driven."})
+    look = lambda: self.seen(self.on_it(self.next, 1798600000.0))  # noqa: E731
+    self.recorded((self.car, 43.2), (self.next, 0.0), (self.next, 0.4), (self.next, None), ("f" * 9, 80.0))
+    got = look()
+    self.assertEqual((got["driven"], got["overtaken"], got["status"]), (["sign"], ["sign"], {"sign": "car", "radar": "car"}))
+    self.assertNotIn("drives.db", got["problems"])
+    self.recorded((self.car, 43.2), (self.next, 1.0))
+    self.assertEqual(look()["driven"], ["radar", "sign"])
+    # what nobody can look up doesn't count, and the page says so. Looking makes no empty archive
+    (self.tmp / "drives.db").unlink()
+    got = look()
+    self.assertEqual((got["driven"], got["overtaken"]), ([], []))
+    self.assertIn("drives.db", got["problems"])
+    self.assertFalse((self.tmp / "drives.db").exists())
 
   def test_a_branch_tried_in_the_car_is_not_for_driving(self):
     """2026-12-30: the sign camera's branch was on the 3X for one start of the engine. Nothing in its name said so, and the next version went blank."""
@@ -221,10 +251,9 @@ class TestProgress(unittest.TestCase):
     self.assertEqual(self.look()["builds"][0]["undescribed"], [])
 
   def test_what_the_3x_answers(self):
-    said = "\n".join(["head " + "a" * 40, "moved 5000", "running " + "a" * 40, "parked 1", "set WhiskersGo 1", "set WhiskersNew ",
-                      *(f"drive 0000000a--b {4000 + n * 60}" for n in range(4)), "drive 0000000b--c 4900"])  # fmt: skip
+    said = "\n".join(["head " + "a" * 40, "moved 5000", "running " + "a" * 40, "parked 1", "set WhiskersGo 1", "set WhiskersNew "])
     got = threex.understood(said)
-    self.assertEqual((got["head"], got["parked"], got["set"], got["drives"]), ("a" * 40, True, {"WhiskersGo": "on"}, {"0000000a--b": 4000}))
+    self.assertEqual((got["head"], got["parked"], got["set"]), ("a" * 40, True, {"WhiskersGo": "on"}))
     host = mock.Mock()
     with mock.patch.multiple(threex, FOLDER=self.list, ANSWER=self.list / "threex.json"), mock.patch.object(hosts, "threex", return_value=host):
       host.run.return_value = said

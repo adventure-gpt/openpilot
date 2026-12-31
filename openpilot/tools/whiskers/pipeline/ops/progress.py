@@ -12,10 +12,12 @@ import datetime
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from functools import cache
 from pathlib import Path
 
@@ -27,6 +29,8 @@ from openpilot.tools.whiskers.pipeline.ops.sources import REPO, read_json
 RELEASE = hosts.LAB / "release"
 LOG = RELEASE / "MATRIX.md"
 FOUND = {"driving": RELEASE / "HUNT.md", "pipeline": hosts.LAB / "pipeline" / "hunt" / "FINDINGS.md"}
+DRIVES = hosts.HOME / "drives.db"  # the archive's, with the distance of every recording
+DRIVE = 1  # km
 OWNER = "adventure-gpt/openpilot"
 BEGAN = "2026-12-20"  # nothing of ours is older
 SETTINGS = RELEASE / "settings" / "apply.sh"  # what is switched on for a drive
@@ -348,6 +352,12 @@ def timeline(installed: list[dict], had: list[dict], known: Callable[[str], str]
   return sorted([*own, *(v for v in installed if not any(same(v, h) for h in own))], key=lambda v: v["at"])
 
 
+def on_the_road(file: Path) -> set[str]:
+  """The versions that somebody drove with, as each recording names its own. Ten minutes in the driveway are no drive, so the distance counts."""
+  with closing(sqlite3.connect(f"{file.resolve().as_uri()}?mode=ro", uri=True, timeout=10)) as db:
+    return {version for version, in db.execute("select distinct version from drives where km >= ?", (DRIVE,)) if version}
+
+
 def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = REPO, threex_: dict | None = None) -> dict:
   """Everything the page has to know, from what is there at this moment."""
   problems: list[str] = []
@@ -430,8 +440,11 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
     base = c
   here = undescribed(road, earlier, told, text, git_) if road and earlier else []
   # words that a drive has overtaken
-  was = lambda at: next((v["commit"] for v in reversed(installed) if v["at"] <= at), "")  # noqa: E731
-  drove = {c for at in answer.get("drives", {}).values() if (c := was(at))}
+  try:
+    drove = {c for v in on_the_road(DRIVES) if (c := known(v))}
+  except (OSError, sqlite3.Error):  # then nothing counts as driven, and the page says what it couldn't read
+    drove = set()
+    problems.append(DRIVES.name)
   came = {i["id"]: [known(c) or c for c in i.get("commits", [])] for i in items}
   driven = {i for i, some in came.items() if status[i] in ("car", "back") and any(place(some, [("car", d)], holds)[0] == "car" for d in drove)}
   overtaken = [i["id"] for i in items if i["id"] in driven and UNDRIVEN.search(i.get("proof", ""))]

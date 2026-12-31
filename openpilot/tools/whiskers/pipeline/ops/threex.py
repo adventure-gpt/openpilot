@@ -17,16 +17,13 @@ from openpilot.tools.whiskers.pipeline.ops.improvements import FOLDER
 from openpilot.tools.whiskers.pipeline.ops.sources import read_json
 
 ANSWER = FOLDER / "threex.json"
-DRIVE = 4  # minutes. What is shorter was mostly recorded while parked, to try the cameras
 ASK = r"""cd /data/openpilot && echo "head $(git rev-parse HEAD)" && echo "moved $(stat -c %Y .git/HEAD)"
 echo "running $(head -c 40 /data/params/d/GitCommit)"; echo "parked $(head -c 1 /data/params/d/IsOffroad)"
-for p in SETTINGS; do echo "set $p $(head -c 5 /data/params/d/$p 2>/dev/null)"; done
-cd /data/media/0/realdata && stat -c '%Y %n' *--*--* 2>/dev/null | sed -E 's/^([0-9]+) (.*)--[0-9]+$/drive \2 \1/'"""
+for p in SETTINGS; do echo "set $p $(head -c 5 /data/params/d/$p 2>/dev/null)"; done"""
 
 
 def understood(said: str) -> dict:
-  got: dict = {"set": {}, "drives": {}}
-  minutes: dict[str, list[int]] = {}
+  got: dict = {"set": {}}
   for line in said.splitlines():
     match line.split():
       case ["head" | "running" as key, commit] if re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -37,9 +34,6 @@ def understood(said: str) -> dict:
         got["parked"] = yes == "1"
       case ["set", name, "0" | "1" as value]:
         got["set"][name] = "on" if value == "1" else "off"
-      case ["drive", name, at] if at.isdigit():
-        minutes.setdefault(name, []).append(int(at))
-  got["drives"] = {name: min(at) for name, at in minutes.items() if len(at) >= DRIVE}
   return got
 
 
@@ -66,7 +60,7 @@ def look(settings: list[str]) -> dict:
       moved = got.get("moved", 0)  # its clock can be wrong after a start without a network
       came = moved if before.get("at", 0) - 600 <= moved <= now + 60 and moved > now - 30 * 86400 else now
       had = [*had, {"commit": got["head"], "at": came}][-60:]
-    value = got | {"at": now, "had": had, "drives": before.get("drives", {}) | got["drives"]}
+    value = got | {"at": now, "had": had}
   if value and FOLDER.is_dir():
     new = ANSWER.with_suffix(".new")
     new.write_text(json.dumps(value), encoding="utf-8")
