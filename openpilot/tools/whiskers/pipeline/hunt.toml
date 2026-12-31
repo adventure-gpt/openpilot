@@ -37,13 +37,13 @@ why = "ordinary bends at ordinary speeds, in lanes as narrow as the operator's"
 
 [[batch]]
 name = "stopping-behind-cars"
-sim = 'sweep "stopped car 35 mph" speed=25mph,30mph,35mph,40mph ahead=70,100,140'
+sim = 'sweep "stopped car 35 mph" speed=25mph,30mph,35mph,40mph ahead=70,100,140 seconds=32'
 why = "the most common stop of all: how early, how even, how soft at the end"
 
 [[batch]]
 name = "stop-signs"
-sim = 'sweep "stop sign known to the map" speed=25mph,30mph,35mph,40mph,45mph ahead=130,200'
-why = "stands at the line, without a jolt"
+sim = 'sweep "stop sign known to the map" speed=25mph,30mph,35mph,40mph,45mph ahead=130,200 seconds=32'
+why = "stands at the line, without a jolt. 32 s: in the usual 18 it never got to a sign 200 m away, and that counted as passed"
 
 [[batch]]
 name = "following"
@@ -52,8 +52,8 @@ why = "traffic that stops ahead at town speeds"
 
 [[batch]]
 name = "cut-ins"
-sim = 'sweep "cut-in from the left" "cut-in close and slower" speed=35mph,45mph,55mph,65mph'
-why = "somebody pulls in: enough braking, not too much"
+sim = 'sweep "cut-in from the left" "cut-in close and slower" speed=65mph set_speed=65mph ahead=60,65,70,80'
+why = "somebody pulls in: enough braking, not too much. At 65 mph with less than 55 m the other car starts so near that it pulls in 5 m ahead: no brake helps"
 
 [[batch]]
 name = "dusk-and-fog"
