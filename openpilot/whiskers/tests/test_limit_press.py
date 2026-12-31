@@ -680,12 +680,13 @@ class TestByItself(OpenpilotTestCase):
       self.assertEqual((d.speed, d.offer), (limit + 5, 0), f"{limit} {v}")
 
   def test_set_where_the_map_knows_no_limit(self):
-    for seconds in (1.0, 30.0):
+    for seconds, speed, offer in ((1.0, 25, 50), (30.0, 50, 0)):  # just before the limit is known, or a while ago on another street
       d = self.turned_on(0, 25)
       d.go(seconds)
+      self.assertEqual(d.speed, 25)
       d.limit = 45
       d.go(5.0)
-      self.assertEqual((d.speed, d.offer), (25, 50), f"{seconds}")
+      self.assertEqual((d.speed, d.offer), (speed, offer), f"{seconds}")
 
   def test_resume_follows_the_limit(self):
     d = self.turned_on(45, 40, last=30)

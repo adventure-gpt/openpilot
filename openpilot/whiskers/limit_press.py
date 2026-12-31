@@ -16,7 +16,8 @@ By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): th
   or more under it: the limit is only offered then. Closer below it, or where Set gives the lowest speed there is because the car is slower, the limit is
   taken. In 9.9 hours of drives the driver pressed + up to the limit or more after all eight such starts, and left alone the one that was 13 mph below.
   A speed set with + or - just before the limit is known is their own, as at the end of a ramp: from 30 to 80, and the map would have made it 75 after
-  0.4 s. Resume brings back an old speed, maybe from another road, and that follows the limit.
+  0.4 s. One set longer ago, where the map knows no limit, was for that street, and the next limit is taken. Resume brings back
+  an old speed, maybe from another road, and that follows the limit.
 * A lower limit never raises the set speed. And who chose to drive BELOW_LIMIT or more under the limit, in snow or behind somebody, has a reason that
   doesn't end at the next sign: until they press a button for another speed, no limit takes it higher than that by itself, and a higher one is only
   offered. A limit below their speed still counts: 60 chosen where 70 is allowed is no speed for a 45 zone. After it their own speed is back.
@@ -242,7 +243,7 @@ class LimitPress:
       self.own, self.own_age = (limit, set_speed), 0.0
     if just_set or by_set or self.pressed < math.inf:
       self._note_low(limit, set_speed, metric)
-      if lowest:
+      if lowest or min(self.pressed, self.on_for) >= JUST_SET_SECONDS:  # or it was chosen for the street before, of which the map knows no limit
         self.low = 0.0
     self.on_for = self.pressed = math.inf
     wanted = limit + self.over[metric]

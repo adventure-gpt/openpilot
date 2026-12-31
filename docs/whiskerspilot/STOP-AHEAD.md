@@ -58,7 +58,8 @@ with one limit and one set speed for 15 s or more, he was over the limit on 28, 
 
 - A higher limit counts from its sign on, a lower one up to 8 s before it, and the car coasts down to it (Ease Down to the Set Speed).
 - **What you choose with + or - stays until the limit changes.** So does Set above the limit, or 10 mph (16 km/h) or more below it: Set at 25 in a 45 zone stays 25, and
-  the limit is only offered, for one press. Closer below the limit, or where Set gives 25 because the car is slower than that, the limit is taken. Resume brings back an
+  the limit is only offered, for one press. Closer below the limit, or where Set gives 25 because the car is slower than that, the limit is taken, and
+  so is the first limit after a street of which the map knows none. Resume brings back an
   old speed, and that follows the limit. If the map shows another limit for less than 20 s, as at a crossing, your own speed comes back with the old limit.
 - **A lower limit never raises the set speed.** And while you choose to drive 10 mph (16 km/h) or more below the limit, as in snow, higher limits are only offered, until
   you choose another speed. A limit below your speed still lowers it, and after it your own speed is back.
