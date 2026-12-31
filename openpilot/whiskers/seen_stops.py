@@ -11,7 +11,8 @@
 * However hard a stop is, the brakes ease off at walking pace, so that it doesn't end with a jolt.
 * A stop that approach.py is making, or will make, is left to it: it brakes later and evenly, as the driver does. This one only begins there when that
   isn't enough, or at once when approach.py doesn't mean to stop there anymore.
-* The driver's gas pedal ends it, also while the car stands, and the same sign or light doesn't stop the car again.
+* The driver's gas pedal ends it, also while the car stands, and the same sign or light doesn't stop the car again. Only a short tap on the way to the
+  line leaves the stop as it is, as in approach.py: where map and camera agree, and close to the line. Who taps there wants to stand farther on.
 * A light that turns green lets go of the brakes within half a second, and so does a sign that turns out not to be there. One look that can't tell
   the color doesn't, and once the car is about to stand at the line only green does.
 * Once the car stands, it is held until the driver presses the gas. Not in a queue, behind a car that stands before the line: that one goes first. At
@@ -26,6 +27,7 @@ import numpy as np
 
 from openpilot.common.params import Params
 from openpilot.whiskers import features
+from openpilot.whiskers.approach import TAP, TAP_NEAR, TAP_SPEED
 
 START = 0.9          # m/s^2, begin when stopping in time takes this much...
 START_ALONE = 0.8    # ...a little earlier when only one of the two says so, because it may ask for less
@@ -62,6 +64,7 @@ UNSURE_FROM = (1.0, 1.5)  # ...m/s^2, where the stop already takes that much, so
 QUEUE = 6.0          # m past the line, as told, that a standing car ahead still counts as one before it: the place is often told that much too near
 QUEUE_STANDS = 1.0   # m/s, slower than that it stands
 QUEUE_GONE = 3.0     # s after that car has gone: a light that is still red by then holds ours. It is seen to turn green a little later than the car goes
+AFTER_TAP = 0.5      # s until openpilot has the speed again after a tap of the gas. Longer than that, and it was turned off
 MOVE_UP = 0.6        # m/s^2, at most, from there to a stop sign's line, until stopping there takes LAST
 
 
@@ -100,10 +103,32 @@ class SeenStops:
     self.why = ""
     self.queued = 0.0  # s left in which the car ahead counts as standing before the line
     self.moving_up = False
+    self.gas_for = 0.0  # s that the driver has pressed the gas pedal
+    self.tap = False    # and so far that is only a tap, which leaves the stop as it is
+    self.after_tap = 0.0  # s since then in which WhiskersPilot didn't have the speed back yet
     self.planned_stops: tuple[float, ...] = ()  # m to where approach.py means to stand: Slowdowns.update
+
+  def watch(self, sm, v_ego: float) -> None:
+    """Before each reset()"""
+    v, gas = max(v_ego, 0.0), sm['carState'].gasPressed
+    self.odometer += v * self.dt
+    self.age += self.dt
+    self.gas_for = self.gas_for + self.dt if gas else 0.0
+    self.after_tap = 0.0 if gas else self.after_tap + self.dt
+    self.tap = (self.gas_for < TAP if gas else self.tap and self.after_tap < AFTER_TAP) and self._only_a_tap(v)
+
+  def _only_a_tap(self, v: float) -> bool:
+    """Whether a short press of the gas pedal leaves the stop as it is"""
+    if self.active is None or self.active.target > 0.0 or self.hold or v < STANDING:
+      return False
+    ahead = self.active.place - self.odometer
+    return ahead > 0.0 and (self.active.both or (v < TAP_SPEED and ahead < TAP_NEAR))  # what only the camera sees may be a mistake
 
   def reset(self) -> None:
     """The driver has the speed: with the gas pedal, or because WhiskersPilot is off."""
+    if self.tap:
+      self.accel, self.moving_up = None, False
+      return
     if self.active is not None:
       near = max(SAME_PLACE[0], SAME_PLACE[1] * (self.active.place - self.odometer))
       self.dismissed |= {self.active.id} | {reason.id for reason in self.reasons.values() if abs(reason.place - self.active.place) < near}
@@ -177,6 +202,7 @@ class SeenStops:
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     v = self.v = max(v_ego, 0.0)
+    self.gas_for, self.tap = 0.0, False
     self.odometer += v * self.dt
     self.age += self.dt
     self.queued = max(self.queued - self.dt, 0.0)
