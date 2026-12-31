@@ -15,7 +15,7 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
-from openpilot.whiskers.spas_steering import ON, ONLY_TIGHT, SpasSteering, create
+from openpilot.whiskers.spas_steering import ON, ONLY_TIGHT, RESULT, SpasSteering, create
 
 SONATA = 44036
 MPH = 0.44704
@@ -635,6 +635,108 @@ class TestOnlyTight(OpenpilotTestCase):
       car.hand = 0.0
       car.run(4)                                         # nor again in this bend
       assert {s for _, s, _ in car.sent[n:]} == {7} and not car.spas.dropped, change
+
+  def in_a_turn(self, again_works=True, only_tight=True):
+    car = Car(v=25 * MPH, only_tight=only_tight)
+    car.spas.again_works = again_works
+    car.road = bends((150, 900, 1 / 60))
+    car.engage().run(180 / car.cs.vEgo)
+    assert car.spas.state == "steer" and abs(car.angle) > 30
+    return car
+
+  def test_a_hand_only_pauses_it(self):
+    for only_tight in (True, False):
+      for moved in (-25.0, 0.0, 5.0):
+        car = self.in_a_turn(only_tight=only_tight)
+        held = car.angle
+        for n in range(1, 6):                            # as often as he likes, and nothing is counted against it
+          car.hand = 200.0
+          car.step()
+          car.step()
+          assert car.spas.state == "cancel" and car.sent[-1][1] == 7
+          for _ in range(100):
+            car.angle += (held + math.copysign(moved, held) * (1 if moved > 0 else -1) - car.angle) * 0.1
+            car.step()
+          assert car.spas.state == "off" and car.torque > 90 and car.sent[-1][1] == 7
+          car.hand, left_at, let_go = 0.0, car.angle, car.t
+          while car.spas.state != "steer":
+            car.step()
+            assert car.t - let_go < 900000, car.happened()[-3:]
+          last, first = car.angle, car.angle
+          assert abs(first - left_at) < 0.5
+          for i in range(300):
+            car.step()
+            assert abs(car.angle - last) < 0.4 + 0.012 * i, (i, last, car.angle)  # no step
+            last = car.angle
+          assert abs(car.angle - held) < 1.5 and car.happened().count("steers") == n + 1 and not car.refused and not car.spas.dropped
+        assert car.spas.refused == car.spas.rolling == 0
+
+  def test_not_in_a_bend_before_it_is_known_to_come_back(self):
+    car = self.in_a_turn(again_works=False)
+    car.hand = 200.0
+    car.run(0.5)
+    car.hand = 0.0
+    car.run(5)
+    assert car.spas.state == "off" and car.torque > 500
+    car.angle, car.road = 0.0, bends((car.at + 90, car.at + 200, 1 / 60))  # torque has brought the wheel back
+    car.run(6)
+    assert car.spas.state == "steer" and car.saved["againWorks"]
+
+  def test_a_wheel_turned_further_than_panda_allows(self):
+    car = self.in_a_turn()
+    car.hand = 200.0
+    car.run(0.5)
+    held, car.hand, car.angle = car.angle, 0.0, car.angle * 1.5
+    car.run(3)
+    assert car.spas.state == "off" and car.torque > 300   # torque brings it back first
+    car.angle = held
+    car.run(0.6)
+    assert car.spas.state == "steer" and not car.refused
+
+  def test_a_light_hand_that_stays(self):
+    car = self.in_a_turn()
+    car.hand = 200.0
+    car.run(0.5)
+    car.hand = 130.0
+    car.run(0.8)
+    assert car.spas.state == "off"
+    car.hand = 0.0
+    car.run(0.8)
+    assert car.spas.state == "steer"
+
+  def test_nothing_is_resumed_after_brake_or_cancel(self):
+    for first in ("hand", ""):
+      for change in ("brake", "cancel"):
+        car = self.in_a_turn()
+        if first:
+          car.hand = 200.0
+          car.run(0.3)
+          car.hand = 0.0
+        n = len(car.sent)
+        car.cs.brakePressed, car.cc.enabled, car.cc.latActive = change == "brake", False, False
+        car.run(0.5)
+        assert not car.spas.resume and {s for _, s, _ in car.sent[n:]} <= {7}
+        car.cs.brakePressed = False
+        car.run(5)                                       # openpilot is off
+        assert {s for _, s, _ in car.sent[n:]} <= {7} and car.spas.state == "off"
+        car.engage().run(3)                              # Set, still in the bend: torque
+        assert {s for _, s, _ in car.sent[n:]} <= {7} and car.torque > 290, (first, change)
+
+  def test_a_failed_return_in_a_bend_is_the_only_one(self):
+    car = self.in_a_turn()
+    car.eps.again = False
+    for _ in range(4):
+      car.hand = 200.0
+      car.run(0.5)
+      car.hand = 0.0
+      car.run(6)
+    assert car.happened().count("refusedAfter3") == 1 and not car.spas.again_works and car.torque > 500
+
+  def test_known_from_the_last_drive(self):
+    Params().put(RESULT, {"againWorks": True}, block=True)
+    assert create(params_of_car(), Params()).again_works
+    Params().remove(RESULT)
+    assert not create(params_of_car(), Params()).again_works
 
   def test_it_leaves_in_the_middle_of_a_turn(self):
     car, _ = self.drive(25 * MPH, bends((150, 400, 1 / 45)), 180 / (25 * MPH))

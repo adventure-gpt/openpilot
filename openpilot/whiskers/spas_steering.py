@@ -25,6 +25,10 @@ it steers before the turn begins. A turn that came without notice stays with tor
 needed less than 40 % for 1.5 s, on straight road. Every handback is a state 7, so whether the power steering is ready again after it counts at every turn.
 Any error in here ends angle steering for the drive, and torque goes on.
 
+A hand on the wheel only pauses it: state 7 at once, and it asks again by itself 0.4 s after the hand is gone, from wherever the wheel is then, slowly at
+first. In a bend only if this power steering has been ready again after a 7 before (againWorks, kept between drives): a handshake that fails costs 0.3 s of
+steering and the time that torque takes to come back. Brake and Cancel end it, and nothing is resumed after them.
+
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
 """
@@ -86,6 +90,11 @@ SURE = 4                             # of the model's messages in a row, 0.2 s
 QUIET = round(1.5 / DT_CTRL)         # without a need before it goes back to torque. Also after the model's last message
 AFTER_TURN = round(1.0 / DT_CTRL)    # before it is asked for the next turn
 PLAN_MIN = 2.0                       # m/s: slower points of the path say nothing about its curvature
+FREE = round(0.4 / DT_CTRL)          # no hand on the wheel, before it goes on where the hand paused it
+LIGHT_HAND = 100.0                   # of the 150 that count as a hand
+SOFT_RATE, SOFT_GROWS = 20.0, 60.0   # degrees per second at first, and more of them every second
+SOFT_FOR = round(1.5 / DT_CTRL)
+RESUME_ACCEL = 2.5                   # m/s^2 sideways, as the wheel is. panda refuses angles a little above that
 CENTERED = 15.0                      # degrees at the wheel: the turn hasn't begun, or is over
 
 
@@ -114,12 +123,18 @@ def create(CP, params):
   if not params.get(ON, return_default=True) or not allow_spas_test(CP, PANDA_MPH):
     return None
   cloudlog.event("spas steering on")
-  return SpasSteering(CP, lambda result: params.put(RESULT, result), bool(params.get(ONLY_TIGHT, return_default=True)))
+  return SpasSteering(CP, lambda result: params.put(RESULT, result), bool(params.get(ONLY_TIGHT, return_default=True)),
+                      bool((params.get(RESULT) or {}).get("againWorks")))
 
 
 class SpasSteering:
-  def __init__(self, CP, save=lambda result: None, only_tight=False):
+  def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False):
     self.save = save
+    self.again_works = again_works   # whether the last request after a 7 was taken
+    self.resume = False              # a hand has paused it
+    self.free = 0                    # steps without a hand, not even a light one
+    self.soft = SOFT_FOR             # steps since it went on after a hand
+    self.wheel_accel = 0.0           # m/s^2 sideways, as the wheel is
     self.only_tight = only_tight
     self.capacity = max(CP.lateralTuning.torque.latAccelFactor, 1.0)  # m/s^2 sideways at full torque
     self.load = 0.0                  # what the path ahead needs, 1.0 is all that torque can do
@@ -174,7 +189,8 @@ class SpasSteering:
     self.publish()
 
   def publish(self) -> None:
-    self.save({"state": self.state, "stat": self.stat, "refused": self.refused, "counts": self.counts, "speeds": self.speeds, "events": self.events,
+    self.save({"againWorks": self.again_works,
+               "state": self.state, "stat": self.stat, "refused": self.refused, "counts": self.counts, "speeds": self.speeds, "events": self.events,
                "maxMph": None if math.isinf(self.max_speed) else round(self.max_speed * CV.MS_TO_MPH, 1)})
 
   def by_speed(self, CS) -> None:
@@ -193,6 +209,8 @@ class SpasSteering:
       self.answers = AGAIN if self.stat == 7 else FAILED if self.stat in (6, 8) else FIRST
 
   def said_no(self, what: str, CS) -> None:
+    if self.state == "ask" and self.answers is AGAIN:
+      self.again_works = False
     if what != "pandaRefused" and CS.vEgo > 3.0:  # perhaps only at this speed: try again slower
       self.max_speed = min(self.max_speed, 0.8 * CS.vEgo)
       self.dropped_times += self.state == "steer"
@@ -231,6 +249,9 @@ class SpasSteering:
       if self.stat in self.answers[self.step][1] and self.since >= STEP_MIN:
         self.since, self.step = 0, self.step + 1
         if self.step == len(self.answers):
+          self.again_works |= self.answers is AGAIN
+          self.soft = 0 if self.resume else SOFT_FOR
+          self.resume = False
           self.go("steer")
           self.note("steers", CS)
       elif self.asked > ASK_MAX:
@@ -252,7 +273,11 @@ class SpasSteering:
       return [spas11(7, CS.steeringAngleDeg, self.alive)]
     if self.state == "ask":
       return [spas11(self.answers[self.step][0], self.command, self.alive)]
+    before = self.command
     self.command = apply_steer_angle_limits_vm(target, self.command, CS.vEgoRaw, CS.steeringAngleDeg, True, LIMITS, self.VM_limits)
+    if self.soft < SOFT_FOR and self.wheel_accel < RESUME_ACCEL:
+      most = (SOFT_RATE + SOFT_GROWS * self.soft * DT_CTRL) * 2 * DT_CTRL
+      self.command = max(before - most, min(before + most, self.command))
     ahead = may_be_behind + MAX_AHEAD
     self.command = max(CS.steeringAngleDeg - ahead, min(CS.steeringAngleDeg + ahead, self.command))
     return [spas11(5, self.command, self.alive)]
@@ -338,10 +363,20 @@ class SpasSteering:
       self.no_torque, self.tell = 0, TELL
 
     self.hands_off = 0 if CS.steeringPressed else self.hands_off + 1
+    self.free = 0 if CS.steeringPressed or abs(CS.steeringTorque) > LIGHT_HAND else self.free + 1
+    self.soft = min(self.soft + 1, SOFT_FOR)
+    if self.state in ("ask", "steer") and CS.steeringPressed:
+      self.resume = True
+    if CS.brakePressed or paused or not CC.enabled or (self.only_tight and not self.need):
+      self.resume = False
+    if vp is not None:
+      self.wheel_accel = abs(self.VM.calc_curvature(math.radians(CS.steeringAngleDeg - vp.angleOffsetDeg), CS.vEgo, 0.0)) * CS.vEgo ** 2
+    in_bend = self.resume and self.again_works and self.wheel_accel < RESUME_ACCEL
+    no_hand = not CS.steeringPressed if self.state in ("ask", "steer") else self.hands_off >= HANDS_OFF or (self.resume and self.free >= FREE)
     slow = self.state == "steer" and CS.vEgo < HOLD_BELOW  # it holds the wheel while the car stands, where openpilot's steering is off
     healthy = CS.canValid and vp is not None and self.silence < SILENT and not (self.lamp or CS.steerFaultTemporary or CS.steerFaultPermanent)
     may_steer = (CC.latActive or slow) and CC.enabled and self.not_paused >= AFTER_PAUSE
-    want = may_steer and healthy and self.hands_off >= HANDS_OFF and not CS.brakePressed and CS.vEgo < self.max_speed
+    want = may_steer and healthy and no_hand and not CS.brakePressed and CS.vEgo < self.max_speed
     target = self.command
     if vp is not None and not slow:
       target = self.path(CS, CC.actuators.curvature, vp)
@@ -366,11 +401,11 @@ class SpasSteering:
       want = False
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
       want = want and not slow and not self.wait and self.refused < MAX_REFUSED and \
-             not CS.gasPressed and CS.vEgo < TAKE_BELOW and (self.need or not self.only_tight)
+             (in_bend or not CS.gasPressed) and CS.vEgo < TAKE_BELOW and (self.need or not self.only_tight)
       if CS.vEgo > WALKING:
-        want = want and self.straight >= STRAIGHT_FOR
+        want = want and (in_bend or self.straight >= STRAIGHT_FOR)
       else:                          # driving off into a turn, the path is never straight: the wheel still is
-        want = want and (self.straight >= 1 or (self.only_tight and centered))
+        want = want and (in_bend or self.straight >= 1 or (self.only_tight and centered))
       self.told_zero = self.told_zero + 1 if want else 0
       want = self.told_zero > FALSE_FIRST
     steered = self.state == "steer"
