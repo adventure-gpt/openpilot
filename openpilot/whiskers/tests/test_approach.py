@@ -790,6 +790,16 @@ class TestLeadStops(unittest.TestCase):
       for v in (9.0, 15.0, 21.0):  # nor close behind it: it may brake hard next
         assert later(behind(v, 2.3), need) == need, (v, need)
 
+  def test_a_standing_car_on_a_slow_road(self):
+    """Drive 00000035: at 20 mph it braked with 0.6 m/s^2 for one that came into view 82 m ahead, and the driver pressed the gas four times"""
+    def asked(v: float, distance: float) -> float:
+      return Approach(ONLY["lead"], DT_MDL)._lead(world(v, leads=((distance, 0.0),), lead_accels=(0.0,)))
+    self.assertLess(asked(8.9, 82.0), 0.2)
+    self.assertLess(asked(8.9, 65.0), approach.LEAD_START)
+    self.assertGreater(asked(8.9, 50.0), approach.LEAD_START)
+    self.assertGreater(asked(8.9, 28.0), 1.5)  # near it nothing is held back
+    self.assertGreater(asked(15.6, 120.0), 0.9)  # nor on a faster road
+
   def test_a_faster_car_that_cuts_in(self):
     """Drive 0000001d, 11:41: from 36 to 26 m in 1.5 s, as the camera goes over to a car that is 2 mph faster, and 1.8 m/s^2 for it"""
     def need(v=27.3, says=28.3, start=36.5, **kwargs) -> float:

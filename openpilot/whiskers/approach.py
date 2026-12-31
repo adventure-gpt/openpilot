@@ -272,7 +272,9 @@ LEAD_LATER = 0.6         # share of what is missing to that that it asks for les
 # recorded drives and more for a standing one in the simulator, so little seems to be needed: from 55 mph all of 30 approaches lost speed later, and 8 of 9
 # hits were harder
 LEAD_LATER_ABOVE = ((5.0, 9.0, 21.5, 25.0), (0.0, 1.0, 1.0, 0.0))
-LEAD_LATER_KNOWN = ((3.0, 4.5), (0.0, 1.0))  # s that the car ahead has been the same one, share: not for one that only just came into view
+LEAD_LATER_KNOWN = ((3.0, 4.5), (0.0, 1.0))  # s that the car ahead has been the same one, share: not for one that only just came into view...
+LEAD_LATER_NEW = ((10.0, 14.0), (1.0, 0.0))  # m/s, share: ...on faster roads. On slow ones that also goes for a car that stands or crawls: at 20 mph it
+                                            # braked with 0.6 for one 82 m ahead, and the driver pressed the gas four times (drive 00000035)
 # s behind it, share. 2 s behind a car that slows down gently the 0.3 m/s^2 that were held back were missing when it then braked hard: 2 hits of 12 instead
 # of 1 from 45 mph (simulated). The driver minded the early braking from 2.6 s on
 LEAD_LATER_HEADWAY = ((2.4, 3.2), (0.0, 1.0))
@@ -733,7 +735,9 @@ class Approach:
         room, close = (distance - LEAD_GAP - max(w.follow + more, 0.5) * speed for more in (LEAD_ROOM, -LEAD_CLOSE))
         need = max(need, *(min((w.v - speed) ** 2 / (2 * max(left, 1.0)), most)
                            for left, most in ((room, min(LEAD_EASY, LEAD_SETTLE * (w.v - speed))), (close, LEAD_HARDEST))))
-    return max(min(need, LEAD_HARDEST), self._lead_stops(w))
+    need = min(need, LEAD_HARDEST)
+    need += (self._behind_later(w, need) - need) * float(np.interp(w.v, *LEAD_LATER_NEW))  # one that stands, or drives slowly, on slow roads
+    return max(need, self._lead_stops(w))
 
   def _lead_stops(self, w: World) -> float:
     """What it takes to stand behind a car that is stopping, if that goes on as it is"""
@@ -753,7 +757,8 @@ class Approach:
   def _behind_later(self, w: World, need: float) -> float:
     """What to brake with behind a car ahead, where braking evenly from here takes this much"""
     headway = w.leads[0][0] / max(w.v, 1.0) if w.leads else 0.0
-    share = float(np.interp(w.v, *LEAD_LATER_ABOVE) * np.interp(self.known_for, *LEAD_LATER_KNOWN) * np.interp(headway, *LEAD_LATER_HEADWAY))
+    known = max(np.interp(self.known_for, *LEAD_LATER_KNOWN), np.interp(w.v, *LEAD_LATER_NEW))
+    share = float(np.interp(w.v, *LEAD_LATER_ABOVE) * known * np.interp(headway, *LEAD_LATER_HEADWAY))
     return max(need - LEAD_LATER * max(LEAD_FIRM - need, 0.0) * share, 0.0)
 
   @staticmethod
