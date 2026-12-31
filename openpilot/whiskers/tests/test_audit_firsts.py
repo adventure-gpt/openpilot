@@ -7,7 +7,7 @@ from openpilot.tools.whiskers.audit import firsts
 def drive(seconds, **said):
   """Rows of a drive at 40 mph; said: name=(from s, to s, value)"""
   usual = {"v": 18.0, "gas": False, "brake": False, "hand": False, "angle": 0.0, "fault": False, "lat": True, "long": True, "on": True, "torque": 0.2,
-           "says": "", "looking": True, "look": 0.12, "why": "", "finish": False, "push": 0.0, "nav": True}
+           "says": "", "looking": True, "look": 0.12, "why": "", "finish": False, "push": 0.0, "nav": True, "dash": 40.0, "set": 40.0, "stop": None}
   rows = [{"t": k / 10, **usual} for k in range(seconds * 10)]
   for name, times in said.items():
     for a, b, value in times:
@@ -45,6 +45,17 @@ class TestFirsts(unittest.TestCase):
   def test_the_steering_near_its_limit(self):
     self.assertIn("for 3.9 s at 40 mph", firsts.bends(drive(60, torque=[(10, 14, 0.95)]))[0])
     self.assertIn("GOOD", firsts.bends(drive(60))[0])
+
+  def test_a_tap_before_a_red_light(self):
+    light = {"gas": [(10, 10.5, True)], "stop": [(8, 14, ("signal", "red", 48))]}
+    self.assertIn("48 m before a light (red); **it did not stop**", firsts.taps(drive(40, **light))[0])
+    self.assertIn("still stopped by itself", firsts.taps(drive(40, v=[(15, 40, 0.0)], **light))[0])
+    self.assertIn("he had to brake", firsts.taps(drive(40, v=[(15, 40, 0.0)], brake=[(13, 16, True)], **light))[0])
+    self.assertEqual(firsts.taps(drive(40, gas=[(10, 13, True)], stop=light["stop"])), ["never came up"])
+
+  def test_the_dash_and_the_set_speed(self):
+    self.assertIn("NOT YET", firsts.dash(drive(60, dash=[(0, 60, 71.6)], set=[(0, 60, 70.0)]))[0])
+    self.assertIn("GOOD", firsts.dash(drive(60, dash=[(0, 60, 70.2)], set=[(0, 60, 70.0)]))[0])
 
   def test_stops(self):
     score = lambda jumps: {"quality": {"stops": [{"ours": True, "jump": x} for x in jumps]}}  # noqa: E731

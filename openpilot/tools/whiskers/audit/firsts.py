@@ -15,6 +15,8 @@ from openpilot.tools.whiskers.audit.drive import MPH, clock
 
 KINDS = ("carState", "carControl", "selfdriveState", "whiskersRoadSigns", "whiskersLaneChange", "whiskersSpeedPlan", "navInstruction")
 LOOK_LIMIT = 0.2  # s for one look of the sign camera, over which it came too late to be of use
+TAP = 1.0  # s, as in approach.py
+WHAT = {"stopSign": "stop sign", "signal": "light"}
 FULL = 0.9  # of the steering's power
 
 
@@ -24,7 +26,8 @@ def minute(job):
 
   number, path = job
   known = {f.name for f in logs.schema().Event.schema.node.struct.fields}
-  s = dict.fromkeys(("v", "gas", "brake", "hand", "angle", "fault", "lat", "long", "on", "torque", "says", "looking", "look", "why", "finish", "push", "nav"))
+  names = "v gas brake hand angle fault lat long on torque says looking look why finish push nav dash set stop"
+  s = dict.fromkeys(names.split())
   rows, start, last = [], None, -1.0
   for t, m in logs.only(path, tuple(k for k in KINDS if k in known)):
     k = m.which()
@@ -32,6 +35,7 @@ def minute(job):
     if k == "carState":
       start = t if start is None else start
       s |= {"v": x.vEgo, "gas": x.gasPressed, "brake": x.brakePressed, "hand": x.steeringPressed, "angle": x.steeringAngleDeg}
+      s |= {"dash": x.vEgoCluster * MPH, "set": x.vCruiseCluster / 1.609344 if x.cruiseState.enabled else None}
       s["fault"] = x.steerFaultTemporary or x.steerFaultPermanent
       at = (t - start) * 1e-9
       if at - last >= 0.1:
@@ -43,6 +47,8 @@ def minute(job):
       s |= {"on": x.enabled, "says": x.alertText1}
     elif k == "whiskersRoadSigns":
       s |= {"looking": x.looking, "look": x.executionTime, "why": x.why}
+      halts = [y for y in x.stops if str(y.action) == "stop" and 0 < y.distance < 120]
+      s["stop"] = (str(halts[0].kind), str(halts[0].lamp), round(halts[0].distance)) if halts else None
     elif k == "whiskersLaneChange":
       s["finish"] = getattr(x, "turnFinish", None)
     elif k == "whiskersSpeedPlan":
@@ -141,6 +147,40 @@ def pull(rows):
   return out or ["never came up"]
 
 
+def taps(rows):
+  """A short press of the gas on the way to a stop: up to home15 it also ended the stop for a red light"""
+  out = []
+  for p in parts(rows, lambda r: r["gas"], 0.3):
+    before = [r for r in rows if p[0]["t"] - 1 <= r["t"] < p[0]["t"]]
+    if p[-1]["t"] - p[0]["t"] > TAP or (p[0]["v"] or 0) < 1 or not before or not before[-1]["long"] or not (before[-1]["stop"] or p[0]["stop"]):
+      continue
+    kind, lamp, far = before[-1]["stop"] or p[0]["stop"]
+    then = [r for r in rows if p[-1]["t"] < r["t"] <= p[-1]["t"] + 15]
+    stood = next((r["t"] for r in then if r["v"] < 0.3), None)
+    foot = next((r["t"] for r in then if r["brake"] and r["t"] <= (stood or r["t"])), None)
+    end = "**it did not stop**" if stood is None else "**he had to brake**" if foot is not None else "it still stopped by itself"
+    out.append(f"{clock(p[0]['t'])}: gas for {p[-1]['t'] - p[0]['t'] + 0.1:.1f} s at {p[0]['v'] * MPH:.0f} mph, {far} m before a {WHAT.get(kind, kind)}"
+               + (f" ({lamp})" if kind == "signal" else "") + f"; {end}")
+  return out or ["never came up"]
+
+
+def dash(rows):
+  """The speedometer against the set speed, where nothing but the set speed holds the car"""
+  held = [r for p in parts(rows, lambda r: r["long"] and not r["gas"] and r["set"] and r["set"] > 64 and -1.5 < r["dash"] - r["set"] < 3, 0.5, 5) for r in p]
+  if len(held) < 300:
+    return ["too little driving at a set speed of 65 or more to say"]
+  more = [round(r["dash"]) - round(r["set"]) for r in held]
+  high = [x for x in more if x > 0]
+  good = len(high) <= 0.25 * len(more)
+  return [f"{'GOOD' if good else 'NOT YET'}: in {len(more) / 600:.0f} min near the set speed the dash showed more than it in {share(high, more)} (aim 25), "
+          + f"2 more in {share([x for x in more if x > 1], more)}"]
+
+
+def lines_hidden(rows):
+  said = parts(rows, lambda r: r["says"] and r["says"].startswith("Lane Lines Hard to See"), 2)
+  return [f"{clock(p[0]['t'])}: said at {p[0]['v'] * MPH:.0f} mph. Look at the pictures: was there snow?" for p in said] or ["never came up"]
+
+
 def bends(rows):
   """Ramps and bends at speed: does the steering keep a reserve? The mended rule needs a wide, flat one to show itself"""
   fast = [r for r in rows if r["lat"] and not r["hand"] and (r["v"] or 0) > 13]
@@ -161,6 +201,9 @@ def report(rows, score):
     ("Sign camera with a route", signs(rows)),
     ("Keep Steering After Braking", steering_on(rows)),
     ("Finish the Turn You Start", turns(rows)),
+    ("A tap of the gas before a stop", taps(rows)),
+    ("Set Speed as on the Dash", dash(rows)),
+    ("Lane Lines Hard to See", lines_hidden(rows)),
     ("The steering's reserve on ramps", bends(rows)),
   ):
     out += [f"**{name}**", "", *(f"- {line}" for line in said), ""]
