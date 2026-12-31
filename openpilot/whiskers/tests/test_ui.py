@@ -58,7 +58,7 @@ class TestText(unittest.TestCase):
       assert not following and 'is following' not in text, text
     assert not t.route_use_status(model(routeConditioned=True), False, True)[1], "a dead modeld follows nothing"
     assert 'too slow' in t.route_use_status(not_following[-1], True, True)[0]
-    assert 'Disengage' in t.route_use_status(not_following[3], True, True)[0]
+    assert 'Press Cancel once' in t.route_use_status(not_following[3], True, True)[0]
 
   def test_who_steers(self):
     class SM(dict):

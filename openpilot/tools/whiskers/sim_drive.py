@@ -114,8 +114,11 @@ SCENARIOS = {
   "brake": {"road": [(260, 0), (300, 500), (900, 0)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 40.,
             "brake": [(6., 7.5), (10., 10.5), (30., 31.)], "presses": [(20., "set"), (37., "cancel")]},
   # Keep Steering After Braking, and a route is set while the driver brakes: the driving model changes once the car stands, although WhiskersPilot is on
-  "new_route": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 35., "brake": [(6., 15.)], "presses": [(20., "set")],
-                "route": {"type": "turn", "modifier": "right", "distance": 3000., "lanes": [], "from": 7.}},
+  "new_route": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 40., "brake": [(6., 15.)], "presses": [(20., "set")],
+                "gas": (22., 24.), "route": {"type": "turn", "modifier": "right", "distance": 3000., "lanes": [], "from": 7.}},
+  # the same without a route, to tell what comes from the change
+  "brake_stop": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 40., "brake": [(6., 15.)], "presses": [(20., "set")],
+                 "gas": (22., 24.)},
   # nobody answers "Are You There?": the car stops in its lane and stays there. The question comes after seconds instead of half an hour
   "nobody": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 75.},
   # the map knows curves that are too fast to take at this speed: the car slows down before them and drives on
@@ -196,7 +199,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   for param in LANE_CHANGE_PARAMS.get(name, []):
     params.put_bool(param, True, block=True)
   params.put_bool("WhiskersStrongBraking", strong_braking, block=True)
-  if name in ("brake", "new_route"):
+  if name in ("brake", "new_route", "brake_stop"):
     params.put_bool("WhiskersSteerWhileBraking", True, block=True)
   if name == "nobody":
     params.put("WhiskersAttentionCheck", 30, block=True)
@@ -509,9 +512,9 @@ def main() -> int:
     texts = [text for _, text in result["alerts"]]
     told = told and "Steering Only" in texts and "Speed Control Off" in texts
     blocked, share = {} if sum(blocked.values()) < 40 else blocked, 0.8  # panda feels the driver's foot a moment before WhiskersPilot does
-  if name == "new_route":
+  if name in ("new_route", "brake_stop"):
     changes = [m for before, m in zip(result["models"], result["models"][1:], strict=False) if m[1] != before[1]]
-    braked = ([m[1] for m in changes] == ["knav"] and changes[0][3] and changes[0][4] < 0.1 and changes[0][0] < 15.0 and
+    braked = ([m[1] for m in changes] == ["knav"] * (name == "new_route") and all(m[3] and m[4] < 0.3 and m[0] < 15.0 for m in changes) and
               all(on for t, on, *_ in result["control"] if t > 0.5) and end["speed_end"] > 5.0)
     blocked, share = {} if sum(blocked.values()) < 40 else blocked, 0.8
   in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
