@@ -9,6 +9,8 @@ answers 7 with 3, "get ready again", and goes on with 4 and 5. That is what is d
 switched off. Nobody had tried torque after a 7 either, so it is watched: the car says whether it takes it (CF_Mdps_ToiActive). If not, openpilot
 disengages and tells the driver.
 
+It is only asked below 8 mph, where it may take an angle, and goes on faster if the power steering lets it.
+
 No speed is ever faked. panda checks by itself: hyundai_spas_tx_allowed in opendbc's safety/modes/hyundai.h. What happened, by speed: WhiskersSpasResult.
 """
 import math
@@ -49,6 +51,7 @@ TRY_FASTER = round(60.0 / DT_CTRL)   # after that it may be asked at any speed a
 MAX_DROPPED = 2                      # after it has let go that often while rolling, it stays below that speed until the car is switched off
 AFTER_PAUSE = round(0.2 / DT_CTRL)
 SILENT = round(0.3 / DT_CTRL)        # without MDPS11
+ASK_BELOW = 3.5                      # m/s, 8 mph. Above 10 it said no 7 times out of 7 on 2026-12-31, each 0.3 s without steering. Begun here it may go on
 HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doesn't take it
 TELL = round(2.0 / DT_CTRL)
@@ -246,7 +249,8 @@ class SpasSteering:
     if vp is not None and not slow:
       target = self.path(CS, CC.actuators.curvature, vp)
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
-      want = want and not slow and not self.wait and self.refused < MAX_REFUSED and not CS.gasPressed and abs(CS.steeringAngleDeg - target) < 5.0 and \
+      want = want and not slow and not self.wait and self.refused < MAX_REFUSED and \
+             not CS.gasPressed and CS.vEgo < ASK_BELOW and abs(CS.steeringAngleDeg - target) < 5.0 and \
              abs(CC.actuators.curvature) * CS.vEgo ** 2 < 0.5
     steered = self.state == "steer"
     sends = self.machine(want, target, CS)
