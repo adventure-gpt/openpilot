@@ -181,6 +181,12 @@ class TestStop(unittest.TestCase):
         out = rule.cap(world(0.0, x=T * wants, speeds=np.ones(len(T)) * wants, leads=((ahead, 1.5 * i * DT_MDL),)), wants)
         assert not rule.hold
       assert out > 0.3, (gap, out)
+    rule = Approach(ONLY["stop"], DT_MDL)
+    for i, v in enumerate([*np.linspace(8, 0, 100), *np.zeros(100)]):  # the measured distance jumps back and forth as ours comes to a stop
+      x, speeds = plan_to_stop(v, 2 * v)
+      gap = 12.5 if i in (92, 93) or i > 96 else 18.0
+      rule.cap(world(v, x=x, speeds=speeds, leads=((2 * v + gap, 0.0),)), -0.5 if v else 0.0)
+    assert not rule.hold
     assert stand(30.0).hold
     assert stand(16.0, lines=(Line(6.0),)).hold
     assert stand(16.0, seen_from=95).hold

@@ -296,6 +296,7 @@ QUEUE_LINE = 30.0        # at a red light, ours stood there on green (simulated)
 # (simulated). On five real drives 4 of 17 stops behind a car were over 10 m. So the car it came behind, standing this close, is a queue if the map has no
 # line between
 LEAD_QUEUE = 25.0        # m
+FOLLOWED = 2.0           # s of driving behind it. Its distance may jump: from 18 to 12.5 m as ours came to a stop, and it was held after all (simulated)
 LEAD_LOST = 3.0          # s that a standing car ahead still counts after the camera lost it. Behind one it did so for up to 1.4 s at a time
 
 # a model that brakes lightly for something far away that nothing else knows of. Of nine brakings for nothing on the first drives four were this: it saw a
@@ -472,7 +473,7 @@ class Approach:
     self.push = self.feels = 0.0       # feels: the model's request over the last second
     self.lead_left = 0.0               # s that a standing car ahead still counts
     self.led_for = 0.0                 # s that the car ahead has been the same one...
-    self.came_behind = False           # whether it drove up behind that car, unlike one that stands beyond a crossing
+    self.followed = 0.0                # s that it has driven behind a car, whatever its distance does: a car beyond a crossing isn't one we came behind
     self.led_at = math.inf             # ...and m to it in the last frame
     self.known_for = 0.0               # the same, with jumps as large as the camera makes far away
     self.pulling = 0.0                 # s left of setting off behind it
@@ -829,7 +830,7 @@ class Approach:
     return len(lines) > 0 and w.leads[0][0] < min(lines) < w.leads[0][0] + QUEUE_LINE
   def _in_queue(self, w: World) -> bool:
     """Whether it stands behind the car it came behind, and the map has no line between them"""
-    if not w.leads or w.v >= STANDING or not self.came_behind or self.led_for < PULLS_AFTER:
+    if not w.leads or w.v >= STANDING or self.followed < FOLLOWED:
       return False
     distance, speed = w.leads[0]
     return distance < LEAD_QUEUE and speed < PULLS_LEAD and not any(line.distance < distance for line in self._ahead(w))
@@ -962,8 +963,8 @@ class Approach:
     self.led_for = self.led_for + self.dt if w.leads and abs(ahead - self.led_at) < PULLS_JUMP else 0.0
     self.known_for = self.known_for + self.dt if w.leads and abs(ahead - self.led_at) < max(PULLS_JUMP, LEAD_SAME * ahead) else 0.0
     self.led_at = ahead
-    if w.v > 1.0:
-      self.came_behind = self.led_for >= PULLS_AFTER
+    if w.v >= STANDING:
+      self.followed = min(self.followed + self.dt, PULLS_AFTER) if w.leads else max(self.followed - self.dt, 0.0)
     if planned > 0.0:
       planned = self._uncrowded(w, planned)
       planned = self._easy_gas(w, planned) if self.on.curve else planned
