@@ -9,7 +9,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.tools.whiskers import lead_scenarios as ls
 from openpilot.tools.whiskers.lead_scenarios import sonata
 from openpilot.whiskers import slowdowns
-from openpilot.whiskers.merge_room import JERK, MOST, SHED, MergeRoom
+from openpilot.whiskers.merge_room import JERK, MOST, SHED, Merging, MergeRoom
 from openpilot.whiskers.tests.test_route_turn import FakeSM
 
 MPH = 0.44704
@@ -79,6 +79,28 @@ class Highway:
 
   def slowest(self):
     return min(v for _, v, *_ in self.log) / MPH
+
+
+def several(cars, seconds=16.0, v=68 * MPH, on=True):
+  """Ours beside a ramp's lane that has just begun. cars: [(m ahead, speed over the time, when it starts to come over)]. The rule's own numbers, without
+  messages: [(t, our speed, the acceleration it wants, [m ahead of each])]"""
+  rule, at, out, a = Merging(DT_MDL), [ahead for ahead, *_ in cars], [], 0.0
+  for i in range(round(-4.0 / DT_MDL), round(seconds / DT_MDL)):
+    t = i * DT_MDL
+    points = []
+    for k, (_, speed, over) in enumerate(cars):
+      now = float(np.interp(t, *speed)) * MPH
+      right = float(np.interp(t, [0.0, 2.0, over, over + 3.0], [7.0, 3.6, 3.6, 0.0]))
+      if t >= 0.0:
+        at[k] += (now - v) * DT_MDL
+        if at[k] > 2.0:
+          points.append((k, at[k], right, now))
+    ramp = rule.watch(v, 1.8, 4.6 if t < 0.0 else 7.0, 0.95, points)
+    wants = rule.update(v, ramp, min([x for (*_, over), x in zip(cars, at, strict=True) if t > over + 2.0 and x > 0.0], default=np.inf))
+    a += ((wants if wants is not None and on else 0.0) - a) * DT_MDL / 0.5
+    v += a * DT_MDL
+    out.append((t, v, wants, list(at)))
+  return out
 
 
 class TestMergeRoom(OpenpilotTestCase):
@@ -189,3 +211,26 @@ class TestWithThePlanner(OpenpilotTestCase):
       assert with_it[:, 4].any() and not without[:, 4].any(), name
       assert with_it[:, 2].min() >= without[:, 2].min() - 0.1 and with_it[:, 3].min() >= without[:, 3].min() - 0.5, name
       assert with_it[:, 1].min() > without[:, 1].min() - 2.0 * MPH, name
+
+  def test_not_beside_a_nearer_one(self):
+    """WhiskersSim, 2026-12-30: ours eased off for the first of three while it passed the last, stayed right beside that one, and it came over"""
+    near = (24.0, ([0.0, 8.0], [52.0, 58.0]), 9.0)
+    far = (88.0, ([0.0, 7.0], [52.0, 60.0]), 5.0)
+    drive = several([far, near])
+    past = next(t for t, _, _, at in drive if at[1] < -9.6)  # our rear bumper is past its front
+    assert past < 8.0 and not [t for t, _, wants, _ in drive if wants is not None and t < past]
+    assert [t for t, _, wants, _ in several([far]) if wants is not None and t < 2.0], "without the nearer one it eases off at once"
+
+  def test_a_nearer_one_that_we_hardly_pass_changes_nothing(self):
+    drive = several([(70.0, ([0.0], [52.0]), 6.0), (24.0, ([0.0], [65.0]), 6.0)])
+    assert [t for t, _, wants, _ in drive if wants is not None and t < 2.0]
+
+  def test_one_that_lets_us_go(self):
+    """It brakes on its own lane and waits for a gap: ours took off 14 mph for it"""
+    drive = several([(70.0, ([0.0, 3.0, 10.0, 16.0], [52.0, 52.0, 30.0, 8.0]), 99.0)])
+    acts = [t for t, _, wants, _ in drive if wants is not None]
+    assert acts and max(acts) < 5.0 and min(v for _, v, *_ in drive) > 57.5 * MPH
+
+  def test_one_that_brakes_as_it_comes_in_still_gets_room(self):
+    drive = several([(70.0, ([0.0, 4.0, 8.0], [52.0, 52.0, 40.0]), 3.0)])
+    assert max(t for t, _, wants, _ in drive if wants is not None) > 4.5
