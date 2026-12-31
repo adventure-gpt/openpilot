@@ -18,6 +18,11 @@
     "compute"
    ],
    [
+    "Photos of the steering cable under the dash",
+    "Engine off, nothing unplugged. Only if you want the steering box: it shows the plug and the label.",
+    "steering"
+   ],
+   [
     "A drive in the mode Factory AEB",
     "20 minutes or more. It comes before any radar part.",
     "radar"
@@ -880,22 +885,22 @@
      "link": "https://ahparts.com/buy-used/2020-hyundai-sonata-shaft-steering-column-assy-56310-l0010-56310l0010/437752-1"
     },
     {
-     "item": "12 V supply, about 60 A",
+     "item": "Shipping of the column",
+     "shop": "any",
+     "qty": 1,
+     "low": 50,
+     "expected": 100,
+     "high": 200,
+     "basis": "estimate"
+    },
+    {
+     "item": "12 V: car battery with charger, or a used server supply",
      "shop": "any",
      "qty": 1,
      "low": 60,
      "expected": 100,
      "high": 200,
      "basis": "estimate"
-    },
-    {
-     "item": "Logic analyzer, DSLogic Plus",
-     "shop": "any",
-     "qty": 1,
-     "low": 149,
-     "expected": 149,
-     "high": 200,
-     "basis": "seen in a search summary"
     },
     {
      "item": "Two-bus CAN board, ESP32-CAN-X2",
@@ -907,7 +912,16 @@
      "basis": "seen in a search summary"
     },
     {
-     "item": "Frame, clamps, fuse, emergency stop, torque wrench",
+     "item": "Multimeter, simple logic analyzer, one STM32G474 board",
+     "shop": "any",
+     "qty": 1,
+     "low": 55,
+     "expected": 66,
+     "high": 85,
+     "basis": "analyzer and board seen in search summaries, multimeter estimated"
+    },
+    {
+     "item": "Frame, clamps, fuses, emergency stop, torque wrench",
      "shop": "any",
      "qty": 1,
      "low": 80,
@@ -936,21 +950,39 @@
      "basis": "older Sonata's cable, seen in a search summary"
     },
     {
-     "item": "Processor board, STM32G474",
+     "item": "Second STM32G474 board",
      "shop": "any",
-     "qty": 2,
+     "qty": 1,
      "low": 16,
      "expected": 18,
      "high": 20,
      "basis": "seen in a search summary"
     },
     {
-     "item": "Relays, drivers, resistors, plugs",
+     "item": "Two bypass relays, closed without power",
      "shop": "any",
      "qty": 1,
-     "low": 40,
-     "expected": 70,
-     "high": 120,
+     "low": 10,
+     "expected": 15,
+     "high": 25,
+     "basis": "estimate"
+    },
+    {
+     "item": "Plugs and wire that fit the sensor cable",
+     "shop": "any",
+     "qty": 1,
+     "low": 20,
+     "expected": 30,
+     "high": 60,
+     "basis": "estimate, the plug isn't identified"
+    },
+    {
+     "item": "Watchdog, drivers, resistors, box",
+     "shop": "any",
+     "qty": 1,
+     "low": 10,
+     "expected": 25,
+     "high": 35,
      "basis": "estimate"
     }
    ]
@@ -2233,7 +2265,7 @@
       [
        "Our own torque interceptor",
        "Two to three times below 12 mph",
-       "About $790 for a bench",
+       "About $789 for a bench",
        "**The way to more.** Bench first, not the car, and only when you say so"
       ],
       [
@@ -2276,6 +2308,32 @@
      "note": "An estimate, good to perhaps a quarter."
     },
     {
+     "title": "The bench, step by step",
+     "head": [
+      "Step",
+      "Money",
+      "Your time (estimate)"
+     ],
+     "rows": [
+      [
+       "**Before any money:** photos under the dash of the sensor cable, its plug and the label on the unit. Engine off, nothing unplugged. And ask a dealer's parts desk whether the sensor cable (56397) exists for your VIN",
+       "$0",
+       "About an hour"
+      ],
+      [
+       "**Listen:** wake up a used column on a bench and read its sensor. Nothing is changed",
+       "About $641",
+       "One or two weekends"
+      ],
+      [
+       "**Add a small faked hand,** then break the box on purpose to see that it fails safely",
+       "About $148 more",
+       "Some more weekends"
+      ]
+     ],
+     "note": "Never in the car without a check by somebody outside."
+    },
+    {
      "title": "Our own torque interceptor",
      "head": [
       "Question",
@@ -2308,7 +2366,7 @@
       ],
       [
        "First experiment",
-       "Listen to the sensor of a used column on a bench, about $624"
+       "Listen to the sensor of a used column on a bench, about $641"
       ],
       [
        "For the road",
@@ -2319,16 +2377,17 @@
    ],
    "decided": [
     "First unlock the motor's strength. Other methods only if that isn't enough (you, December 30).",
-    "409 stays. 432 is not adopted, and the test isn't repeated.",
+    "409 stays. 432 is not adopted, and the test standing still isn't repeated.",
     "There is no 180° limit on this car: the 3X steered with the wheel at up to 363°."
    ],
    "open": [
-    "**Do you want to go on with the bench?** The first step only listens to the sensor of a used column, about $624. Until you say so, nothing happens.",
+    "**Do you want to go on with the bench?** The first step only listens to the sensor of a used column, about $641. Until you say so, nothing happens.",
+    "**Does a used unit wake up on a bench at all?** It may miss the car's other computers and stay in a fault. That is the biggest risk to the $641. After two weekends without success: stop, and sell the column.",
     "More torque doesn't make the driving model choose the corner.",
     "**How this car's steering sensor sends its signal** isn't known. That decides which interceptor is possible."
    ],
    "needs": [
-    "Your yes, before anything is bought.",
+    "The free steps first: photos under the dash, and a question to a dealer. Then your yes, before anything is bought.",
     "A workbench and a used steering column. The car stays as it is."
    ],
    "conditions": {
@@ -2852,7 +2911,7 @@
    "title": "What steering hardware can and can't do",
    "branch": "whiskerspilot-steering-hardware",
    "path": "docs/whiskerspilot/STEERING-HARDWARE.md",
-   "blob": "3466751e5405ab33bd96d47e2523fcf830db4253"
+   "blob": "a724365a2674a7f38973b9c0c2d2b16ff7c4b75f"
   },
   "lot": {
    "title": "The steering strength test",
@@ -2894,7 +2953,7 @@
    "title": "Our own torque interceptor",
    "branch": "whiskerspilot-steering-hardware",
    "path": "docs/whiskerspilot/TORQUE-INTERCEPTOR.md",
-   "blob": "b70afbe2f8441afcd94489cef3cea5f85a27bbdd"
+   "blob": "4bb0dd392b68786dce652c8985def849e0890d1c"
   }
  },
  "coverage": {
