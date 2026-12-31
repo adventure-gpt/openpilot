@@ -77,7 +77,14 @@ def network(file: Path | None = None, threads: int = 1) -> Callable[[Any], list]
   from openpilot.tools.whiskers.lab.signs.watch import runner
   from openpilot.whiskers.road_signs import read
   net = runner(file or Path(MODELS_DIR) / "road_signs_1.onnx", threads)
-  return lambda camera: read(net(model_input(camera(EYE))[None].astype(np.float32)))
+  def find(camera):
+    out = net(model_input(camera(EYE))[None].astype(np.float32))
+    RAW[:] = [f"{x.score:.2f}h{x.height:.0f}w{x.width:.0f}:" + "/".join(f"{100 * c:.0f}" for c in x.lamps) for x in read(out, 0.03) if x.kind == "signal"][:6]
+    return read(out)
+  return find
+
+
+RAW: list[str] = []  # for the experiment only
 
 
 class SignCamera:
@@ -129,4 +136,4 @@ class SignCamera:
     stop = min(ahead, key=lambda s: s.place)
     lamp = f"{stop.lamp} " if stop.kind == "signal" else ""
     why = f" ({stop.why})" if stop.why and stop.action == "nothing" else ""
-    return stop.place - self.signs.odometer, f"{stop.kind} {lamp}{stop.action}{why}"
+    return stop.place - self.signs.odometer, f"{stop.kind} {lamp}{stop.action}{why} RAW " + " ".join(RAW)
