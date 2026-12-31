@@ -203,7 +203,8 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersFinishTurn", Place.DRIVING, tr_noop("Finish the Turn You Start"), tr_noop(
     "While your turn signal pauses the steering at a turn on your route: once you have steered about half of the turn and let go of the wheel, " +
     "WhiskersPilot chimes and steers the rest, if the driving model plans it. Not while you brake or stand. Hold the wheel firmly to do it all yourself: it " +
-    "can't feel a light hand, and doesn't look for people or oncoming cars. It can end up a few feet beside the way that you would take. Needs Pause Steering on Signal, a destination and the driving model for routes."),
+    "can't feel a light hand, and doesn't look for people or oncoming cars. It can end up a few feet beside the way that you would take. Needs " +
+    "Pause Steering on Signal, a destination and the driving model for routes."),
     default=True, next_drive=True),
   Feature("WhiskersSignalAtStop", Place.DRIVING, tr_noop("Tell Turns from Lane Changes"), tr_noop(
     "Below 35 mph while you slow down, and close to a stop, your turn signal is taken for a turn: it doesn't start or offer a lane change until " +

@@ -11,7 +11,8 @@ from openpilot.selfdrive.modeld.nav_inputs import MAP_STALE_SECONDS, NavInputs
 from openpilot.selfdrive.navigation.helpers import MAX_ADVANCE_SECONDS
 from openpilot.selfdrive.navigation.odin import NAV_VECTOR_LEN, encode_nav_instruction, mapbox_to_odin
 from openpilot.whiskers.model_guard import MAX_CRASHES, SETTLED_FRAMES, ModelGuard
-from openpilot.whiskers.models import KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, SLOW_FRAMES, STOCK, ModelSelector, RouteModelFailure, drives_the_car, normalize_mode
+from openpilot.whiskers.models import (KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, SLOW_FRAMES, STOCK, ModelSelector, RouteModelFailure, drives_the_car,
+                                       normalize_mode)
 
 
 class TestSelector(unittest.TestCase):

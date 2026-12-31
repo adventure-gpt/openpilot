@@ -271,7 +271,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
       if sm.updated['whiskersModelState'] and engaged_at is not None:
         state = sm['whiskersModelState']
         if not models or models[-1][1:3] != [str(state.activeModel), str(state.pendingModel)]:
-          models.append([round(now - engaged_at, 1), str(state.activeModel), str(state.pendingModel), sm['selfdriveState'].enabled, round(sm['carState'].vEgo, 1)])
+          on, speed = sm['selfdriveState'].enabled, round(sm['carState'].vEgo, 1)
+          models.append([round(now - engaged_at, 1), str(state.activeModel), str(state.pendingModel), on, speed])
       if sm.updated['modelV2'] and engaged_at is not None:
         model_ms.append(sm['modelV2'].modelExecutionTime * 1e3)
         model_t.append(sm.logMonoTime['modelV2'] * 1e-9)
