@@ -138,6 +138,7 @@ PULLS_WITH = 0.3         # m/s^2 that the model has to ask for before it sets of
 PULLS_FOR = 4.0          # s that this holds once it has set off: the brakes need 1 s to let go, and the distance to the car ahead can jump meanwhile...
 PULLS_STILL = 0.1        # m/s^2, ...while the model asks for this much and the map has no line within PULLS_BEHIND
 GREEN_TURN = 30.0        # m, a maneuver of the route this close behind the place explains slowing down at a green light
+GREEN_BEHIND = 30.0      # m behind a green light of the map that the car drove through that still belong to it
 GIVE_UP_SPEED = 3.0      # m/s, faster than this a stop is called off when the model wants to go...
 GIVE_UP_FRAMES = 10      # ...for this long, as when a light turns green
 GO_PLANNED = 5.0         # m/s, the slowest point of a plan that goes
@@ -395,7 +396,7 @@ class World:
   firm: float = 1.5                 # m/s^2 that a stop may take, and...
   slippery: bool = False            # wipers on and near freezing
   spare: float = 1.0                # s that are kept behind a car that is stopping: driving_mode.py
-  green: Callable[[float], bool] = lambda distance: False  # whether the camera sees a green light there, m ahead: seen_lights.py
+  green: Callable[[float], bool] = lambda distance: False  # whether the camera sees a green light there, m ahead, and no red one: seen_lights.py
 
 
 @dataclass
@@ -446,6 +447,7 @@ class Approach:
     self.gas_for = 0.0    # s that the driver has pressed the gas pedal
     self.grip = math.inf  # m/s^2, the most that the car had when it fell short, for the rest of the drive
     self.odometer = 0.0
+    self.green_at = -math.inf  # where the car last drove through a green light of the map
     self.moved = False    # driven by WhiskersPilot since it was engaged: only then a stop is one it made
     self._clear()
 
@@ -634,10 +636,14 @@ class Approach:
     return float(needs.max()), float(x[most]), float(planned[most])
 
   def _waved(self, w: World, where: float) -> bool:
-    """Whether a slowdown there is only the model's hesitation at a green light: 6 to 11 s of braking down to 13 mph after it had turned, and a stop behind it
-    (simulated). The model may still do it, but nothing is added. Not if it plans to stand, or if there is a turn, a car or a stop sign"""
-    return (w.green(where) and float(w.speeds.min()) > STOP_PLANNED_BARE and not w.busy and not w.leads and w.turn > where + GREEN_TURN
-            and not any(line.kind == "stopSign" and abs(line.distance - where) < MAP_NEAR for line in self._ahead(w)))
+    """Whether a slowdown there is only the model's hesitation at a light of the map that the camera sees green, or in the junction behind it: 6 to 11 s of
+    braking down to 13 mph after it had turned, and a stop behind it (simulated). The model may still do it, but nothing is added. Not if it plans to stand,
+    or if there is a turn, a car or a stop sign"""
+    if (float(w.speeds.min()) <= STOP_PLANNED_BARE or w.busy or w.leads or w.turn < where + GREEN_TURN
+        or any(line.kind == "stopSign" and abs(line.distance - where) < MAP_NEAR for line in self._ahead(w))):
+      return False
+    return (any(line.kind == "signal" and abs(line.distance - where) < MAP_NEAR and w.green(line.distance) for line in self._ahead(w))
+            or where < self.green_at + GREEN_BEHIND - self.odometer)
 
   def _even(self, w: World) -> float:
     need, where, planned = self._planned(w)
@@ -993,6 +999,8 @@ class Approach:
     self.asked["lead"] = self.demands["lead"].update(self._lead(w) if self.on.lead else 0.0)
     if self.on.lead and self._finishing(w, planned):
       self.asked["lead"] = max(self.asked["lead"], FINISH)
+    if any(line.kind == "signal" and abs(line.distance) < 2.0 and w.green(line.distance) for line in w.lines):
+      self.green_at = self.odometer
     self._feel(w)
     self.demands["sign"].start = self._firm(w) - SIGN_SOON
     up = self._move_up(w) if self.on.stop else None

@@ -305,7 +305,7 @@ class TestStop(unittest.TestCase):
     without = drive()
     self.assertLess(without, -0.8)
     self.assertEqual(drive(green=lambda distance: True), -0.4)
-    for other in ({"slowest": 0.5}, {"turn": 45.0}, {"busy": True}, {"lines": (sign,)}):
+    for other in ({"slowest": 0.5}, {"turn": 45.0}, {"busy": True}, {"lines": (sign,)}, {"lines": ()}):
       with self.subTest(**other):
         self.assertAlmostEqual(drive(green=lambda distance: True, **other), drive(**other))
 

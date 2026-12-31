@@ -10,17 +10,13 @@ DARK = GREEN | {"lamp": "other"}
 OTHER_LANE = GREEN | {"distance": 80.0}  # with the same number, as signsd does it
 
 
-def told_message(stops: tuple[dict, ...], looking: bool = True):
-  message = messaging.new_message('whiskersRoadSigns')
-  message.whiskersRoadSigns.looking, message.whiskersRoadSigns.stops = looking, list(stops)
-  return message.as_reader().whiskersRoadSigns
-
-
 def told(*looks: tuple[dict, ...], looking: bool = True) -> SeenLights:
   """After these messages of a car that stands still"""
   lights = SeenLights()
   for stops in looks:
-    lights.read(told_message(stops, looking))
+    message = messaging.new_message('whiskersRoadSigns')
+    message.whiskersRoadSigns.looking, message.whiskersRoadSigns.stops = looking, list(stops)
+    lights.read(message.as_reader().whiskersRoadSigns)
   return lights
 
 
@@ -37,20 +33,12 @@ class TestSeenLights(unittest.TestCase):
     lights = told((GREEN,))
     assert lights.go(25.0) and lights.go(95.0) and not lights.go(15.0) and not lights.go(105.0)
 
-  def test_the_junction_behind_a_green_light(self):
-    """clear() goes on until 30 m behind it, and red or a stop sign ends that"""
-    lights = told((GREEN,))
-    assert lights.clear(60.0) and not lights.clear(110.0)
-    lights.drive(58.0)
-    lights.read(told_message((GREEN | {"distance": 2.0},)))
-    lights.drive(3.0)
-    lights.drive(8.0)
-    assert not lights.go(0.0) and lights.clear(0.0) and lights.clear(20.0) and not lights.clear(25.0)
-    lights.drive(25.0)
-    assert not lights.clear(0.0)
-    red = told((RED,))
-    red.drive(61.0)
-    assert not red.clear(0.0)
+  def test_a_red_one_on_the_way(self):
+    """clear() is for lights on the map. A red light nearer than the green one, or that signsd isn't sure of, may be ours"""
+    for red in (RED, RED | {"distance": 5.0, "action": "nothing"}, RED | {"distance": 80.0, "action": "nothing", "strong": False}):
+      assert not told((GREEN, red)).clear(60.0), red
+      assert not told((GREEN, red), *[(GREEN,)] * (KEPT - 1)).clear(60.0) and told((GREEN, red), *[(GREEN,)] * (KEPT + 1)).clear(60.0), red
+    assert told((GREEN,)).clear(60.0) and told((GREEN, RED | {"distance": 160.0, "action": "nothing"})).clear(60.0)
 
   def test_a_stop_sign_in_sight(self):
     sign = {"id": 3, "kind": "stopSign", "distance": 48.0, "camera": True, "action": "stop"}
