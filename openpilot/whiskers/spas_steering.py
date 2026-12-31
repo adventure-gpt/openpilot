@@ -168,7 +168,8 @@ class SpasSteering:
 
   def note(self, what: str, CS) -> None:
     self.events = [*self.events, {"t": round(self.frame * DT_CTRL, 2), "what": what, "mph": round(CS.vEgo * CV.MS_TO_MPH, 1), "stat": self.stat,
-                                  "angle": round(CS.steeringAngleDeg, 1), "command": round(self.command, 1), "hand": round(CS.steeringTorque), "load": round(self.load, 2)}][-100:]
+                                  "angle": round(CS.steeringAngleDeg, 1), "command": round(self.command, 1), "hand": round(CS.steeringTorque),
+                                  "load": round(self.load, 2)}][-100:]
     cloudlog.event("spas steering", what=what, stat=self.stat, speed=CS.vEgo)
     self.publish()
 
