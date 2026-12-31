@@ -56,6 +56,8 @@ SAME_PLACE = (8.0, 0.15)  # m between two signs or lights that the driver drives
                      # one sign as two, or there is one on each side: after a short tap of the gas the car stopped again for the second
 AGREED = 0.25        # s that a reason has to last, and...
 GONE = 0.45          # ...how long it may be gone
+SAME_LIGHT = 40.0    # m between the places of one light, as told before and after the camera lost it
+GONE_YELLOW = 6.0    # ...while the car brakes for a light that was yellow: it can only be red next. The camera lost some 120 m ahead for 4 s
 STALE = 1.0          # s without a message
 FAST = 27.0          # m/s, 60 mph. From this speed on only for what both know
 STANDING = 0.3       # m/s
@@ -158,9 +160,11 @@ class SeenStops:
     for reason in self.reasons.values():
       reason.listed, reason.over = False, reason.id in ended
     self.yellow = {stop.id: self.yellow.get(stop.id, YELLOW_SEEN) for stop in message.stops if str(stop.lamp) == "yellow"}
-    green = {stop.id for stop in message.stops if str(stop.lamp) == "green"}
+    green = {stop.id: self.odometer + stop.distance for stop in message.stops if str(stop.lamp) == "green"}
+    told = {stop.id for stop in message.stops}
     for reason in self.reasons.values():
-      reason.green = reason.id in green
+      # one that the camera lost comes back under another number, if it isn't on the map
+      reason.green = reason.id in green or (reason.id not in told and any(abs(place - reason.place) < SAME_LIGHT for place in green.values()))
     for stop in sorted(filter(self._allowed, message.stops), key=lambda s: s.distance):
       reason = self.reasons.setdefault(stop.id, Reason(stop.id))
       if reason.listed:  # one junction can be told twice, as by the map's point and the camera's. The nearest one ahead was the right one each time
@@ -195,7 +199,8 @@ class SeenStops:
         reason.known, reason.gone = reason.known + self.dt, 0.0
       else:
         reason.gone += self.dt
-      if (reason.gone > GONE or (reason.yellow and reason.green) or ahead < PASSED) and not self._almost_stands(reason):
+      may_be_gone = GONE_YELLOW if reason.turned and reason.begun else GONE
+      if (reason.gone > may_be_gone or (reason.turned and reason.green) or ahead < PASSED) and not self._almost_stands(reason):
         del self.reasons[reason.id]
         continue
       if reason.begun or reason.known < (0.0 if reason.yellow else AGREED) or (v > FAST and not reason.both):

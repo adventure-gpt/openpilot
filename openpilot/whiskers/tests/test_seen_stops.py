@@ -244,6 +244,22 @@ class TestSeenStops(OpenpilotTestCase):
         self.assertGreater(min(told.asked[frames:frames + 12]), before - 0.15)
         self.assertLess(told.x, first + 0.5)
 
+  def test_a_yellow_light_out_of_sight(self):
+    """The camera loses it for 4 s while the car brakes. It is red by then, so the stop goes on, also if nothing is told anymore. A green one ends it"""
+    for on_map, back in ((True, "red"), (False, "red"), (True, "green"), (False, "green")):
+      with self.subTest(on_map=on_map, back=back):
+        told = Told(24.6)
+        told.run(1.0, (140.0, {"kind": "signal", "lamp": "yellow", "onMap": on_map}))
+        told.run(3.0, *(((140.0, {"kind": "signal", "lamp": "other", "action": "nothing", "camera": False, "onMap": True}),) if on_map else ()))
+        self.assertGreater(min(told.asked[-40:]), 1.5)
+        speed = told.v
+        told.run(15.0, (140.0, {"id": 5 if on_map else 6, "kind": "signal", "lamp": back, "action": "stop" if back == "red" else "nothing", "onMap": on_map}))
+        if back == "red":
+          self.assertLess(told.v, 0.1)
+          self.assertLess(told.x, 141.0)
+        else:
+          self.assertGreater(told.v, speed - 2.0)
+
   def test_a_green_light_looks_yellow(self):
     """Twice in a row, which is when signsd tells it. The brakes hardly come on, and go at once"""
     told = Told(17.9)

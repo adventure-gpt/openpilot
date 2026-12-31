@@ -35,7 +35,8 @@ yellow "stop ahead" sign, one on a truck, one for the side road. Then it is join
 "Nothing" means that the driving model decides, as without this, or another setting: Complete Stop and Stop Where You Always Stop go on stopping
 where the car has always stopped. Green, red and green at once, or a lamp it can't make out do nothing. Yellow counts as red if the light was
 green just before, and the car would get to the line after it is red (it lasts 3 s, or 1 s and the speed over 6.1 m/s²);
-one that only flashes yellow does nothing. What can't stop with 3.0 m/s² in time, or is through before red, drives on. A light that was red stays so for up to two seconds while its color can't be made out.
+one that only flashes yellow does nothing. What can't stop with 3.0 m/s² in time, or is through before red, drives on. A stop begun for yellow goes on for up to 6 s in which the camera
+loses the light, until it is seen green: after yellow it can only be red. A light that was red stays so for up to two seconds while its color can't be made out.
 
 **A lit green light over our way that is at least as tall in the picture as every red one of a junction overrules them.** Lights are about the same size, so
 the red ones can't hang nearer, whatever their place seems to be: they are the same junction's, for another road or lane. On the first night drive
