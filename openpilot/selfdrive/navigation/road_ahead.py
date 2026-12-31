@@ -49,8 +49,12 @@ WIDER_MOST = ((60.0, 90.0), (1.0, 2.5))  # m by the 10 m, and how much wider it 
 CORNER = 60.0           # degrees at one point of the line: that is one whatever is drawn beside it
 CURVE_GAP = 30.0        # meters of straight that still belong to one curve
 TIGHT_SHARE = 0.4       # of a curve's curvature: what bends less, before or behind, allows 1.6 times the speed and is a curve of its own...
+# ...and more of a wide curve's, by its radius: a ramp of 300 m that ends in 150 m was one curve, 39 mph from its beginning instead of 58. A corner's line is
+# too rough for that. On 718 ramps of the map: 3 % take over 2 s less, up to 8 s, and as many as before are above 2.8 m/s2 to the side
+TIGHT_SHARE_WIDE = ((30.0, 60.0), (TIGHT_SHARE, 0.7))
 LEAD_IN = 15.0          # ...from this many meters on...
 PAST = 10.0             # ...and the tight part goes on for this long: corners are off by some meters, and the car would speed up in them
+PART_MARGIN = 5.0       # degrees more than that for the higher share: a part of 19.9 left a bend of 172 m without any slowing
 PART_HEADING = 20.0     # ...if this many degrees are left for the tight part: map_curves.py doesn't look at less
 TIGHTEST = 5.0          # meters
 # the main lanes of a motorway are built for more than their limit, with this much to the side at most. The map has a point every 50 to 100 m there, and
@@ -509,13 +513,20 @@ def by_radius(curve: Curve, turning_at: np.ndarray, turned: np.ndarray) -> list[
     return float(np.diff(np.interp((start, end), turning_at, turned))[0])
   at = np.arange(curve.start, curve.end + STEP, STEP)
   curvature = np.radians(np.interp(at + CURVE_WINDOW, turning_at, turned) - np.interp(at - CURVE_WINDOW, turning_at, turned)) * side / (2 * CURVE_WINDOW)
-  tight = at[curvature >= TIGHT_SHARE / curve.radius]
+  share = float(np.interp(curve.radius, *TIGHT_SHARE_WIDE))
+  into = CURVE_WINDOW * (share - TIGHT_SHARE) / (TIGHT_SHARE_WIDE[1][1] - TIGHT_SHARE)  # a higher share is reached later on the way into the tight part
+  rough, tight = at[curvature >= TIGHT_SHARE / curve.radius], at[curvature >= share / curve.radius]
   if len(tight) == 0:
     return [curve]
-  start, end = max(float(tight[0]) - STEP, curve.start), min(float(tight[-1]) + PAST, curve.end)
+  start, end = max(float(tight[0]) - STEP - into, curve.start), min(float(tight[-1]) + max(PAST, into), curve.end)
+  # what bends too little for a curve of its own is left out: only what is gentle beside the tight part may be
+  if turn(curve.start, start) * side < PART_HEADING + PART_MARGIN:
+    start = min(start, max(float(rough[0]) - STEP, curve.start))
+  if turn(end, curve.end) * side < PART_HEADING + PART_MARGIN:
+    end = max(end, min(float(rough[-1]) + PAST, curve.end))
   before, behind = start - curve.start >= LEAD_IN, curve.end - end >= LEAD_IN
   start, end = start if before else curve.start, end if behind else curve.end
-  if not (before or behind) or abs(turn(start, end)) < PART_HEADING:
+  if not (before or behind) or abs(turn(start, end)) < PART_HEADING + (PART_MARGIN if share > TIGHT_SHARE else 0.0):
     return [curve]
   parts, corner = [], curve.heading
   for low, high, here in ((curve.start, start, before), (end, curve.end, behind)):

@@ -773,6 +773,18 @@ class TestCurves(unittest.TestCase):
     self.assertAlmostEqual(curves[1].radius, 80, delta=12)
     self.assertAlmostEqual(curves[1].start, 300 + 192, delta=30)
 
+  def test_a_wide_ramp_that_gets_a_little_tighter(self):
+    """The gentle part of a ramp keeps its own speed, whichever part comes first"""
+    for side in (-1, 1):
+      for tight in (110, 150, 180):
+        gentle, sharp = (300, 48 * side), (tight, 60 * side)
+        for parts, first in (((gentle, sharp), 300), ((sharp, gentle), tight)):
+          curves = road_ahead.find_curves(*self.way((0, 300), *parts, (0, 300)))
+          assert len(curves) == 2, f"{parts}: {curves}"
+          self.assertAlmostEqual(curves[0].radius, first, delta=0.1 * first)
+          self.assertAlmostEqual(curves[1].radius, 300 + tight - first, delta=30)
+          self.assertAlmostEqual(curves[0].end, curves[1].start, delta=1.0)
+
   def test_nothing_is_left_out(self):
     """Wherever a road bends, the speed that its curves allow there is one that this bend can take"""
     rng = np.random.default_rng(3)
