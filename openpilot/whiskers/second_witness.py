@@ -20,6 +20,9 @@ and speed is a reason not to wait for that. Five rules, all only for the nearest
   stands   The model sees a car that is slower than us, but takes it for much faster than it is: at the end of a queue at 65 mph it said 45 mph for a car
            that stood. radard refuses a standing object then, for 2 s, because it may be a bridge. But the model's own distance shrinks as for a car that
            stands. If it does so together with an object for 0.6 s, that object is the car.
+           In the dark the model first puts a standing car 35 to 45% too far away and takes it for one that drives (simulated, 50 and 55 mph). But
+           a car that drives there would be among the radar's objects. If none is, and something stands in the path nearer than the model says, that is
+           the car (alone). HardBrake still waits for the model's 80%, or until the two agree about the distance.
 
 None acts on a sensor alone. Radars report bridges, signs and parked cars in the path, 74 an hour on public Sonata drives, and in Bryan's drives a
 car that was turning off lay in the path for two seconds while the model rightly saw nobody. The first two lead to ordinary braking only: a lead taken
@@ -56,6 +59,16 @@ STANDS_FRAMES = 12     # 0.6 s
 STANDS_SHARE = 0.5     # how much of our own speed the model's distance has to shrink with. Before standing cars it was 0.55 to 0.99 in the simulator
 STANDS_SLOWER = 0.8    # the model has to see the car slower than this share of our speed. On Bryan's drives its distance shrank like that 12 times in 4.4
                        # minutes behind moving cars, for a moment. In 10 of them it saw a car as fast as ours
+# Alone: on 219 recorded minutes over 29 mph (230 miles, five drives) 1 to 4 things a km stood in the path for the radar, but this spoke 4 times, each time
+# for a car that stood or crawled. Where the model was over 50% sure of a car that drives, the radar had it in 98 to 99.9% of the frames
+ALONE_FRAMES = 3       # that the radar has no moving object for the model's car
+ALONE_ABOVE = 13.0     # m/s of our own, slower wasn't looked at
+ALONE_SURE = 0.5       # the model's certainty
+ALONE_SLOWER = 0.95    # the model has to see the car slower than this share of our speed...
+ALONE_NEAREST = 0.5    # ...and the object may be this much nearer than the model says
+ALONE_OTHER = 8.0, 0.25  # m, or the share of the distance: a moving object this close to the model's car is that car...
+ALONE_SIDE = 2.2       # m, ...if it isn't further to the side of the path
+ALONE_STILL = 2.0      # m/s
 MERGE_FRAMES = 15      # 0.75 s of its way to the side
 MERGES = 0.4           # m/s toward the middle of the path...
 MERGE_SOON = 2.5       # s, ...so that it is in the path by then
@@ -108,6 +121,7 @@ class SecondWitness:
     self.merging: dict[int, int] = {}         # by track: frames in a row
     self.kept: int | None = None
     self.stands: int | None = None
+    self.alone = 0                     # frames in a row that the radar has no moving object for the model's car
     self.followed: int | None = None   # the track that radard itself took for the model's car, or that was kept since
     self.followed_at = (0.0, 0.0)      # its distance and speed over ground
     self.model_distance = 0.0          # one frame ago
@@ -167,6 +181,8 @@ class SecondWitness:
     if not same_car or prob < HINT:
       self.distances.clear()
     self.distances.append(seen[0])
+    alone = prob > ALONE_SURE and v_ego > ALONE_ABOVE and seen[2] < ALONE_SLOWER * v_ego and not any(self._drives_there(t, seen[0], path) for t in tracks)
+    self.alone = self.alone + 1 if alone else 0
     stands = self._nearest(t for t in tracks if self._stands(t, v_ego, seen, path)) if matched is None and confirmed is None and following is not None else None
     self.stands = None if stands is None else stands.identifier
     if stands is not None:
@@ -193,12 +209,20 @@ class SecondWitness:
       return prob >= HINT_GONE and t.identifier in self.agreed
     return prob >= HINT and t.cnt >= OLD_ENOUGH and self.agreed.get(t.identifier, 0) >= FRAMES
 
+  @staticmethod
+  def _drives_there(t, d_model: float, path: Callable[[float], float]) -> bool:
+    return abs(t.vLead) > ALONE_STILL and abs(t.dRel - d_model) < max(ALONE_OTHER[0], ALONE_OTHER[1] * d_model) and abs(t.yRel - path(t.dRel)) < ALONE_SIDE
+
   def _stands(self, t, v_ego: float, seen: tuple[float, float, float], path: Callable[[float], float]) -> bool:
     d_model, y_model, v_model = seen
     goes_on = t.identifier == self.stands
     slack = 1.5 if goes_on else 1.0
-    if t.vLead > MOVING or v_ego < MOVING or abs(t.dRel - d_model) > slack * max(5.0, 0.2 * d_model) or abs(t.yRel - y_model) > slack * 1.5 or \
+    if t.vLead > MOVING or v_ego < MOVING or abs(t.yRel - y_model) > slack * 1.5 or \
        abs(t.yRel - path(t.dRel)) > (OUT_OF_PATH if goes_on else float(np.interp(t.dRel, (NEAR, 2 * NEAR), (IN_PATH, OUT_OF_PATH)))):
+      return False
+    if self.alone >= ALONE_FRAMES and abs(t.vLead) < ALONE_STILL and t.cnt >= STANDS_FRAMES and ALONE_NEAREST * d_model < t.dRel < d_model + 5.0:
+      return True
+    if abs(t.dRel - d_model) > slack * max(5.0, 0.2 * d_model):
       return False
     if goes_on:
       return True
