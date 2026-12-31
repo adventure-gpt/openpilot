@@ -927,7 +927,36 @@ class TestMissingSign(unittest.TestCase):
               speeds = np.where(after > 0.0, self.LOW + 1.2 * np.maximum(after, 0.0), np.maximum(car.v + model * T, self.LOW))
             x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
             car.step(replace(known(car.v, x=x, speeds=speeds), a_model=model, lines=tuple(replace(sign, distance=110.0 - car.x) for sign in lines)), model)
-          assert car.rule.hold and 105.0 < car.x < 114.0, (lines, start, away, car.x)
+          # where the map has nothing at all it may go on by ROLL_AWAY_BARE, and no farther: test_out_of_a_lot
+          assert car.rule.hold and 105.0 < car.x < (114.0 if lines else 112.0 + approach.ROLL_AWAY_BARE), (lines, start, away, car.x)
+
+  def test_out_of_a_lot(self):
+    """0x3a 2:52, the exit of a parking lot, nothing on the map: the first guess was 9 m short, the model's place moved on to where the driver stood, and ours
+    stayed. With a line of the map there it does stay, also with a sign that the map only expects"""
+    x, place = (0.0, 12.0, 20.0, 25.0, 33.0, 38.0, 42.0, 60.0), (35.0, 39.0, 46.0, 48.0, 50.0, 53.0, 55.0, 55.0)  # m, as recorded, he stood at 54.9
+    for lines, least, most in (((), 53.0, 57.0), ((Line(0.0, "stopSign", False, True),), 34.0, 50.0)):
+      car = Car(8.2, ONLY["stop"])
+      while car.t < 45.0 and car.x < 80.0 and not car.rule.hold:
+        left, low = float(np.interp(car.x, x, place)) - car.x, 2.2 if car.x < 18.0 else 0.7 if car.x < 21.5 else 1.3  # m/s: once under 1.0, then only rolling
+        speeds, model = np.full(len(T), car.v), 0.0
+        if left > 0.0 and car.v > low:
+          model = -(car.v ** 2 - low ** 2) / (2 * max(left, 0.5))
+          after = T - 2 * left / (car.v + low)
+          speeds = np.where(after > 0.0, low + 1.2 * np.maximum(after, 0.0), np.maximum(car.v + model * T, low))
+        at = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+        car.step(replace(known(car.v, x=at, speeds=speeds), a_model=model, lines=tuple(replace(sign, distance=46.0 - car.x) for sign in lines)), model)
+      assert car.rule.hold and least < car.x < most, (lines, car.x)
+      assert lines or min(car.asked) > -1.6, min(car.asked)
+
+  def test_the_push_leaves_the_model_its_braking(self):
+    """0x3a 6:11: close under the set speed a push of 0.01 m/s^2 took the place of the 0.46 that the model braked with. And none in a bend"""
+    def asked(v: float, model: float, sideways: float = 0.0) -> float:
+      rule = Approach(ONLY["floor"], DT_MDL)
+      w = replace(known(v, a_model=model, x=v * T, speeds=np.full(len(T), v), yaw_rates=np.full(len(T), sideways / v)), v_set=18.0, reach=1000.0)
+      least = [rule.floor(w) for _ in range(100)][-1]
+      return model if least is None else max(model, least)
+    assert asked(17.6, -0.4) < -0.3 and asked(18.0, -0.1) == -0.1
+    assert asked(16.6, 0.0) > 0.35 and asked(15.0, 0.0, 1.8) == 0.0
 
   def test_a_first_guess_from_afar_does_not_stay(self):
     """0c 2:14: from 50 m away the plan's slowest place was 9 m short. Held to that the car stood 12 m before the driver's place, and once more at the line"""

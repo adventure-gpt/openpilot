@@ -274,6 +274,11 @@ def below_engage_speed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.
   return NoEntryAlert(f"Drive above {get_display_speed(CP.minEnableSpeed, metric)} to engage")
 
 
+def pedal_no_entry_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  # WhiskersPilot: what to do. He pressed Resume with the foot still on the brake, it didn't count, and he took the car for driving (0x3a, 4:56)
+  return NoEntryAlert("Foot Off the Brake, Then Set" if CS.brakePressed else "Pedal Pressed", visual_alert=VisualAlert.brakePressed)
+
+
 def below_steer_speed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   return Alert(
     f"Steer Assist Unavailable Below {get_display_speed(CP.minSteerSpeed, metric)}",
@@ -747,8 +752,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.pedalPressed: {
     ET.USER_DISABLE: EngagementAlert(AudibleAlert.disengage),
-    ET.NO_ENTRY: NoEntryAlert("Pedal Pressed",
-                              visual_alert=VisualAlert.brakePressed),
+    ET.NO_ENTRY: pedal_no_entry_alert,
   },
 
   EventName.steerDisengage: {

@@ -231,6 +231,10 @@ SIGN_NEARER = 0.05       # ...this from picture to picture: 2.6 m within 13 m of
 # A plan that only rolls there moves its slowest place on with the car: at a sign that the map lacks (0c 1:08) from 1 m before the driver's place, seen from
 # 30 m away, to 14 m past it, into the cross street. So it may come nearer, but go away by no more than this. A plan that stands for a while may move it
 ROLL_AWAY = 2.0          # m
+# But where the map has no line at all, such as the exit of a parking lot, there is nothing to hold it to: at 0x3a 2:52 the place went on by 8 m to where he
+# stood, and the car braked with 2.2 m/s^2 for the first guess, 9 m short. He pressed the gas
+# On 18 recorded stops of that kind it ended at most 2.3 m past his place, and 5 m nearer to it in two. Not at a sign that the map only expects (0c 1:08)
+ROLL_AWAY_BARE = 9.0     # m
 # From 50 m away the model has been 9 m short, and the car stopped there, too early, and again at the line
 ROLL_NEAR = 30.0         # m, the place counts from here on
 ROLL_STANDS = 0.5        # m/s
@@ -321,8 +325,11 @@ FLOOR_PUSH = ((2.5, 4.5), (0.4, 0.7))  # m/s, m/s^2: at most this, by how much i
 # Bryan's own foot gives 1.0 m/s^2 in the middle from 18 to 35 mph, 0.8 to 50 and 0.7 above, on five drives; openpilot gave 0.3 from 18 to 25 mph
 FLOOR_MORE = ((5.0, 9.0), (0.0, 0.3))
 FLOOR_MORE_AT = ((13.0, 21.0), (1.0, 0.0))
-FLOOR_GAIN = 0.25        # 1/s
-FLOOR_ENOUGH = 0.7       # m/s under it is close enough
+FLOOR_GAIN = 0.5         # 1/s. With 0.25 from 0.7 on it gave 0.1 to 0.2 m/s^2 with 3 to 4 mph missing, and every rise took that: 0x3a 8:20 to 9:15
+FLOOR_ENOUGH = 0.3       # m/s under it is close enough...
+FLOOR_ALL = 0.7          # ...and from here on all of the push counts. In between a share of it, or the smallest push would take away what the model brakes
+FLOOR_BEND = (1.0, 1.6)  # m/s^2 sideways, now or within FLOOR_BEND_SOON: less push, and none at the second. He lets the car be slower in a bend
+FLOOR_BEND_SOON = 2.0    # s
 FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slow it is off at once
 FLOOR_SPEED = 8.0        # m/s. From 5.5 on was tried on 50 recorded minutes: no faster, and it pushed just before braking for turns...
 # ...but from FLOOR_SLOW on where FLOOR_FAR is missing: with 45 mph set the model stayed at 17 mph on an empty road (simulated)
@@ -829,7 +836,12 @@ class Approach:
     soon = max(w.v + max(w.a, 0.0) * UP_LAG, 0.0)
     return max(min(UP_GAS, UP_GAIN * (math.sqrt(2 * UP_BRAKE * max(left - (soon - w.v) * UP_LAG, 0.0)) - soon) - UP_BRAKE), -HARDEST)
 
-  def _stay(self, slowest: float) -> None:
+  def _bare_stop(self, w: World) -> bool:
+    """Whether a stop is being made where the map has nothing, not even a sign that it only expects"""
+    return self.stop_at is not None and self.stop_at < w.reach and not (self.by_sign or self.fixed) and \
+           not any(abs(line.distance - self.stop_at) < MAP_NEAR for line in self._ahead(w))
+
+  def _stay(self, w: World, slowest: float) -> None:
     """Keeps the place of a stop from moving away with a plan that only rolls, unless the map is sure of a sign. A sign that it only expects, as where the road
     ends, is no reason: there it happened"""
     self.full = self.full + 1 if slowest < ROLL_STANDS else 0
@@ -841,7 +853,7 @@ class Approach:
     place = self.odometer + self.stop_at
     self.level = place if self.nearest is None else self.level + SIGN_STEADY * (place - self.level)
     self.nearest = self.level if self.nearest is None else min(self.nearest, self.level)
-    self.stop_at = min(self.stop_at, max(self.nearest + ROLL_AWAY - self.odometer, 0.0))
+    self.stop_at = min(self.stop_at, max(self.nearest + (ROLL_AWAY_BARE if self._bare_stop(w) else ROLL_AWAY) - self.odometer, 0.0))
 
   def _behind_one_that_drives(self, w: World) -> bool:
     """Whether the car ahead drives on, and the map has no line between it and us"""
@@ -934,6 +946,8 @@ class Approach:
         self.by_sign = abs(sign - marked) < MAP_NEAR
       elif marked is not None and self.fixed:
         self.stop_at = max(self._steadied(marked), 0.0)
+      elif self._bare_stop(w) and bare and slowest < STOP_PLANNED and where > self.stop_at and not waved:
+        self.stop_at = self._steadied(where)  # the plan only rolls by now, and it does so farther on
       elif self.demands["sign"].active and sign < STOP_WITHIN:
         # where the model has seen the line that stays the place: the map's, 2 m nearer from one frame to the next, braked with 2.2 m/s^2 just before standing
         if self.stop_at is None or abs(sign - self.stop_at) >= MAP_NEAR:
@@ -943,7 +957,7 @@ class Approach:
       if self.by_sign and at is not None and abs(sign - at) >= MAP_NEAR and any(line.green and abs(line.distance - at) < MAP_NEAR for line in w.lines):
         self.by_sign, self.stop_at = False, at if stops else None
 
-    self._stay(slowest)
+    self._stay(w, slowest)
     if self.stop_at is not None:
       self.go_seen = self.go_seen + 1 if w.v > GIVE_UP_SPEED and slowest > min(GO_PLANNED, 0.8 * w.v) and not self.by_sign else 0
       straight = self._straight_there if self.fixed else self._straight
@@ -1111,11 +1125,14 @@ class Approach:
     self.clear_for += self.dt
     missing = min(target, from_here) - w.v
     most = np.interp(missing, *FLOOR_PUSH) + np.interp(missing, *FLOOR_MORE) * np.interp(w.v, *FLOOR_MORE_AT)
-    wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, most) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
+    wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, most))
     if self.clear_for < FLOOR_CLEAR:
       return None
     self.push = float(np.clip(wanted, self.push - 2 * FLOOR_JERK * self.dt, self.push + (FLOOR_LEFT_JERK if far and left else FLOOR_JERK) * self.dt))
-    return self.push if self.push > 0.0 else None
+    sideways = float(np.abs(w.yaw_rates * w.speeds)[T <= FLOOR_BEND_SOON].max())
+    share = float(np.interp(min(self.feels, w.a_model), FLOOR_FADE, (0.0, 1.0)) * np.interp(missing, (FLOOR_ENOUGH, FLOOR_ALL), (0.0, 1.0)) *
+                  np.interp(sideways, FLOOR_BEND, (1.0, 0.0)))
+    return w.a_model + share * (self.push - w.a_model) if self.push > w.a_model and share > 0.0 else None
 
 
 NO_MAP: tuple = ((), (), 0.0, 0.0)  # lines, bends, reach, limit
