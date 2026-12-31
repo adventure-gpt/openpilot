@@ -289,6 +289,26 @@ class TestStop(unittest.TestCase):
       car.step(world(car.v), 0.5)
     assert car.rule.stop_at is None and car.asked[-1] == 0.5 and car.v > 5.0
 
+  def test_hesitating_at_a_green_light(self):
+    """The model slows down to 5 mph although the camera sees green. Nothing is added to that, unless it plans to stand or something else is there"""
+    signal, sign = Line(40.0, "signal", sure=False), Line(40.0, "stopSign")
+
+    def drive(slowest=2.3, lines=(signal,), **kwargs):
+      car = Car(12.0, Settings(floor=False, calm=False, coast=False))
+      for _ in range(60):
+        x = 12.0 * T * 0.6
+        left = 40.0 - car.x
+        speeds = np.interp(x, [0.0, max(left, 1.0)], [car.v, slowest])
+        car.step(known(car.v, x=x, speeds=speeds, lines=tuple(replace(line, distance=line.distance - car.x) for line in lines), **kwargs), -0.4)
+      return min(car.asked)
+
+    without = drive()
+    self.assertLess(without, -0.8)
+    self.assertEqual(drive(green=lambda distance: True), -0.4)
+    for other in ({"slowest": 0.5}, {"turn": 45.0}, {"busy": True}, {"lines": (sign,)}):
+      with self.subTest(**other):
+        self.assertAlmostEqual(drive(green=lambda distance: True, **other), drive(**other))
+
   def test_one_frame_starts_no_stop(self):
     rule = Approach(Settings(), DT_MDL)
     x, speeds = plan_to_stop(12.0, 30.0)

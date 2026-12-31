@@ -21,6 +21,7 @@ RED_AND_GREEN = "red and green"  # signsd's reason for lights in one group that 
 NEAR = 40.0    # m between the light's line and the place. From afar the camera is off by this much, and wide junctions have their lights far behind the line
 KEPT = 8       # looks, 2 s, that red counts after it was last seen, and a green light after the camera last saw one there of any color
 PASSED = -6.0  # m
+BEHIND = 30.0  # m behind a green light that we drove through that still belong to it: the junction
 
 
 def near(places, distance: float) -> bool:
@@ -32,6 +33,7 @@ class SeenLights:
     self.green: list[tuple[float, int]] = []  # m ahead, looks since. Places whose last clear color was green
     self.red: list[tuple[float, int]] = []
     self.signs: list[float] = []              # m to stop signs that the camera sees and that are for us
+    self.through = math.inf                   # m since the last green light that we drove through
 
   def update(self, sm, v_ego: float, dt: float) -> None:
     """Every frame"""
@@ -40,6 +42,8 @@ class SeenLights:
       self.read(sm[SERVICE])
 
   def drive(self, meters: float) -> None:
+    passed = any(0.0 < place <= meters and self.go(place) for place, _ in self.green)
+    self.through = 0.0 if passed else self.through + meters
     self.green, self.red = ([(place - meters, looks) for place, looks in lights if place - meters > PASSED] for lights in (self.green, self.red))
     self.signs = [place - meters for place in self.signs]
 
@@ -65,3 +69,8 @@ class SeenLights:
     """Is it a green one? Then a stop that was only learned is called off"""
     return (near([place for place, _ in self.green], distance) and not near([place for place, _ in self.red], distance)
             and not near(self.signs, distance))
+
+  def clear(self, distance: float) -> bool:
+    """Is it at a green light, or in the junction behind one? Then nothing is added to what the model brakes there"""
+    behind = distance < BEHIND - self.through and not near([place for place, _ in self.red], distance) and not near(self.signs, distance)
+    return self.go(distance) or behind

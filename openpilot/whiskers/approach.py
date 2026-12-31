@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -136,6 +137,7 @@ PULLS_LEAD = 1.0         # m/s, ...and drives. Without all of that the car would
 PULLS_WITH = 0.3         # m/s^2 that the model has to ask for before it sets off then. There it asked for 0.15
 PULLS_FOR = 4.0          # s that this holds once it has set off: the brakes need 1 s to let go, and the distance to the car ahead can jump meanwhile...
 PULLS_STILL = 0.1        # m/s^2, ...while the model asks for this much and the map has no line within PULLS_BEHIND
+GREEN_TURN = 30.0        # m, a maneuver of the route this close behind the place explains slowing down at a green light
 GIVE_UP_SPEED = 3.0      # m/s, faster than this a stop is called off when the model wants to go...
 GIVE_UP_FRAMES = 10      # ...for this long, as when a light turns green
 GO_PLANNED = 5.0         # m/s, the slowest point of a plan that goes
@@ -393,6 +395,7 @@ class World:
   firm: float = 1.5                 # m/s^2 that a stop may take, and...
   slippery: bool = False            # wipers on and near freezing
   spare: float = 1.0                # s that are kept behind a car that is stopping: driving_mode.py
+  green: Callable[[float], bool] = lambda distance: False  # whether the camera sees a green light there, m ahead: seen_lights.py
 
 
 @dataclass
@@ -630,8 +633,16 @@ class Approach:
     most = int(np.flatnonzero(needs >= 0.9 * needs.max())[-1] if needs.any() else planned.argmin())
     return float(needs.max()), float(x[most]), float(planned[most])
 
+  def _waved(self, w: World, where: float) -> bool:
+    """Whether a slowdown there is only the model's hesitation at a green light: 6 to 11 s of braking down to 13 mph after it had turned, and a stop behind it
+    (simulated). The model may still do it, but nothing is added. Not if it plans to stand, or if there is a turn, a car or a stop sign"""
+    return (w.green(where) and float(w.speeds.min()) > STOP_PLANNED_BARE and not w.busy and not w.leads and w.turn > where + GREEN_TURN
+            and not any(line.kind == "stopSign" and abs(line.distance - where) < MAP_NEAR for line in self._ahead(w)))
+
   def _even(self, w: World) -> float:
     need, where, planned = self._planned(w)
+    if self._waved(w, where):
+      need = 0.0
     if self.on.stop and planned < STOP_PLANNED_MAP and (self._at_line(w, where) or (self.unmapped and self.stop_at is not None)):
       need = self._later(w, need)
     self.doubted = min(self.doubted + self.dt, SURE_AFTER) if need > EVEN_KEEP else max(self.doubted - self.dt, 0.0)
@@ -846,7 +857,11 @@ class Approach:
       # no stop at a line takes this much: the plan slows down for the car ahead. With 10 mph at the slowest that looked like a line, and behind highway
       # traffic that had braked hard and rolled on the car came to a stop
       self.marks.clear()
-    marked = self._marked(w, slowest, where)
+    waved = not self.by_sign and self._waved(w, where)
+    if waved:
+      self.marks.clear()
+      self.stop_at, self.unmapped, self.fixed, self.stop_seen, self.roll_seen = None, False, False, 0, 0
+    marked = self._marked(w, slowest, where) if not waved else None
     near = [speed for distance, speed in w.leads if distance < max(where, 0.0) + LEAD_NEAR_STOP]  # that is the other car's stop, not ours
     settled = self.stop_at is not None and (self.by_sign or self.unmapped)
     line = self.stop_at if settled else marked
@@ -881,7 +896,7 @@ class Approach:
       low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if "signal" in backed and not w.busy else \
             least if bare and not rolls else STOP_PLANNED
       stops = slowest < min(low, STOP_SLOWER * w.v) and (where < BACKED_WITHIN if backed else where < STOP_WITHIN and w.v < STOP_ENTRY)
-      stops = stops and not follows
+      stops = stops and not follows and not waved
       self.stop_seen, self.roll_seen = (self.stop_seen + 1, self.roll_seen + rolls) if stops else (0, 0)
       # the model sees the line itself, the map only knows about where it is: near it, and if the model stands there, the model's place counts
       stands = self.stop_seen - self.roll_seen >= STOP_FRAMES
@@ -1203,7 +1218,7 @@ class PlannerApproach:
       hint=model.leadsV3[0].prob if len(model.leadsV3) else 0.0, follow=follow,
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
       turn=turn, lines=lines, bends=bends, reach=reach, limit=limit, firm=min(stopping.firm, gentle), spare=stopping.spare,
-      slippery=slippery)
+      slippery=slippery, green=self.lights.clear)
 
   def floor(self, sm, v_set: float, follow: float, a_model: float, eased: bool) -> float:
     """The model's request, raised on clear road. Comes first in a frame.
