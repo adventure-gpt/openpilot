@@ -374,6 +374,20 @@ class TestSlower(unittest.TestCase):
     assert asked(12.0, 0.9, leads=((50.0, 5.0),), lead_accels=(-1.0,)) > 0.6
     assert asked(17.0, 0.75) > 0.6, "from fast roads as early as before: the model sees the stop too far away"
 
+  def test_a_car_that_stands_far_ahead_in_town(self):
+    """Drive 00000035, 1:49: at 20 mph it braked from 84 m on for a car at a stop sign, and the driver pressed the gas five times"""
+    def begins(v: float, speed: float = 0.0, **kwargs) -> float:
+      rule = Approach(ONLY["lead"], DT_MDL)
+      for distance in np.arange(150.0, 5.0, -v * DT_MDL):
+        if rule.cap(world(v, leads=((distance, speed),), lead_accels=(0.0,), **kwargs), 0.0) < -0.3:
+          return distance / v
+      return 0.0
+    town = begins(9.0)
+    assert 4.0 < town < 6.0, town
+    assert begins(9.0, slippery=True) > town + 2.0
+    assert begins(9.0, speed=2.5) > town                     # one that still rolls: as before
+    assert begins(17.0) > 7.5, "and on fast roads: there the camera takes it for a car that drives"
+
   def test_once_begun_it_goes_on_below_the_speed_where_it_begins_later(self):
     rule, asked = Approach(ONLY["even"], DT_MDL), []
     for v in np.linspace(17.0, 8.0, 150):
