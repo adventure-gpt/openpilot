@@ -161,8 +161,8 @@ class Virtual:
     return m, x.as_reader()
 
   def same_place(self, x):
-    """Where the driving model slows down, for a light, a bend or cars, is a place on the road, not a number of seconds from the car. Its plan is stretched to it,
-    and what it asks for becomes what that takes from here (after longfix's tm_fix.py). False if it doesn't slow down, or if this car has passed the place."""
+    """Where the driving model slows down, for a light, a bend or cars, is a place on the road, not a number of seconds from the car. Its plan is
+    stretched to it, and what it asks for becomes what that takes from here (after longfix's tm_fix.py). False if it doesn't slow down, or if this car has passed the place."""
     v, d, t = np.maximum(x.velocity.x, 0.), np.maximum.accumulate(x.position.x), np.array(x.position.t)
     i, his, asked = int(v.argmin()), max(self.recorded, .05), float(x.action.desiredAcceleration)
     slow, at = float(v[i]), max(float(d[i]), .1)
