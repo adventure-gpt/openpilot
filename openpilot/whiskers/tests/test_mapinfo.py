@@ -578,6 +578,27 @@ class TestRoute(MapTestCase):
     for north in range(100, 460, 20):
       assert car.drive(60 - 20 * (north - 60) / 440, north, bearing=-3).highway == (0.0, 0.0), north
 
+  def test_a_ramp_that_forks(self):
+    """The straighter branch leads onto the highway, the other one to a street. A set speed that went up before the fork would stay up"""
+    def town() -> Town:
+      town = self.ramp()
+      town.ways[1][0][:] = [town.node(*p) for p in ((60, 0), (60, 60), (50, 300), (40, 500), (0, 600))]
+      town.road((50, 300), (58, 400), (75, 500), (120, 600), highway="motorway_link", oneway="yes")
+      town.road((0, 600.5), (120, 600), (400, 600), name="Elm Street", highway="secondary", maxspeed="30 mph")
+      return town
+    onto = [(60, 60), (50, 300), (40, 500), (0, 600), (0, 2000)]
+    for route in (None, onto):
+      car = self.car(town())
+      before = [car.drive(60 - 10 * (north - 60) / 240, north, bearing=-3, route=route).highway[0] for north in range(80, 300, 20)]
+      assert any(before) == (route is not None), before
+      assert not any(before) or before[-1] > 250
+    beside = [car.drive(50 - 10 * (north - 300) / 200, north, bearing=-3).highway[0] for car in [self.car(town())] for north in range(310, 480, 10)]
+    assert not any(beside[:6]) and beside[-1] > 100, beside
+    car = self.car(town())
+    for x, north, bearing in ((52, 250, -3), (50, 290, -3), (52, 325, 4), (54, 350, 4), (56, 375, 5), (59, 405, 10), (67, 450, 10), (74, 495, 15),
+                              (97, 550, 24)):
+      assert car.drive(x, north, bearing=bearing).highway == (0.0, 0.0), north
+
   def test_an_exit_that_leads_back_onto_the_highway(self):
     """The car was braking for the street at its end"""
     town = Town()

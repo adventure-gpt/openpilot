@@ -313,21 +313,37 @@ def speed_limits(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZO
   return current, 0.0, 0.0
 
 
-def onto_highway(pieces: list[Piece], here: float = 0.0) -> tuple[float, float]:
+def forks(details: md.MapDetails, edge: md.Edge, direction: int) -> bool:
+  """Whether there is more than one way to go on at the end of a ramp's piece"""
+  node, arriving, ways = edge.b if direction > 0 else edge.a, heading_at_end(edge, direction, leaving=False), 0
+  for other in (details.edge(i) for i in details.at(node)):
+    for d in (1, -1):
+      if (other.a if d > 0 else other.b) == node and other.id != edge.id and not (d < 0 and other.one_way) and other.rank != md.SERVICE:
+        ways += abs(turn_between(arriving, heading_at_end(other, d, leaving=True))) <= U_TURN
+  return ways > 1
+
+
+def onto_highway(pieces: list[Piece], here: float = 0.0, details: md.MapDetails | None = None) -> tuple[float, float]:
   """(meters to where the ramp under the car becomes a highway, the limit there in m/s or 0), or zeros where it leads elsewhere or the car is on no ramp.
-  Ramps have no limit on the map as a rule, and the one of the street before them is too slow for a merge."""
+  Ramps have no limit on the map as a rule, and the one of the street before them is too slow for a merge.
+  With details, for a car without a route: not before a fork of the ramp either. At 6 of New England's 2500 ways onto a highway the straighter branch
+  leads there and the other one to a street, and a set speed that went up before it would stay up."""
   ahead = [p for p in pieces if p.end - here > 0.0]
   if not ahead or ahead[0].start - here > 0.0 or not ahead[0].edge.flags & md.LINK:
     return 0.0, 0.0
   after = next((i for i, p in enumerate(ahead) if not p.edge.flags & md.LINK), None)
   if after is None or not highway(ahead[after].edge):
     return 0.0, 0.0
+  # from the piece that the last fix was on: here can be past a fork that the car hasn't been seen behind yet
+  if details is not None and any(forks(details, p.edge, p.direction) for p in pieces if p.end <= ahead[after].start):
+    return 0.0, 0.0
   limits = [p.edge.speed[0 if p.direction > 0 else 1] for p in ahead[after:] if highway(p.edge)]
   return max(ahead[after].start - here, 0.1), next((limit for limit in limits if limit), 0.0)
 
 
 def surely_on(details: md.MapDetails, at: Match, longitude: float, latitude: float, heading: float) -> bool:
-  """Whether no street is so close beside the car's ramp, and going the same way, that it might be on that instead. The highway itself may be."""
+  """Whether no street and no other branch of the ramp is so close beside the car's ramp, and going the same way, that it might be on that instead.
+  The highway itself may be."""
   near = details.near(latitude, longitude, at.lateral + BESIDE)
   scale = np.array([md.METERS_PER_DEGREE * math.cos(math.radians(latitude)), md.METERS_PER_DEGREE])
   starts, ends = (near.start - (longitude, latitude)) * scale, (near.end - (longitude, latitude)) * scale
@@ -337,7 +353,8 @@ def surely_on(details: md.MapDetails, at: Match, longitude: float, latitude: flo
   off = np.where(near.one_way, off, np.minimum(off, 180.0 - off))
   beside = (np.linalg.norm(starts + t[:, None] * along, axis=1) <= at.lateral + BESIDE) & (off <= BESIDE_ANGLE)
   others = (details.edge(int(i)) for i in set(near.edge[beside]) - {at.edge.id})
-  return all(e.flags & md.LINK or highway(e) for e in others)
+  start, end = (at.edge.a, at.edge.b) if at.direction > 0 else (at.edge.b, at.edge.a)
+  return all(highway(e) or (e.flags & md.LINK and (e.b == start or e.a == end)) for e in others)
 
 
 def line_of(pieces: list[Piece]) -> tuple[np.ndarray, np.ndarray]:

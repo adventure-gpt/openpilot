@@ -105,7 +105,7 @@ def along_road(details: md.MapDetails, at: road_ahead.Match, moved: float, shown
   curves = [road_ahead.Curve(c.start - moved, c.end - moved, c.radius, c.heading, c.advisory) for c in found if c.end > moved]
   return Ahead(limit, following, distance, road_ahead.stops_on(pieces, moved), curves[:road_ahead.MAX_CURVES], False, at.edge.name or at.edge.ref,
                details.path.name, min(max(pieces[-1].end - moved, 0.0), road_ahead.HORIZON), (line, distances - moved),
-               highway=road_ahead.onto_highway(pieces, moved))
+               highway=road_ahead.onto_highway(pieces, moved, details))
 
 
 def off_the_line(route: Ahead, road: Ahead) -> Ahead:
