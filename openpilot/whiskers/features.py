@@ -74,10 +74,10 @@ FEATURES: tuple[Feature, ...] = (
     "it, instead of several. Without that press nothing changes. The map can be wrong: look at the number first."),
     default=1, choices=((0, tr_noop("Off")), (1, tr_noop("The limit")), (2, tr_noop("5 over"))), next_drive=True),
   Feature("WhiskersAutoSetSpeed", Place.DRIVING, tr_noop("Set Speed Follows the Limit"), tr_noop(
-    "When the speed limit on the map changes, the set speed becomes the new limit plus the number below. What you set with + and - stays until the next " +
-    "change. On a ramp onto a highway it goes up after the last tight curve. A much lower limit, or a highway's while you are much slower, is only " +
-    "offered at first, unless you follow a route. The map can be wrong, and it can miss work zones: watch the signs. Needs WhiskersPilot's gas and " +
-    "brake and the map on this device."), default=True, next_drive=True),
+    "When the speed limit on the map changes, the set speed becomes the new limit plus the number below. What you choose with Set, + or - stays until " +
+    "the next change, and while you choose to drive well below the limit, new ones are only offered. On a ramp onto a highway it goes up after the last " +
+    "tight curve. A much lower limit, or a highway's while you are much slower, is only offered at first, unless you follow a route. The map can be " +
+    "wrong, and it can miss work zones: watch the signs. Needs WhiskersPilot's gas and brake and the map on this device."), default=True, next_drive=True),
   Feature("WhiskersLimitOver", Place.DRIVING, tr_noop("Over or Under the Limit"), tr_noop(
     "For Set Speed Follows the Limit: how much is added to the limit, in mph, or km/h with metric units. 0 is the limit itself."),
     default=5, choices=((-5, "-5"), (0, "0"), (3, "+3"), (5, "+5"), (7, "+7"), (10, "+10"), (15, "+15")), next_drive=True),
