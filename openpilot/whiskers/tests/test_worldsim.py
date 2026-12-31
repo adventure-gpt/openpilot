@@ -211,6 +211,17 @@ class TestGeometry(unittest.TestCase):
 
 
 class TestCar(unittest.TestCase):
+  def test_the_car_pulls_as_weakly_as_the_real_one(self):
+    def after(v: float, accel: float, seconds: float, gas: bool = False) -> Ego:
+      ego = Ego(Pose(0, 0, 0), v, 0.0, Differences())
+      for _ in range(round(seconds * 100)):
+        ego.step(accel, 0.0, gas)
+      return ego
+    self.assertEqual(after(0.0, 0.4, 5.0).v, 0.0)  # too little gas to move it
+    self.assertAlmostEqual(after(0.0, 1.0, 1.5).a, 0.74, delta=0.04)
+    self.assertAlmostEqual(after(20.0, 1.0, 2.0).a, 0.92, delta=0.03)
+    self.assertAlmostEqual(after(0.0, 0.4, 2.0, gas=True).a, 1.4, delta=0.05)  # the driver's foot goes as far down as it takes
+
   def test_brakes_and_stands(self):
     ego = Ego(Pose(0, 0, 0), 20.0, 0.0, Differences())
     for _ in range(1200):
