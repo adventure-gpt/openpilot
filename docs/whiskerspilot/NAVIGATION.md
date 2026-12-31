@@ -86,6 +86,9 @@ Both are used, each for what it is better at, and either one works without the o
 | Search | Mapbox: businesses too | Addresses from the details file |
 | Arrival time | Corrected every 4 minutes for today's traffic | From when the route was made |
 
+The arrival time and the time left stay as they are until they are 20 s past their minute, on the 3X and on the phone page. Before, the arrival time went
+back and forth near a full minute: 153 times in 127 recorded minutes with a route. On five recorded trips it was right to 1 or 2 minutes, as long as the route was followed.
+
 ### Why Mapbox comes first
 
 Compared on 2026-12-28 on 35 trips between public town centers in New England, 2,538 km, with the free router (Valhalla, OpenStreetMap):

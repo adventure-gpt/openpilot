@@ -132,6 +132,9 @@ function list(node, places) {
     button.onclick = () => go(p); li.append(button); return li;
   }));
 }
+// the minute of the arrival stays until it is clearly another one, as on the 3X: it went back and forth near a full minute
+let arrival = 0;
+const steady = at => arrival && at >= arrival - 20e3 && at < arrival + 80e3 ? arrival : arrival = Math.floor(at / 60e3) * 60e3;
 let places = '';
 function render() {
   const { destination, instruction, route, favorites, recents, enabled, model, mapbox } = state;
@@ -139,7 +142,7 @@ function render() {
   $('actions').hidden = !destination;
   if (!destination) { $('state').textContent = 'No destination'; $('title').textContent = 'Where to?'; $('detail').textContent = enabled ? '' : 'Navigation is turned off on the device.'; }
   else if (instruction) {
-    const eta = new Date(Date.now() + instruction.timeRemaining * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const eta = new Date(steady(Date.now() + instruction.timeRemaining * 1000)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     $('state').textContent = `To ${label(destination)}`;
     $('title').textContent = `${distance(Math.max(0, instruction.distance))}: ${instruction.text || instruction.type}`;
     $('detail').textContent = `${Math.max(1, Math.round(instruction.timeRemaining / 60))} min, ${distance(instruction.distanceRemaining)}, arrive ${eta}. ` +
