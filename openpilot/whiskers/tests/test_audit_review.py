@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from openpilot.tools.whiskers.audit import faults, hands, quality, review, short, silent
+from openpilot.tools.whiskers.audit import faults, hands, quality, review, short, silent, tomorrow
 from openpilot.tools.whiskers.audit.drive import Drive
 from openpilot.tools.whiskers.audit.full import C_NAMES, R_NAMES
 
@@ -352,6 +352,30 @@ class TestReview(unittest.TestCase):
     d = self.drive(np.full(2400, 15.0), notes=notes)
     self.assertEqual([f["at"] for f in faults.find(d) if f["kind"] == "marked by the driver"], ["0:40.0"])
     self.assertEqual([f["at"] for f in faults.find(d) if f["kind"] == "the 3X marked"], ["0:50.0"])
+
+  def test_the_next_version_on_todays_drive(self):
+    """The plan of a new version beside the one that drove: only real differences while the car drove itself, and every pedal of the driver"""
+    n = int(60 / DT)
+    t, at = np.arange(n) * DT, lambda a, b: slice(int(a / DT), int(b / DT))
+    D = {c: np.zeros(n) for c in tomorrow.KEPT} | {c: np.full(n, "nothing", dtype="<U12") for c in tomorrow.KEPT if c.endswith(("_by", "_src"))}
+    D |= {"t": t, "v": np.full(n, 30.), "set": np.full(n, 110.), "ld": np.full(n, np.nan)}
+    D |= {c: np.zeros(n, bool) for c in ("gas", "brake", "new_stop", "old_stop")}
+    D["on"] = np.ones(n, bool)
+    D["new"][at(10, 13)], D["new_by"][at(10, 13)] = -1., "mergeRoom"
+    for pedal, a, b in (("brake", 20, 21), ("gas", 30, 32), ("gas", 32.4, 33), ("gas", 45, 46)):
+      D[pedal][at(a, b)] = True
+    D["on"][at(30, 33)] = D["on"][at(40, 50)] = False
+    D["new"][at(30, 33)] = -2.  # his foot is on the gas: no difference that counts
+    self.assertEqual([(p, round(a), round(s)) for p, a, s in tomorrow.pedals(D)], [("brake", 20, 1), ("gas", 30, 3)])
+    with tempfile.TemporaryDirectory() as folder:
+      np.savez(os.path.join(folder, "plan.npz"), **D)
+      with mock.patch("builtins.print") as said:
+        tomorrow.changes(mock.Mock(out=os.path.join(folder, "plan.npz"), least=.25))
+    said = "\n".join(" ".join(str(x) for x in c.args) for c in said.call_args_list)
+    self.assertIn("brakes harder or eases off more: 1\n   0:10.0 to  0:13.0  67 mph", said)
+    self.assertIn("another reason: 1", said)
+    self.assertIn("goes faster or brakes less: 0", said)
+    self.assertIn("nobody ahead", said)
 
   def test_the_report(self):
     other = speeds(300, (0, 15), (20, 15), (30, 0), (300, 0))

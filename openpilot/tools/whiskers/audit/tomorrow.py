@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""tomorrow.py: what would the version that comes next have done on the drive of today?
+
+  run OUT.npz SETTINGS.json FILES FIRST LAST      the tree's own radard and planner over minutes FIRST to LAST of a recorded drive (full logs, folder
+                                                  FILES/MINUTE/rlog.zst). The car goes as it went, only the plan is new.
+  run ... --from SECOND --for SECONDS             from that second of the drive on a virtual car does what the plan asks, without the driver's feet.
+                                                  Others drive as recorded. --off A,B switches settings off, to see which one makes the difference.
+  changes OUT.npz                                 where the new plan differs from the one that drove, with the reason that each of them named
+  feet OUT.npz [MOMENTS.json]                     every time the driver took a pedal while engaged, and what the two plans asked for just before
+  alone OUT.npz MOMENTS.json RUNS                 those moments beside the virtual car, runs in RUNS/NUMBER.npz
+
+SETTINGS.json is {name: value} as in the car. Take them from a record's initData, without tokens and keys: this file only wants the switches.
+A drive has 80 minutes in about 6 on one core. "run" needs Linux and a built tree of that version on PYTHONPATH, the others only numpy.
+What it can't show: the pictures are those of the drive as it went. A virtual car that is much slower or faster than the recorded one sees a road that is
+too far on: trust its first 10 to 15 seconds. Steering is as recorded. A plan that hardly differs in 80 minutes is no proof that nothing changed: look at
+the places where something had to change."""
+
+import argparse
+import json
+import os
+import sys
+import time
+import traceback
+
+import numpy as np
+
+MPH = 2.237
+KEPT = ("t v a set on gas brake new new_stop new_src new_by old old_stop old_src old_by ld lv old_ld old_lv model").split()
+NOT_FED = {"can", "sendcan", "radarState", "initData", "carParams", "narrowRoadEncodeIdx"}
+MOVED = {"carState", "modelV2", "radarTracks", "selfdriveState", "controlsState", "carControl"}
+ANSWERS = .4  # s until the car does what is asked, as measured on the Sonata
+
+
+class Otherwise(dict):
+  def __init__(self, default):
+    super().__init__()
+    self.default = default
+
+  def __missing__(self, key):
+    return self.default
+
+
+class Feed:
+  """A SubMaster out of a log. What wasn't logged yet is an empty message that never came."""
+  LISTS = {"pandaStates", "onroadEvents"}
+
+  def __init__(self, new_message):
+    self.new_message, self.data, self.frame = new_message, {}, 0
+    self.updated, self.valid, self.alive, self.seen, self.freq_ok = (Otherwise(False) for _ in range(5))
+    self.logMonoTime, self.recv_frame, self.recv_time = Otherwise(0), Otherwise(-1), Otherwise(0.)
+
+  def __getitem__(self, kind):
+    if kind not in self.data:
+      self.data[kind] = getattr(self.new_message(kind, 0) if kind in self.LISTS else self.new_message(kind), kind)
+    return self.data[kind]
+
+  def put(self, kind, message, ns, valid=True):
+    self.data[kind] = message
+    self.updated[kind] = self.alive[kind] = self.seen[kind] = self.freq_ok[kind] = True
+    self.valid[kind], self.logMonoTime[kind], self.recv_frame[kind], self.recv_time[kind] = valid, ns, self.frame, ns * 1e-9
+
+  def all_checks(self, *_args, **_kwargs):
+    return True
+
+  all_alive = all_valid = all_freq_ok = all_checks
+
+
+class Sent:
+  def __init__(self):
+    self.last = {}
+
+  def send(self, kind, message):
+    self.last[kind] = getattr(message, kind)
+
+
+class Virtual:
+  """The car without the driver's feet: everything that was measured from the recorded one is moved to where this one is."""
+  def __init__(self, now, cs, set_speed):
+    self.t, self.v, self.a, self.recorded, self.goal, self.set = now, cs.vEgo, cs.aEgo, cs.vEgo, cs.aEgo, set_speed
+    self.ahead = 0.  # m before the recorded car
+
+  def moved(self, kind, message, now):
+    m = message.as_builder()
+    x = getattr(m, kind)
+    if kind == "carState":
+      h = min(now - self.t, .05)
+      self.a += (self.goal - self.a) * h / ANSWERS
+      self.v = max(self.v + self.a * h, 0.)
+      self.ahead += (self.v - x.vEgo) * h
+      self.t, self.recorded = now, x.vEgo
+      x.vEgo, x.aEgo, x.gasPressed, x.brakePressed, x.vCruise, x.standstill = self.v, self.a, False, False, self.set, self.v < .05
+      x.cruiseState.enabled = True
+    elif kind == "selfdriveState":
+      x.enabled = x.active = True
+      x.state = "enabled"
+    elif kind == "controlsState":
+      x.longControlState = "pid"
+    elif kind == "carControl":
+      x.enabled = x.longActive = True
+    elif kind == "radarTracks":
+      for q in x.points:
+        q.dRel, q.vRel = max(q.dRel - self.ahead, .1), q.vRel + self.recorded - self.v
+    else:
+      for q in x.leadsV3:
+        if len(q.x):
+          q.x = [d - self.ahead for d in q.x]
+      more = self.v - self.recorded
+      x.velocity.x = [max(v + more, 0.) for v in x.velocity.x]
+      x.position.x = [d + more * t for d, t in zip(x.position.x, x.position.t, strict=True)]
+    return m, x.as_reader()
+
+
+def put_settings(params, settings):
+  refused = []
+  for name, value in settings.items():
+    try:
+      params.put(name, value, block=True)
+    except Exception:
+      try:
+        params.put_bool(name, bool(value), block=True)
+      except Exception as e:
+        refused.append(f"{name}: {type(e).__name__}")
+  return refused
+
+
+def run(args):
+  from openpilot.cereal import messaging
+  from openpilot.common.params import Params
+  from openpilot.common.prefix import OpenpilotPrefix
+  from openpilot.selfdrive.controls import radard
+  from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
+  from openpilot.tools.lib.logreader import LogReader
+  from openpilot.whiskers import features
+
+  settings = json.load(open(args.settings))
+  settings.update({name: False for name in args.off.split(",") if name})
+  with OpenpilotPrefix():
+    params = Params()
+    print("settings that this version doesn't take:", put_settings(params, settings) or "none", flush=True)
+    feed, sent, recorded, failed, rows = Feed(messaging.new_message), Sent(), {}, {}, []
+    radar = planner = virtual = None
+    set_speed, clock, now_ns, began = 0., time.monotonic, [None], time.monotonic()
+    time.monotonic = lambda: now_ns[0] * 1e-9 if now_ns[0] else clock()  # rules that wait some seconds wait the drive's seconds
+    for minute in range(args.first, args.last + 1):
+      path = os.path.join(args.files, str(minute), "rlog.zst")
+      if not os.path.exists(path):
+        print("no full log of minute", minute, flush=True)
+        continue
+      messages = sorted(LogReader(path, sort_by_time=False), key=lambda m: m.logMonoTime)
+      # Not the first message: some at the beginning of a file are minutes old
+      began_ns = next((m.logMonoTime for m in messages if m.which() == "modelV2"), 0)
+      if planner is None:
+        CP = next((m.carParams for m in messages if m.which() == "carParams"), None)
+        if CP is None:
+          raise SystemExit(f"minute {minute} has no carParams, begin with another one")
+        params.put("CarParams", CP.as_builder().to_bytes(), block=True)
+        radar = radard.RadarD(CP.radarDelay, second_witness=features.on(params, "WhiskersSecondWitness"),
+                              crawl_seen=features.on(params, "WhiskersCrawlSeen"))
+        planner = LongitudinalPlanner(CP)
+        print("reasons that can slow it:", *planner.slowdowns.sources, flush=True)
+      for m in messages:
+        kind, now_ns[0] = m.which(), m.logMonoTime
+        if kind in ("longitudinalPlan", "whiskersSpeedPlan", "radarState"):
+          recorded[kind] = getattr(m, kind)
+        if kind in NOT_FED:
+          continue
+        now = minute * 60 + (m.logMonoTime - began_ns) * 1e-9
+        if args.start is not None and now > args.start + args.seconds:
+          break
+        if virtual is not None and kind in MOVED:
+          m, message = virtual.moved(kind, m, now)
+        else:
+          message = getattr(m, kind)
+          if kind == "carState":
+            set_speed = message.vCruise if 20 < message.vCruise < 200 else set_speed
+            if args.start is not None and now >= args.start:
+              virtual = Virtual(now, message, set_speed)
+        feed.put(kind, message, now_ns[0], m.valid)
+        if kind != "modelV2":
+          continue
+        feed.frame += 1
+        radar.update(feed, feed["radarTracks"])
+        feed.put("radarState", radar.radar_state, now_ns[0])
+        try:
+          planner.update(feed)
+          planner.publish(feed, sent)
+        except Exception as e:
+          what = f"{type(e).__name__}: {str(e)[:150]}"
+          failed[what] = failed.get(what, 0) + 1
+          if failed[what] == 1:
+            traceback.print_exc()
+          continue
+        new, old = sent.last["longitudinalPlan"], recorded.get("longitudinalPlan")
+        if virtual is not None:
+          virtual.goal = float(new.aTarget)
+        by = [str(getattr(p, "slowedBy", "")) for p in (sent.last.get("whiskersSpeedPlan"), recorded.get("whiskersSpeedPlan"))]
+        leads = [r.leadOne if r is not None else None for r in (feed["radarState"], recorded.get("radarState"))]
+        leads = [x for l in leads for x in ((l.dRel, l.vLead) if l is not None and l.present else (np.nan, np.nan))]
+        cs = feed["carState"]
+        rows.append((now, cs.vEgo, cs.aEgo, cs.vCruise, bool(feed["carControl"].longActive), cs.gasPressed, cs.brakePressed,
+                     new.aTarget, new.shouldStop, str(new.longitudinalPlanSource), by[0],
+                     old.aTarget if old else np.nan, old.shouldStop if old else False, str(old.longitudinalPlanSource) if old else "", by[1],
+                     *leads, float(message.action.desiredAcceleration)))
+        feed.updated = Otherwise(False)
+      print("minute", minute, len(rows), "pictures", f"{clock() - began:.0f} s", failed or "", flush=True)
+    time.monotonic = clock
+  np.savez_compressed(args.out, **{c: np.array([r[i] for r in rows]) for i, c in enumerate(KEPT)})
+  if failed:
+    raise SystemExit(f"the planner failed: {failed}")
+
+
+def clock_time(t):
+  return f"{int(t // 60)}:{t % 60:04.1f}"
+
+
+def load(path):
+  z = np.load(path)
+  _, keep = np.unique(np.round(z["t"], 2), return_index=True)
+  return {c: z[c][keep] for c in z.files}
+
+
+def stretches(t, mask, least, apart=1.5):
+  at = np.flatnonzero(mask)
+  if not len(at):
+    return []
+  cut = np.flatnonzero(np.diff(t[at]) > apart)
+  return [(a, b) for a, b in zip(at[np.r_[0, cut + 1]], at[np.r_[cut, len(at) - 1]], strict=True) if t[b] - t[a] >= least]
+
+
+def reasons(names):
+  return "/".join(sorted(set(names.tolist()) - {"nothing", ""})) or "-"
+
+
+def ahead(D, k):
+  return "nobody ahead" if np.isnan(D["ld"][k]) else f"ahead {D['ld'][k]:.0f} m {D['lv'][k] * MPH:.0f} mph"
+
+
+def changes(args):
+  D = load(args.out)
+  t, d = D["t"], D["new"].astype(float) - D["old"].astype(float)
+  on = D["on"] & ~D["gas"] & ~D["brake"] & np.isfinite(d)
+  same = [f"to {x} m/s2 in {(abs(d[on]) < x).mean():.0%}" for x in (.01, .1)]
+  print(f"{on.sum() / 1200:.1f} of {len(t) / 1200:.1f} minutes engaged, the same", ", ".join(same))
+  for title, mask, least in (("brakes harder or eases off more", on & (d < -args.least) & (D["v"] > .1), .3),
+                             ("goes faster or brakes less", on & (d > args.least) & (D["v"] > .1), .3),
+                             ("stops, or doesn't any more", on & (D["new_stop"] != D["old_stop"]), .3),
+                             ("another reason", on & (D["new_by"] != D["old_by"]), .5)):
+    found = stretches(t, mask, least)
+    print(f"\n{title}: {len(found)}")
+    for a, b in found:
+      r, k = slice(a, b + 1), a + int(np.argmax(abs(d[a:b + 1])))
+      print(" | ".join((f"  {clock_time(t[a]):>7} to {clock_time(t[b]):>7} {D['v'][k] * MPH:3.0f} mph, set {D['set'][k] / 1.609:3.0f}",
+                        f"plan {D['old'][k]:5.2f} -> {D['new'][k]:5.2f}, the model alone {D['model'][k]:5.2f}",
+                        *(f"{reasons(D['old' + x][r])} -> {reasons(D['new' + x][r])}" for x in ("_by", "_src")), ahead(D, k))))
+
+
+def pedals(D):
+  """(gas or brake, second, for how long) whenever the driver took a pedal while the car drove itself."""
+  t, out = D["t"], []
+  for pedal in ("brake", "gas"):
+    for a, b in stretches(t, D[pedal], 0., apart=.8):
+      if a > 0 and t[a] - t[a - 1] < 1 and D["on"][max(a - 20, 0):a].mean() > .7:
+        out.append((pedal, float(t[a]), float(t[b] - t[a])))
+  return sorted(out, key=lambda e: e[1])
+
+
+def feet(args):
+  D = load(args.out)
+  found = pedals(D)
+  for number, (pedal, at, long) in enumerate(found):
+    i, j = np.searchsorted(D["t"], [at, at + long])
+    after = D["v"][min(j, len(D["v"]) - 1)] * MPH
+    print(f"{number:3d} {pedal:5s} {clock_time(at):>7} for {long:4.1f} s, {D['v'][i] * MPH:3.0f} -> {after:3.0f} mph, set {D['set'][i] / 1.609:3.0f}",
+          f"asked before {D['old'][i - 1]:5.2f}, new {D['new'][i - 1]:5.2f}", ahead(D, i), sep=" | ")
+  if args.moments:
+    json.dump(found, open(args.moments, "w"))
+
+
+def speed(D, at):
+  return D["v"][int(np.argmin(abs(D["t"] - at)))] * MPH
+
+
+def alone(args):
+  D = load(args.out)
+  for number, (pedal, at, long) in enumerate(json.load(open(args.moments))):
+    path = os.path.join(args.runs, f"{number}.npz")
+    if not os.path.exists(path):
+      print(f"{pedal:5s} {clock_time(at):>7} no run")
+      continue
+    N = load(path)
+    r, q = (D["t"] >= at - 1) & (D["t"] < at + 13), N["t"] >= at - 1
+    gap = np.where(np.isnan(N["ld"][q]), np.inf, N["ld"][q]) / np.maximum(N["v"][q], 1)
+    gap = gap[N["v"][q] > 3]
+    print(f"{pedal:5s} {clock_time(at):>7} {long:4.1f} s",
+          f"driver {speed(D, at):3.0f}, 5 s on {speed(D, at + 5):3.0f}, 12 s on {speed(D, at + 12):3.0f} mph, hardest {-D['a'][r].min():.2f}",
+          f"alone {speed(N, at + 5):3.0f}, {speed(N, at + 12):3.0f} mph, hardest {-N['a'][q].min():.2f}, nearest {gap.min() if len(gap) else np.inf:.1f} s",
+          reasons(N["new_by"][q]), sep=" | ")
+
+
+def main():
+  parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+  what = parser.add_subparsers(dest="what", required=True)
+  p = what.add_parser("run")
+  for name in ("out", "settings", "files"):
+    p.add_argument(name)
+  p.add_argument("first", type=int)
+  p.add_argument("last", type=int)
+  p.add_argument("--from", dest="start", type=float)
+  p.add_argument("--for", dest="seconds", type=float, default=15.)
+  p.add_argument("--off", default="")
+  p.set_defaults(do=run)
+  p = what.add_parser("changes")
+  p.add_argument("out")
+  p.add_argument("--least", type=float, default=.25)
+  p.set_defaults(do=changes)
+  p = what.add_parser("feet")
+  p.add_argument("out")
+  p.add_argument("moments", nargs="?")
+  p.set_defaults(do=feet)
+  p = what.add_parser("alone")
+  for name in ("out", "moments", "runs"):
+    p.add_argument(name)
+  p.set_defaults(do=alone)
+  args = parser.parse_args()
+  args.do(args)
+
+
+if __name__ == "__main__":
+  sys.exit(main())
