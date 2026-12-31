@@ -163,7 +163,7 @@ def again(drive: Drive, truth: list[dict], speed: float, use_map: bool = True, l
     if fresh or now - sent > 0.24:
       sent = now
       stops = signs.decide(sm, now)
-      told.tell('whiskersRoadSigns', Box(stops=[Box(id=s.id, action=s.action, kind=s.kind, distance=s.place - signs.odometer, onMap=s.on_map,
+      told.tell('whiskersRoadSigns', Box(stops=[Box(id=s.id, action=s.action, kind=s.kind, lamp=s.lamp, distance=s.place - signs.odometer, onMap=s.on_map,
                                                     camera=s.camera, why=s.why) for s in stops]))
     planned = min((speed - v) * 0.5, 1.0)
     want = source.update(told, v, a, planned)

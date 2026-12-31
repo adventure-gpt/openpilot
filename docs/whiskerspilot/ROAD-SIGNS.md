@@ -56,7 +56,8 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
 ## What keeps a wrong one harmless
 
 - It only ever makes the plan slower. At most 2.2 m/s² for what the camera sees, 1.7 for what only the map says, and never at once: the brakes take a
-  second and a half to get there. In the last 60 to 40 m before a light that is red, not yellow, it may be 2.8: running it is worse.
+  second and a half to get there. In the last 60 to 40 m before a light that is red, not yellow, it may be 3.4 and
+  come on twice as fast if the stop needs it: running it is worse, and so is a stop that ends in the junction.
 - A stop that would take more than that isn't begun. Only if it is nearly enough, and camera and map agree or the light is red, the car brakes all the same
   and at worst crosses the line slower. Stop Ahead Warning speaks up in both cases. A red light's place is often told too near from afar: before 2026-12-30 the
   car therefore drove through some at full speed that it could have stopped for (WhiskersSim, 45 mph, 115 m ahead). Never driven.

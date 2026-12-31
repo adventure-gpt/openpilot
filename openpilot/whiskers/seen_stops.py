@@ -29,10 +29,11 @@ HARDEST = 2.2
 ALONE = 1.7
 TOO_LATE = 1.1       # times the hardest: a stop that takes more isn't begun...
 TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree, or for a red light: from afar the place is often told too near, and crossing slower is better
-HARDEST_LIGHT = 2.8  # m/s^2, for a red light that the camera sees, when it is...
+HARDEST_LIGHT = 3.4  # m/s^2, for a red light that the camera sees, when it is...
 LIGHT_NEAR = (40.0, 60.0)  # ...m away: by then its distance is known, and running it is worse than firm brakes
 DELAY = 1.0          # ...counting the s at full speed that are lost until the car brakes as hard as it may: half of the ramp, and the car's own delay
 JERK_ON, JERK_OFF = 1.5, 2.0  # m/s^3
+JERK_ON_RED = 3.0    # before a red light that takes more than HARDEST: with less, a late stop ends in the middle of the junction
 SLOW_SPEED = 4.5     # m/s, about 10 mph, past a sign of the map's that the camera doesn't see
 AGREED = 0.25        # s that a reason has to last, and...
 GONE = 0.45          # ...how long it may be gone
@@ -177,7 +178,8 @@ class SeenStops:
     wanted = -min(need, hardest)
     if self.accel is None:
       self.accel = min(planned, max(a_ego, -0.5))
-    step_on, step_off = JERK_ON * self.dt, JERK_OFF * self.dt
+    firm = self.active.red and need > self.active.hardest
+    step_on, step_off = (JERK_ON_RED if firm else JERK_ON) * self.dt, JERK_OFF * self.dt
     self.accel = float(np.clip(wanted, min(self.accel, max(planned, wanted)) - step_on, self.accel + step_off))
     return self.accel
 
