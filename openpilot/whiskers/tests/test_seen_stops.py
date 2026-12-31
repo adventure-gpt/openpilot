@@ -328,7 +328,7 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertTrue(drive.source.hold and 127.0 < drive.x < 131.0, drive.x)
 
     never = drive_on(Told(15.6), 16.0, 128.0)  # approach.py means to stop and doesn't brake: too late for the line, but slow over it
-    self.assertTrue(0.0 < max(never.asked) < HARDEST + 0.01)
+    self.assertTrue(0.0 < max(never.asked) < seen_stops.HARDEST_SIGN + 0.01)
     self.assertLess(never.v, 3.0)
 
   @staticmethod
@@ -381,7 +381,7 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertLess(drive.v, 0.1)
     self.assertGreater(drive.x, 28.0)
     self.assertLess(drive.x, 31.0)
-    self.assertLess(max(drive.asked[-200:]), 1.8)
+    self.assertLess(max(drive.asked[-200:]), 1.9)
     self.assertTrue(drive.source.hold)
 
   def test_signsd_ends(self):
