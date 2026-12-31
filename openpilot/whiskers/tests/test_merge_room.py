@@ -81,23 +81,23 @@ class Highway:
     return min(v for _, v, *_ in self.log) / MPH
 
 
-def several(cars, seconds=16.0, v=68 * MPH, on=True):
+def several(cars, seconds=16.0, v=68 * MPH, starts=(7.0, 7.0)):
   """Ours beside a ramp's lane that has just begun. cars: [(m ahead, speed over the time, when it starts to come over)]. The rule's own numbers, without
-  messages: [(t, our speed, the acceleration it wants, [m ahead of each])]"""
+  messages: [(t, our speed, the acceleration it wants, [m ahead of each])]. starts: m to the right of each at first"""
   rule, at, out, a = Merging(DT_MDL), [ahead for ahead, *_ in cars], [], 0.0
   for i in range(round(-4.0 / DT_MDL), round(seconds / DT_MDL)):
     t = i * DT_MDL
     points = []
     for k, (_, speed, over) in enumerate(cars):
       now = float(np.interp(t, *speed)) * MPH
-      right = float(np.interp(t, [0.0, 2.0, over, over + 3.0], [7.0, 3.6, 3.6, 0.0]))
+      right = float(np.interp(t, [0.0, 2.0, over, over + 3.0], [starts[k], 3.6, 3.6, 0.0]))
       if t >= 0.0:
         at[k] += (now - v) * DT_MDL
         if at[k] > 2.0:
           points.append((k, at[k], right, now))
     ramp = rule.watch(v, 1.8, 4.6 if t < 0.0 else 7.0, 0.95, points)
     wants = rule.update(v, ramp, min([x for (*_, over), x in zip(cars, at, strict=True) if t > over + 2.0 and x > 0.0], default=np.inf))
-    a += ((wants if wants is not None and on else 0.0) - a) * DT_MDL / 0.5
+    a += ((wants or 0.0) - a) * DT_MDL / 0.5
     v += a * DT_MDL
     out.append((t, v, wants, list(at)))
   return out
@@ -220,6 +220,14 @@ class TestWithThePlanner(OpenpilotTestCase):
     past = next(t for t, _, _, at in drive if at[1] < -9.6)  # our rear bumper is past its front
     assert past < 8.0 and not [t for t, _, wants, _ in drive if wants is not None and t < past]
     assert [t for t, _, wants, _ in several([far]) if wants is not None and t < 2.0], "without the nearer one it eases off at once"
+
+  def test_not_beside_a_nearer_one_that_is_still_on_the_ramp(self):
+    """The same scene with the real driving model: the nearer one was 8 m to the right when it eased off for the other"""
+    far, near = (62.0, ([0.0, 7.0], [52.0, 60.0]), 5.0), ([0.0, 8.0], [52.0, 58.0])
+    for ahead in (23.0, 26.0, 29.0):
+      drive = several([far, (ahead, near, 9.0)], starts=(6.5, 10.0))
+      comes_over = next(at[1] for t, _, _, at in drive if t > 10.0)
+      assert comes_over < -9.6 or comes_over > 8.0, (ahead, comes_over)
 
   def test_a_nearer_one_that_we_hardly_pass_changes_nothing(self):
     drive = several([(70.0, ([0.0], [52.0]), 6.0), (24.0, ([0.0], [65.0]), 6.0)])
