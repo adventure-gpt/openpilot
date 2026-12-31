@@ -268,7 +268,7 @@ class TestStands(unittest.TestCase):
         self.assertIsNone(self.radar_since)
 
   def test_not_before_it_is_sure(self):
-    self.approach(frames=STANDS_FRAMES - 1)
+    self.approach(frames=OLD_ENOUGH - 1)
     self.assertIsNone(self.radar_since)
 
   def test_the_model_changes_to_another_car(self):
@@ -298,7 +298,7 @@ class TestAlone(unittest.TestCase):
     lead = self.approach()
     self.assertAlmostEqual(lead.dRel, self.gap, places=1)
     self.assertAlmostEqual(lead.vLead, 0.0, places=3)
-    self.assertLessEqual(self.since, STANDS_FRAMES + 1)
+    self.assertLessEqual(self.since, OLD_ENOUGH)
     self.assertFalse(self.approach(on=False).radar)
 
   def test_no_hard_braking_while_the_model_is_unsure(self):

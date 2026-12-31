@@ -65,9 +65,10 @@ STANDS_SLOWER = 0.8    # the model has to see the car slower than this share of 
 ALONE_FRAMES = 3       # that the radar has no moving object in our lane
 ALONE_ABOVE = 13.0     # m/s of our own, slower wasn't looked at
 ALONE_SURE = 0.4       # the model's certainty. From then on HINT is enough: in the dark it goes up and down for half a second
-ALONE_SLOWER = 1.0     # the model has to see the car slower than this share of our speed...
+ALONE_SLOWER = 1.0     # the model has to see the car slower than this share of our speed, but driving: one that it sees standing it has at the right place...
 ALONE_NEAREST = 0.5    # ...and the object may be this much nearer than the model says
 RUSH_FRAMES = 6        # 0.3 s
+RUSHES = 1.2           # times our speed. The distance to a standing car that the model has right falls with 1.0
 ALONE_SIDE = 2.6       # m, a moving object this close to the middle of the path is a car in our lane. Then the model may mean that one, or something between
                        # two of them: drive 00000020, 77:55, a car left our lane at 52 m, the next was at 143 m, the model said 103 m, and a bridge was there.
                        # And what a car ahead has just passed isn't in the way
@@ -137,7 +138,7 @@ class Rushes:
     elif lead.radarTrackId != self.track:
       self.track = -1
       if v_ego > ALONE_ABOVE and lead.dRel < d_model + 5.0 and len(self.distances) > RUSH_FRAMES and \
-         -float(np.polyfit(np.arange(len(self.distances)) * DT_MDL, self.distances, 1)[0]) > v_ego:
+         -float(np.polyfit(np.arange(len(self.distances)) * DT_MDL, self.distances, 1)[0]) > RUSHES * v_ego:
         self.track = lead.radarTrackId
     return self.track != -1
 
@@ -212,7 +213,7 @@ class SecondWitness:
     if not same_car or prob < HINT:
       self.distances.clear()
     self.distances.append(seen[0])
-    sure = prob >= HINT if self.stands is not None else prob > ALONE_SURE and seen[2] < ALONE_SLOWER * v_ego
+    sure = prob >= HINT if self.stands is not None else prob > ALONE_SURE and MOVING < seen[2] < ALONE_SLOWER * v_ego
     alone = sure and v_ego > ALONE_ABOVE and not any(self._drives_there(t, path) for t in tracks)
     self.alone = self.alone + 1 if alone else 0
     look = matched is None and confirmed is None and (following is not None or self.alone >= ALONE_FRAMES)
@@ -253,7 +254,7 @@ class SecondWitness:
     if t.vLead > MOVING or v_ego < MOVING or abs(t.yRel - y_model) > slack * 1.5 or \
        abs(t.yRel - path(t.dRel)) > (OUT_OF_PATH if goes_on else float(np.interp(t.dRel, (NEAR, 2 * NEAR), (IN_PATH, OUT_OF_PATH)))):
       return False
-    if self.alone >= ALONE_FRAMES and abs(t.vLead) < ALONE_STILL and t.cnt >= STANDS_FRAMES and ALONE_NEAREST * d_model < t.dRel < d_model + 5.0:
+    if self.alone >= ALONE_FRAMES and abs(t.vLead) < ALONE_STILL and t.cnt >= OLD_ENOUGH and ALONE_NEAREST * d_model < t.dRel < d_model + 5.0:
       return True
     if abs(t.dRel - d_model) > slack * max(5.0, 0.2 * d_model):
       return False
