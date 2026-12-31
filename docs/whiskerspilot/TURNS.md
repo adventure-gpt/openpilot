@@ -127,7 +127,9 @@ more times it began at the corner itself, at walking pace. On highways it never 
 
 **Exits of a highway.** The map gives the curves of the next ramp on each side before it begins, and `SignalExit` slows down for them as "Slow Down for Curves on the Map" does on a
 route, with 1.5 m/s² at most. A lane change is signaled as well, so the ramp has to be less than 5 s ahead with the signal on for a second, and behind its beginning it counts only if
-the signal was still on there. If the map hasn't seen the car on the ramp 140 m later, it lets go. Over 13 recorded drives (about 400 minutes) it started at two exits, which he took,
+the signal was still on there. Before the ramp it also counts only if the car was in the outermost lane when the signal came on, as the camera sees it: of 28 signals to the right
+above 45 mph, 5 were for an exit, 4 of them from the outermost lane, where the edge of the road was 3.8 to 5.1 m away with no line in between. Two others came from that lane too, with no exit near. From another lane it slows down once the map has the car on the ramp. Without that,
+a lane change right before an exit would have cost 7 to 13 mph on the highway. If the map hasn't seen the car on the ramp 140 m later, it lets go. Over 13 recorded drives (about 400 minutes) it started at two exits, which he took,
 1.5 s before he braked and in the same moment, for 33, 28 and 20 mph; he drove 34 to 38, 29 to 31 and 13 to 19. It started nowhere else. Two exits are little proof. **Never driven.**
 Not for ramps that begin at a street.
 

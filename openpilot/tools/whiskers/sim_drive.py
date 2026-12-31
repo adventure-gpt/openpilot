@@ -115,9 +115,9 @@ SCENARIOS = {
   # a highway exit that the driver signals for and takes: the ramp's curve is good for some 35 mph
   "signal_exit": {"road": [(1000, 0), (150, 130), (1500, 0)], "speed": 27., "lead": None, "lead_gap": 0., "seconds": 60.,
                   "map_info": {"signal": (-200., 60.), "exit": {"at": 896., "curve": 104., "radius": 130., "taken": True}}},
-  # and one that he passes: the signal was for a lane change, and is off 60 m before the ramp
+  # and one to the left that he passes: there is another lane on that side, so the signal is for that. It is off 60 m before the ramp
   "exit_passed": {"road": STRAIGHT, "speed": 27., "lead": None, "lead_gap": 0., "seconds": 50.,
-                  "map_info": {"signal": (-170., -60.), "exit": {"at": 896., "curve": 104., "radius": 130., "taken": False}}},
+                  "map_info": {"signal": (-170., -60.), "exit": {"at": 896., "curve": 104., "radius": 130., "taken": False, "left": True}}},
   # Keep Steering After Braking: the driver brakes twice, the car steers through the bend without the speed control, and Set brings that back. Later the brake
   # again and then Cancel, which ends everything
   "brake": {"road": [(260, 0), (300, 500), (900, 0)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 40.,

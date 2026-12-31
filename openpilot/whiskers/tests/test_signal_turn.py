@@ -94,12 +94,18 @@ class TestSignalTurn(OpenpilotTestCase):
 
 class Highway(Street):
   """An exit to the right that begins at `fork` m before `at`, where its curve begins. exits: he takes it"""
-  def __init__(self, exits=True, right=True, fork=150.0, radius=60.0, **kwargs):
+  def __init__(self, exits=True, right=True, fork=150.0, radius=60.0, outer=True, **kwargs):
     super().__init__(**{"at": 400.0, "speed": 27.0, "plans": 100.0, "motorway": True} | kwargs)
-    self.exits, self.right, self.fork, self.curve_radius = exits, right, fork, radius
+    self.exits, self.right, self.fork, self.curve_radius, self.outer = exits, right, fork, radius, outer
 
   def messages(self):
     super().messages()
+    msg = messaging.new_message('modelV2')
+    msg.modelV2 = self.sm['modelV2'].as_builder()
+    model, far = msg.modelV2, 4.6 if self.outer else 8.2
+    model.laneLineProbs, model.roadEdgeStds = [0.9, 0.9, 0.9, 0.1 if self.outer else 0.9], [0.3, 0.3]
+    model.roadEdges = [{"y": [-9.0] * 33}, {"y": [far] * 33}]
+    self.sm.put('modelV2', msg)
     if not self.sm.updated['whiskersMapInfo']:
       return
     curve_at, fork = self.at - self.x, self.at - self.x - self.fork
@@ -138,6 +144,16 @@ class TestSignalExit(OpenpilotTestCase):
     assert not highway(signal=400.0, until=320.0, exits=False, at=600.0).slowed, "not even close to it"
     car = highway(signal=280.0, until=200.0, exits=False)
     assert car.log[-1][1] > 24.0 and min((wish for d, wish in car.slowed if d < 130.0), default=0.0) > -0.7, "over as soon as the signal is"
+
+  def test_from_another_lane(self):
+    """Signaled for a lane change right before an exit, 65 mph: from the outermost lane that would cost 10 mph"""
+    for until in (164.0, 104.0, 74.0):  # m before the curve, 104 of them behind the beginning of the ramp
+      assert not highway(signal=until + 116.0, until=until, exits=False, outer=False, speed=29.0, fork=104.0, radius=126.0, at=900.0, plans=0.0).slowed, until
+
+  def test_an_exit_from_another_lane(self):
+    """It waits for the map, and then slows down for what is left of the ramp"""
+    car = highway(signal=400.0, outer=False, fork=250.0)
+    assert car.slowed and max(d for d, _ in car.slowed) < 250.0 - 80.0
 
   def test_signaled_too_late(self):
     """Drive 20, 77:14: a signal 1 s before a ramp that he passes, on for longer than that"""

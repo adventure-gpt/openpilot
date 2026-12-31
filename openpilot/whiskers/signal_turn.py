@@ -14,6 +14,9 @@ How it slows down, holds the speed in the turn and lets go is TurnSpeed's, also 
 
 SignalExit does the same for a highway's exits: the curves of the ramp, slowed down for as MapCurves does on a route. A lane change is signaled as well, so
 a ramp counts only when the signal has been on for a second with the ramp close ahead, and behind its beginning only if the signal was still on there.
+And before it only if the car was in the outermost lane when the signal came on: 28 times he signaled to the right above 45 mph, 5 of them for an exit,
+4 from that lane, and there the camera had the road's edge 3.8 to 5.1 m away and no line behind the lane's own. For most lane changes it saw one more lane.
+From another lane it waits for the map to say that the car is on the ramp: a lane change beside an exit would cost 7 to 13 mph on the highway.
 On his drives the map asked for 36, 28 and 20 mph on the curves of two exits, and he drove 34 to 38, 29 to 31 and 13 to 19. Of three signals near a ramp
 that he didn't take, two were off 170 m and more before it, and one came on 1 s before it.
 """
@@ -40,6 +43,10 @@ EXIT_SIGNAL = 1.0      # s that the signal has been on...
 EXIT_NEAR = 5.0        # ...with the ramp this many seconds ahead
 EXIT_FLICKER = 1.0     # s without a signal, that still count as with it
 EXIT_UNSURE = 140.0    # m behind the beginning of the ramp until the map has to say that the car is on one. On his drives it took 96 and 124
+OUTER_EDGE = 5.5       # m to the edge of the road on that side, 12 m ahead: no room for another lane
+OUTER_LINE = 0.4       # how sure the camera is of a line behind the lane's own
+OUTER_FOR = 1.0        # s, smoothed over
+AHEAD = 8              # the model's point 12 m ahead
 CHANGING = ('laneChangeStarting', 'laneChangeFinishing')
 CHANGING_FOR = 4.0     # s of signal. A nudge of the wheel begins a lane change for openpilot, and on 2026-12-29 (0e, 7:55) that lasted 12 s, up to the corner
 
@@ -106,6 +113,13 @@ class SignalTurn(TurnSpeed):
     self.next = SignaledTurn(dt)
 
 
+def outermost(model, right: bool) -> bool:
+  """No other lane on that side, as far as the camera sees"""
+  if len(model.laneLineProbs) < 4 or len(model.roadEdges) < 2 or len(model.roadEdgeStds) < 2 or len(model.roadEdges[right].y) <= AHEAD:
+    return False
+  return model.laneLineProbs[3 if right else 0] < OUTER_LINE and model.roadEdgeStds[right] < 1.0 and abs(model.roadEdges[right].y[AHEAD]) < OUTER_EDGE
+
+
 class SignalExit(MapCurves):
   """Another one of the sources: MapCurves with the curves of the exit that the driver signals for, instead of the route's"""
   def __init__(self, CP, dt: float):
@@ -114,6 +128,8 @@ class SignalExit(MapCurves):
     self.ramp: list[tuple[float, float, float, float, float]] = []  # its curves
     self.taken = False                              # the car went past its beginning with the signal on
     self.on_ramp = False                            # and the map has it on the ramp
+    self.outer = {True: 0.0, False: 0.0}            # to the right, to the left: how much of the last second the car was in the outermost lane
+    self.meant = False                              # it was when the signal came on
     super().__init__(CP, dt)
 
   def _forget(self) -> None:
@@ -123,6 +139,11 @@ class SignalExit(MapCurves):
     """Which exit it is, with every plan, also while the driver has the speed"""
     moved = max(v_ego, 0.0) * self.dt
     side = signal_side(sm['carState'])
+    if side == NONE or side != self.side or self.signaled == 0.0:
+      if side != NONE:
+        self.meant = self.outer[side == RIGHT] > 0.5
+      for right in self.outer:
+        self.outer[right] += min(self.dt / OUTER_FOR, 1.0) * (outermost(sm['modelV2'], right) - self.outer[right])
     if side != NONE:
       self.signaled = self.signaled + self.dt if side == self.side else 0.0
       if side != self.side and not self.taken:
@@ -159,7 +180,7 @@ class SignalExit(MapCurves):
 
   def _read(self, info) -> None:
     curves = [SimpleNamespace(start=c[0], end=c[1], radius=c[2], heading=c[3], advisorySpeed=c[4]) for c in self.ramp]
-    super()._read(SimpleNamespace(onRoute=self.fork is not None, curves=curves))
+    super()._read(SimpleNamespace(onRoute=self.fork is not None and (self.meant or self.on_ramp), curves=curves))
 
   def watch(self, sm, v_ego: float) -> None:
     self._exit(sm, v_ego)
