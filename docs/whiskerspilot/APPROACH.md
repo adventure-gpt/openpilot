@@ -486,3 +486,17 @@ nine tenths of the steering's power: that hasn't been seen on the road.
 The car ahead turns off, 45 mph is set, and the car stays slow: in the simulator (home13) it gained 0.6 m/s² from 16 mph, and in one of six runs it stayed at 17 mph, because
 Keep Up Speed began at 18. On five drives his own foot gave 1.0 m/s² in the middle from 18 to 25 mph with nothing ahead, 1.1 from 25 to 35, 0.8 to 50 and 0.7 above;
 openpilot gave 0.3 from 18 to 25 (only 9 s of it). So where 20 mph or more are missing the push goes up to 1.0 m/s² below 29 mph, and begins at 15 mph. All reasons to stay slow count as before.
+
+**Speeding up toward the ramp (2026-12-31).** The recorded car did 58 to 63 mph there. Left alone it would have been faster: with 65 set and nobody in front of it, it went from 61 to
+64 mph with the ramp in view of the map, and then down to 56 with 1.5 m/s². The ramp is good for 57. Now a slowdown for a curve on the map also begins when the car speeds up and would
+have to brake for that a moment later, and it counts the way that is gone until it brakes, and until it has let go of the brake again. What it slows down to, and what is too little
+to slow down for, is as before.
+
+| `audit/tomorrow.py` and `test_map_curves.py`, a virtual Sonata | Before | Now |
+|---|---|---|
+| The interchange of 0x21, from 10:06 on: hardest braking, fastest, slowest | 1.47 m/s², 63.8 and 55.8 mph | 0.86, 62.5 and 56.5 |
+| 1008 approaches (radius 40 to 400 m, 25 to 70 mph, known 80 to 400 m before): braking of more than 1.2 m/s² | 312 | 184 |
+| More than 1 m/s too fast where the curve begins | 184 | 170 |
+| Slowdowns that weren't there before | | 0 |
+
+**Not driven yet.**
