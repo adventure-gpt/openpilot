@@ -182,7 +182,7 @@ class TestSeenStops(OpenpilotTestCase):
 
   def test_a_hard_stop_ends_gently(self):
     """The line turns out to be 10 m nearer at the last moment. The car brakes hard, but not down to standing: with 3 m/s^2 there everybody is thrown back"""
-    for kind, lamp in (("signal", "red"), ("stopSign", "unknown")):
+    for kind, lamp in (("signal", "red"), ("stopSign", "other")):
       with self.subTest(kind=kind):
         source, sm, v, a, x, asked = SeenStops(None, DT_MDL), Messages(), 17.0, 0.0, 0.0, []
         source.level = 2
