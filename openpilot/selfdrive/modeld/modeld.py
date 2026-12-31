@@ -562,7 +562,8 @@ def run_modeld(demo=False):
     route_active = bool(sm.valid['navInstruction'] and sm.alive['navInstruction'])
     selection = None
     if not model.chestnut:
-      selection = selector.update(route_active, drives_the_car(sm['carControl'], sm['carState'], CP.openpilotLongitudinalControl), time.monotonic())
+      selection = selector.update(route_active, drives_the_car(sm['carControl'], sm['carState'], CP.openpilotLongitudinalControl), time.monotonic(),
+                                  ended=lambda: params.get("NavDestination") is None)
       if selection.switched:
         new_model = local_models[selection.active]
         assert new_model is not None

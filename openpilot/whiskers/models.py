@@ -19,10 +19,13 @@ built or that crashed gives way to the standard one.
 
 Switching between models drops the recurrent temporal context, so a switch only ever happens while WhiskersPilot is
 not engaged; until then the wanted model is reported as pending. A route has to be active (or inactive) for a
-while before "auto" acts on it, so GPS dropouts and reroutes do not cause churn.
+while before "auto" acts on it, so GPS dropouts and reroutes do not cause churn. A route that was ended isn't a dropout and
+counts at once: on 2026-12-31 the driver held Cancel, which ended the route with WhiskersPilot off, and switched it on again
+6 s later. The route model drove on for three minutes.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 STOCK = "stock"
@@ -134,8 +137,12 @@ class ModelSelector:
   def wanted(self, route_active: bool, now: float) -> str:
     return self._policy(self._route_on(route_active, now))
 
-  def update(self, route_active: bool, engaged: bool, now: float) -> Selection:
+  def update(self, route_active: bool, engaged: bool, now: float, ended: Callable[[], bool] = lambda: False) -> Selection:
+    """ended: whether there is no destination any more. Only asked while the answer can change the model."""
     want = self.wanted(route_active, now)
+    without = self._policy(False)
+    if want == self.active != without and not route_active and not engaged and ended():
+      want = without
     if want != self.active and not engaged:
       self.active = want
       self.switch_count += 1
