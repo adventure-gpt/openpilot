@@ -727,6 +727,31 @@ class TestMissedTurn(OpenpilotTestCase):
     self.drive((1800, -1000), (4020, -1000))
     assert self.engine.step_idx == len(self.engine.route) - 1, "arrived"
 
+  def test_parking_beside_the_end(self):
+    """As at the end of 0x07 and 0x23 (2026-12-30): off the last street 45 m before the route's end, on to a parking lot, at 12 mph."""
+    self.drive((0, 0), (1000, 0), (1000, -1000), (3950, -1000))
+    line = len(self.line())
+    said = self.drive((3950, -1000), (3950, -1045), speed=5.)
+    assert len(self.asked) == 1 and len(self.line()) == line, "no way back to the street"
+    assert not self.engine.lost and None not in said
+    self.drive((3950, -1045), (3950, -1130), (3920, -1130), speed=5.)
+    assert len(self.asked) == 1 and self.engine.route is None and self.params.get("NavDestination") is None, "arrived"
+
+  def test_round_the_block_beside_the_end(self):
+    self.drive((0, 0), (1000, 0), (1000, -1000), (3950, -1000), (3950, -1045), speed=5.)
+    assert len(self.asked) == 1
+    self.drive((3950, -1045), (3850, -1045), (3700, -1045), speed=15.)
+    assert len(self.asked) > 1, "he drives away from it"
+
+  def test_not_parking(self):
+    for speed, corner in ((15., 3950), (5., 3800)):
+      self.params.put("NavDestination", self.place(4000., -1000.), block=True)
+      self.engine = RouteEngine(self.sm, MagicMock(), params=self.params)
+      self.drive((0, 0), (1000, 0), (1000, -1000), (corner, -1000))
+      asked = len(self.asked)
+      self.drive((corner, -1000), (corner, -1150), speed=speed)
+      assert len(self.asked) > asked, (speed, corner)
+
   def test_the_wrong_way_along_it(self):
     self.drive((0, 0), (980, 0))
     self.answer = RoutingError("no answer")

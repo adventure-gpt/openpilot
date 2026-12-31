@@ -174,6 +174,8 @@ the route drawn on it, and the next maneuver with its distance.
 - `modeld` feeds both to the k-model. If either is missing or older than 1.5 seconds it is blanked, never guessed.
 - More than 40 m from the route, both are withheld until there is a new one, so a missed turn never shows the model a map of
   somewhere it isn't.
+- Slowly off the last street, less than 100 m before the route's end, you are parking: no new route is looked for unless you drive faster than 20 mph or
+  get more than 250 m away, and the trip ends once you are farther from the street than was left to drive. Before, the screen said to turn around while the car was being parked.
 - In **Auto**, modeld uses the k-model while there is a route and the stock model otherwise. It only ever changes models
   while WhiskersPilot is disengaged, because a model starts with no memory of the last few seconds.
 - If the k-model fails while driving, the stock model takes over at the next frame, and WhiskersPilot says "Driving Model Failed"
