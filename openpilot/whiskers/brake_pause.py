@@ -6,6 +6,7 @@ panda enforces it: after a brake press it lets steering through only while the b
 
 What ends the steering as well: Cancel, the cruise control's main button, hard braking, panda refusing it, and the driver turning the wheel through a corner.
 That last one because people brake and then simply drive on by hand: on drives 20 and 21 for up to two minutes, through corners and into the driveway.
+And the lever out of Drive while the car stands, without an alarm: from D to P it passes R for 0.2 s, and that called for taking control, in red and loud.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 
 ButtonType = car.CarState.ButtonEvent.Type
+GearShifter = car.CarState.GearShifter
 SPEED_BUTTONS = (ButtonType.accelCruise, ButtonType.decelCruise)
 PARAM = "WhiskersSteerWhileBraking"
 
@@ -71,6 +73,11 @@ class TakenOver:
     self._by_hand = self._by_hand + DT_CTRL if turning else 0.0
     return paused and (self._by_hand >= BY_HAND_SECONDS or (CS.brakePressed and CS.aEgo < HARD_BRAKING) or
                        any(b.type == ButtonType.mainCruise and b.pressed for b in CS.buttonEvents))
+
+
+def put_out_of_drive(CS, paused: bool) -> bool:
+  """The driver has stopped, with only the steering on, and moves the lever: they are done. Rolling is another matter, and keeps its warnings."""
+  return paused and CS.standstill and CS.gearShifter in (GearShifter.park, GearShifter.neutral, GearShifter.reverse)
 
 
 class SteeringRefused:
