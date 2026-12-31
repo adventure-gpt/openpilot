@@ -12,7 +12,8 @@ route. It comes back a second after the signal ends. These don't pause anything:
 * ...it is a turn of the route that WhiskersPilot is going to make (WhiskersTryTurns). It keeps the lane up to the sign or the light, waits for your gas
   there, and turns. So the signal can be on for the others all the time;
 * the rest of a turn of the route that you have begun, once you let go of the wheel (WhiskersFinishTurn, see route_turn.py). Not with your foot on the
-  brake and not while the car stands: you may be waiting for somebody. After a stop in the turn it is yours again until the car rolls and you let go;
+  brake and not while the car stands: you may be waiting for somebody. One that it has already taken over it goes on with after a stop: in
+  simulated turns that were given back there, the wheel was nobody's for up to four seconds;
 * a stop because nobody answered (attention.py): with nobody there, a signal that was left on must not take the steering away.
 
 Once paused it stays paused until the signal ends, or until the car is clearly faster than the setting, so that it doesn't come and go around
@@ -54,7 +55,6 @@ class SignalPause:
     self.paused = False
     self.ended = 0.0    # seconds since the signal that paused it ended
     self.hands_off = 0.0
-    self.finishing = False  # it has taken over the rest of the driver's turn
 
   def update(self, sm) -> bool:
     """Whether steering is paused. Called with every step of controlsd, engaged or not."""
@@ -74,7 +74,7 @@ class SignalPause:
       return False
     signal = LEFT if CS.leftBlinker and not CS.rightBlinker else RIGHT if CS.rightBlinker and not CS.leftBlinker else NONE
     if signal != self.signal:
-      self.signal, self.ours, self.finishing = signal, False, False
+      self.signal, self.ours = signal, False
     if signal == NONE:
       if self.paused:
         self.ended += DT_CTRL
@@ -83,12 +83,8 @@ class SignalPause:
 
     self.ended = 0.0
     self.hands_off = 0.0 if CS.steeringPressed or CS.brakePressed or CS.standstill else self.hands_off + DT_CTRL
-    if self.finishing and CS.standstill:
-      self.ours = self.finishing = False
-    if self._makes_the_turn(sm):
+    if self._makes_the_turn(sm) or (self.paused and self.hands_off >= LET_GO and self._finishes_the_turn(sm)):
       self.ours, self.paused = True, False
-    elif self.paused and self.hands_off >= LET_GO and self._finishes_the_turn(sm):
-      self.ours, self.paused, self.finishing = True, False, True
     if self.paused:
       self.paused = CS.vEgo < self.speed + SPEED_HYSTERESIS
     else:

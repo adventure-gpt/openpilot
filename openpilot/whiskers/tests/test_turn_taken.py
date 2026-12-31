@@ -52,7 +52,7 @@ class TestTurnTaken(OpenpilotTestCase):
     turn.step(1.0, steeringPressed=True)
     assert any(turn.step(3.0))
     assert not any(turn.step(3.0, vEgo=0.0, standstill=True))
-    assert any(turn.step(1.0)), "it takes over a second time, and that has to be heard, too"
+    assert any(turn.step(1.0)), "it goes on with the turn, and that has to be heard, too"
 
   def test_nothing_to_say(self):
     turn = Turn()

@@ -208,14 +208,13 @@ class TestSignalPause(OpenpilotTestCase):
       assert drive.step(0.18, right=True, mph=5), "and it counts from when he goes on"
       assert not drive.step(0.05, right=True, mph=5)
 
-  def test_a_stop_in_the_middle_of_it_gives_the_turn_back(self):
+  def test_a_stop_after_it_has_taken_over(self):
     drive = Drive(10)
     drive.sm['whiskersLaneChange'].turnFinish = True
     assert not drive.step(1.0, right=True, mph=8)
     assert not drive.step(1.0, right=True, mph=6, brakePressed=True), "a touch of the brake doesn't drop the wheel in the middle of the turn"
-    assert drive.step(3.0, right=True, mph=0, standstill=True)
-    assert drive.step(3.0, right=True, mph=5, steeringPressed=True), "he turns by himself now"
-    assert not drive.step(0.3, right=True, mph=5)
+    assert not drive.step(3.0, right=True, mph=0, standstill=True, brakePressed=True)
+    assert not drive.step(0.01, right=True, mph=1), "it goes on with the turn at once: nobody else holds the wheel"
 
   def test_no_flapping_around_the_speed(self):
     drive = Drive()
