@@ -9,7 +9,7 @@ Decided on 2026-12-24, the last one on 2026-12-29, and steering after braking on
 | More Steering Power Below 40 mph | **Approved**: "fix these turn limits, including the car's limit" | Yes, off by default, slow speeds only |
 | Quicker Steering Below 34 mph | **Not decided**, built 2026-12-30 on `whiskerspilot-panda-deep` | On that branch only, off by default |
 
-None has been tried in a car.
+The set-speed option has passed its parked check in the car (2026-12-31, below). It has not pressed a button on the road yet.
 
 ## 1. Work the car's own cruise control
 
@@ -37,6 +37,10 @@ engaged, and never together with the main button. The bit does nothing when Whis
 
 The check can't press the buttons: panda allows that only while the car's cruise is engaged. So whether the Sonata takes the presses shows on the road:
 an empty one, one curve. The set speed has to step down by 1 and come back. If it jumps by 5, or does nothing, turn the option off.
+
+**Result, 2026-12-31, 10:39 ET, `1f0c8378b` (home16), car on and in Park: READY.** The option was on in panda, and panda blocked nothing for 10 seconds.
+Not shown by it: whether the car takes the presses, and whether it steps by 1 or by 5. Afterwards, with the car off, WhiskersPilot's own gas and brake
+were turned back on and the option off.
 
 ## 2. Keep steering after braking
 
