@@ -39,7 +39,7 @@ import numpy as np
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.hyundai.values import CAR, CarControllerParams, HyundaiSafetyFlags, min_accel
 from opendbc.car.structs import car
-from openpilot.cereal import log
+from openpilot.cereal import log, messaging
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
@@ -114,12 +114,27 @@ def sonata(strong: bool = False) -> car.CarParams:
 
 
 class Messages(dict):
-  """The parts of a SubMaster that radard and the planner use, with real messages in it"""
+  """The parts of a SubMaster that radard and the planner use, with real messages in it. What nobody sent is empty and not valid, as there: with a KeyError
+  or without 'updated' the slowdowns for curves, turns and the camera are off from the first plan on, and nothing says so"""
+
+  class Sent(dict):
+    def __init__(self, messages: Messages):
+      super().__init__()
+      self.messages = messages
+
+    def __missing__(self, service: str) -> bool:
+      return service in self.messages
 
   def __init__(self):
     super().__init__()
-    self.seen, self.valid, self.alive = (defaultdict(lambda: True) for _ in range(3))
+    self.seen, self.valid, self.alive, self.updated = (self.Sent(self) for _ in range(4))
     self.recv_frame, self.logMonoTime = Counter(), Counter()
+    self.data, self.empty = self, {}
+
+  def __missing__(self, service: str) -> Any:
+    if service not in self.empty:
+      self.empty[service] = getattr(messaging.new_message(service).as_reader(), service)
+    return self.empty[service]
 
   def all_checks(self) -> bool:
     return True
@@ -156,6 +171,7 @@ def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool | 
   planner, control, radard = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP), RadarD(CP.radarDelay, second_witness=witness, crawl_seen=True)
   planner.second_witness = witness
   planner.slowdowns.sources.pop("earlySlowdown", None)  # on by default, but here it is what the caller says
+  slowdowns = set(planner.slowdowns.sources)
   sm: Any = Messages()
   lead_t, lead_v = zip(*s.lead, strict=True)
   x, v, a, command = 0.0, s.ego, 0.0, 0.0
@@ -205,6 +221,7 @@ def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool | 
     radard.update(sm, radar)
     sm.receive(radarState=radard.radar_state, radarTracks=radar)
     planner.update(sm)
+    assert set(planner.slowdowns.sources) == slowdowns, f"failed, and off without a word: {slowdowns - set(planner.slowdowns.sources)}"
     if early is not None:
       slowdown = early.update(sm, v, a, float(planner.output_a_target))
       if slowdown is not None:
