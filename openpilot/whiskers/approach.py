@@ -312,6 +312,9 @@ FLOOR_TURN = 200.0       # m to the route's next maneuver
 FLOOR_HINT = 0.2         # the camera's certainty of a car ahead
 FLOOR_LEAD = 2.4         # s behind a car that is not slower: then the road is clear enough. With 4.0 nobody closed the gap in between: the model asked for
 #                          nothing, and behind traffic that slows down and speeds up again 2 s grew to 4 and more (simulated). The lead planner has its say
+# ...and that far behind it, up to this much faster than it, by the seconds behind it: a gap doesn't close at its speed. After one light braking of the car
+# ahead 34 m became 54 and stayed so (simulated, 45 mph with 50 set)
+FLOOR_CLOSE = ((2.4, 3.4), (0.0, 1.5))  # m/s
 FLOOR_REACH = 10.0       # s of road ahead that the map has to know. Where it doesn't, a stop sign that the model hasn't seen yet would be sped up to
 # never faster than a speed from which everything that the map knows ahead can be reached without braking hard
 EASE_BEND = 0.5          # m/s^2 to a bend of the map...
@@ -984,6 +987,11 @@ class Approach:
     self.waits = min(least, (w.a_model if self.waits is None else self.waits) + WAIT_JERK * self.dt)
     return self.waits
 
+  @staticmethod
+  def _closing(w: World, distance: float) -> float:
+    """How much faster than a car this far ahead it may drive to close a wide gap, m/s"""
+    return float(np.interp(distance / max(w.v, 1.0), *FLOOR_CLOSE))
+
   def floor(self, w: World) -> float | None:
     """The least that the model may ask for on clear road, or None. Runs after cap() of the frame before: a reason there keeps it off."""
     if not self.on.floor:
@@ -995,7 +1003,8 @@ class Approach:
     self.feels += (w.a_model - self.feels) * self.dt / 1.0
     slowest = FLOOR_SLOW if min(target, from_here) - w.v >= FLOOR_FAR else FLOOR_SPEED
     reasons = (
-      w.v < slowest, w.reach < FLOOR_REACH * w.v, w.busy, any(distance < FLOOR_LEAD * w.v or speed < w.v for distance, speed in w.leads),
+      w.v < slowest, w.reach < FLOOR_REACH * w.v, w.busy,
+      any(distance < FLOOR_LEAD * w.v or speed + self._closing(w, distance) < w.v for distance, speed in w.leads),
       w.hint > FLOOR_HINT and not w.leads,
       w.turn < FLOOR_TURN, from_here < w.v,
       self.out is not None, self.stop_at is not None, self.holding, w.a_model < FLOOR_MODEL, bool(planned.min() < FLOOR_PLAN * w.v),
@@ -1005,6 +1014,9 @@ class Approach:
       return None
     self.clear_for += self.dt
     missing = min(target, from_here) - w.v
+    for distance, speed in w.leads:
+      if speed < w.v:  # gently, and no faster than that
+        missing = min(missing, speed + self._closing(w, distance) - w.v + FLOOR_ENOUGH)
     most = np.interp(missing, *FLOOR_PUSH) + np.interp(missing, *FLOOR_MORE) * np.interp(w.v, *FLOOR_MORE_AT)
     wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, most) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
     if self.clear_for < FLOOR_CLEAR:

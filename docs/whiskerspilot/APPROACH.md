@@ -484,3 +484,9 @@ nine tenths of the steering's power: that hasn't been seen on the road.
 The car ahead turns off, 45 mph is set, and the car stays slow: in the simulator (home13) it gained 0.6 m/s² from 16 mph, and in one of six runs it stayed at 17 mph, because
 Keep Up Speed began at 18. On five drives his own foot gave 1.0 m/s² in the middle from 18 to 25 mph with nothing ahead, 1.1 from 25 to 35, 0.8 to 50 and 0.7 above;
 openpilot gave 0.3 from 18 to 25 (only 9 s of it). So where 20 mph or more are missing the push goes up to 1.0 m/s² below 29 mph, and begins at 15 mph. All reasons to stay slow count as before.
+
+## A wide gap closes again (2026-12-30)
+
+Keep Up Speed helped only behind a car that is no slower than ours, so a gap that had grown stayed: simulated at 45 mph with 50 set, the car ahead braked lightly once and 34 m became 54 for good.
+From 2.4 s behind it, it now drives a little faster than that car, 1.5 m/s at most from 3.4 s on, with 0.4 m/s² at most, until about 2.4 s are left. On five real drives it was a small matter:
+185 s of 36 minutes behind steady cars were wider than that, 15 s at the longest.

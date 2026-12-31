@@ -1322,6 +1322,18 @@ class TestFloor(unittest.TestCase):
       assert self.least(known(v, v_set=v + 3.0, leads=((2.2 * v, v),))) is None, "near enough"
       assert self.least(known(v, v_set=v + 3.0, leads=((3.0 * v, v - 1.0),))) is None, "a slower one is caught up with anyway"
 
+  def test_a_wide_gap_closes(self):
+    """3 s behind a steady car, the model content with that: it closes in slowly to where Keep Up Speed ends, and doesn't rush up to it"""
+    for v in (15.0, 25.0):
+      car, gap, fastest = Car(v, Settings()), 3.2 * v, 0.0
+      for _ in range(1200):
+        a_model = 0.1 * (v - car.v)
+        car.step(known(car.v, a_model=a_model, v_set=v + 5.0, leads=((gap, v),)), a_model)
+        gap += (v - car.v) * DT_MDL
+        fastest = max(fastest, car.v - v)
+      assert 2.2 * v < gap < 2.9 * v, gap / v
+      assert fastest < approach.FLOOR_CLOSE[1][1] and max(car.asked) < 0.4
+
   def test_a_model_that_objects_ends_in_a_steady_speed(self):
     """The model wants 13 m/s here and brakes more the faster it goes. The car settles in between and doesn't surge."""
     car = Car(13.0, Settings())
