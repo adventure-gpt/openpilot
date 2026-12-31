@@ -270,6 +270,22 @@ class TestStop(unittest.TestCase):
                    1.0 if goes else -car.v ** 2 / (2 * max(30.0 - car.x, 0.5)))
         assert car.rule.hold == held and (car.v > 1.0) != held, (car.v, car.x)
 
+  def test_no_stop_of_its_own_far_behind_a_queue_at_a_light(self):
+    """0e 24:30, simulated: it stopped 34 m behind a car that stood at a red light, and still stood there when that one was 280 m away"""
+    for light, own in ((75.0, False), (46.0, True)):  # past the car ahead, or before it
+      with self.subTest(light=light):
+        car = Car(8.0, ONLY["stop"])
+        while car.t < 30.0:
+          goes = car.t > 24.0  # the car ahead sets off at 22 s
+          gap = 64.0 - car.x + max(car.t - 22.0, 0.0) ** 2
+          x, speeds = (car.v * T + T ** 2 / 2, car.v + T) if goes else plan_to_stop(car.v, 30.0 - car.x)
+          car.step(world(car.v, x=x, speeds=speeds, leads=((gap, 2 * max(car.t - 22.0, 0.0)),), lead_accels=(0.0,),
+                         lines=(Line(light - car.x, "signal"),), reach=1000.0),
+                   1.0 if goes else -car.v ** 2 / (2 * max(30.0 - car.x, 0.5)))
+          if gap < 42.0 and not own:  # while ours still rolls, the model alone decides how far it goes
+            assert car.rule.stop_at is None, (car.v, car.x)
+        assert car.rule.hold == own and (car.v > 1.0) != own, (car.v, car.x)
+
   def test_moving_up_ends_with_the_gas_pedal(self):
     rule = Approach(ONLY["stop"], DT_MDL)
     rule.cap(world(3.0), 0.0)

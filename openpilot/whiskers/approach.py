@@ -299,7 +299,8 @@ LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is wh
 LEAD_OVER_LINE = 2.0     # m past our place at a sign, or, if it drives faster than this...
 LEAD_LEAVES = 2.5        # m/s
 LEAD_LEAVING = -2.0      # ...this
-QUEUE_FAR = 30.0         # m to a car that stands before a line of the map: that is a queue, however early the model stopped behind it. Held 24 m behind one
+QUEUE_SEEN = 1.0         # s that the same car has been there, while ours still rolls: it stopped 34 m behind one, and stayed when that one drove off (0e 24:30)
+QUEUE_FAR = 45.0         # m to a car that stands before a line of the map: that is a queue, however early the model stopped behind it. Held 24 m behind one
 QUEUE_LINE = 30.0        # at a red light, ours stood there on green (simulated). And m from that car to the line: a light is on the map where its pole is
 # Farther behind than that it held as in the first row, and when the car ahead drove off ours stood until the gas pedal: 11 and 16 m behind, 2 of 8 stops
 # (simulated). On five real drives 4 of 17 stops behind a car were over 10 m. So the car it came behind, standing this close, is a queue if the map has no
@@ -899,7 +900,7 @@ class Approach:
       # unless it is over the line already: one that crosses the road, or has just gone, doesn't take the stop away. A car in the queue stands before the line
       standing = LEAD_OVER_LINE if settled else LEAD_NEAR_STOP
       near = [speed for distance, speed in w.leads if distance < line + (LEAD_LEAVING if speed > LEAD_LEAVES else standing)]
-    if not near and w.v < STANDING and self._queue_at_a_line(w):
+    if not near and (w.v < STANDING or self.led_for >= QUEUE_SEEN) and self._queue_at_a_line(w):
       near = [w.leads[0][1]]
     if near:
       self.lead_left = LEAD_LOST if min(near) < 1.0 else 0.0  # one that drives off is gone
