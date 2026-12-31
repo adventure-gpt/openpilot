@@ -103,6 +103,9 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
   red hand for pedestrians, and late for real signs.
 - On the processor the limit for the driving model is 48 ms, where modeld gives a route model up, and it also pauses when the driving model answers more than
   75 ms after a picture. On the graphics chip it doesn't look at all while the route model drives.
+- A look on the processor may take 200 ms, and when only the looks are long it pauses for 10 s, however often. On drive 0x3f (2026-12-31) looks went from 125 to
+  169 ms on the way to a red light, and the limit of 160 ms turned the camera off for a minute at the crossing, though the driving model took its usual 31 ms and
+  lost no picture. Why looks get a third longer at times isn't known. The next one begins after 250 ms.
 
 ## How it was checked
 
