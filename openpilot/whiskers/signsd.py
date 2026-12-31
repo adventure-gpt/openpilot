@@ -4,25 +4,32 @@
 What it finds and decides is in road_signs.py, the network is lab/signs/net.py, made into models/road_signs_1.onnx and so on, and built with the driving model.
 This process only moves things around, four times a second: picture in, message out.
 
-The graphics unit belongs to the driving model, which leaves some 19 of 50 ms free. So the network is in pieces, and one of them is run right after the
-driving model is done with a picture: a look takes four pictures, and what it finds is known 0.15 s after the picture. Pace watches what that costs: if the
-driving model loses pictures or gets slow, or a look takes too long, it pauses for a minute, and after a few pauses for the rest of the drive. Without the
-network, whether it wasn't built or has paused, the map's stops are still sent, and sign_camera_off.py tells the driver.
+The graphics unit belongs to the driving model. So the network runs on two of the processor's big cores (signs_cpu.py), in threads that only get
+what nothing else wants: everything that drives goes first there. A look takes about 0.1 s, and that also beside the route
+model, which leaves the graphics unit no time.
 
-Beside the route model, which drives while a route is on and takes 46 of the 50 ms, there is no room for any piece. Room sees that without trying.
+Where that wasn't built, the network runs on the graphics unit in pieces, one right after the driving model is done with a picture: a look takes four pictures,
+and what it finds is known 0.15 s after the picture. The standard model leaves room for that, the route model doesn't. Room sees that without trying.
+
+Pace watches what looking costs: if the driving model loses pictures, gets slow or late, or a look takes too long, it pauses for a minute, and after a few
+pauses for the rest of the drive. Without the network, whether it wasn't built or has paused, the map's stops are still sent, and sign_camera_off.py tells
+the driver.
 """
 from __future__ import annotations
 
 import math
+import os
+import threading
 import time
 
 import numpy as np
 
 from openpilot.cereal import messaging
+from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process
 from openpilot.common.swaglog import cloudlog
-from openpilot.whiskers import features
+from openpilot.whiskers import features, signs_cpu
 from openpilot.whiskers.road_signs import PARTS, PICTURE_H, Eye, MapStop, Path, Pose, Seen, Stop, Stops, look_for_bars, read
 from openpilot.whiskers.sign_camera_off import NO_ROOM, SWITCHED_OFF
 from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above
@@ -34,6 +41,10 @@ EVERY = 5                # pictures of the camera, 20 a second
 # no picture, and a whole look took 109 ms at most
 LOOK_MOST = 0.160        # s for all pieces of a look
 MODEL_MOST = 0.042       # s for the driving model, of the 0.050 between two pictures
+# On the processor a look doesn't take the driving model's time, so the route model's 41 to 46 ms are no trouble. At 48 modeld gives a route model up
+MODEL_MOST_BESIDE = 0.048  # s for the driving model then
+LATE = 0.075             # s from the end of a picture to the driving model's answer. 0.053 is usual, and 0x20 and 0x23 wandered up to 0.1
+CORES = (6, 7)           # the planner, the radar and the cameras are on the one, modeld on the other. All of them go before this
 DROPS = 4.0              # percent of the driving model's pictures lost, modelV2.frameDropPerc
 TROUBLE = 3.0            # s of either before it pauses...
 PUT_OFF = 8.0            # ...so much later while the car stops for something that the camera sees
@@ -58,23 +69,25 @@ SERVICES = ['modelV2', 'carState', 'whiskersMapInfo', 'extrinsicsCalibration', '
 class Pace:
   """Whether to look at all, so that the driving model never waits. Looking half as often is no way out: over 186 recorded minutes that braked for three
   wrong red lights, two of them a crossing's red hand, and late for real signs."""
-  def __init__(self):
+  def __init__(self, model_most: float | None = None):
+    self.model_most = MODEL_MOST if model_most is None else model_most  # s
     self.trouble = 0.0
     self.pauses = 0
     self.until = 0.0
     self.stopped = ""
 
-  def update(self, now: float, dt: float, look: float, model_seconds: float, drops: float, stopping: bool = False) -> None:
+  def update(self, now: float, dt: float, look: float, model_seconds: float, drops: float, stopping: bool = False, behind: float = 0.0) -> None:
     """Once for each look. dt: s since the last one, look: s for all of its pieces, model_seconds: s that the driving model takes,
-    stopping: the car is on its way to a sign or light that the camera sees, and would let go of the brakes without it"""
+    stopping: the car is on its way to a sign or light that the camera sees, and would let go of the brakes without it,
+    behind: s from a picture to the driving model's answer"""
     dt = min(dt, 2.0)
-    too_long = look > LOOK_MOST or model_seconds > MODEL_MOST
-    self.trouble = self.trouble + dt if too_long or drops > DROPS else max(self.trouble - dt, 0.0)
+    too_long = look > LOOK_MOST or model_seconds > self.model_most
+    self.trouble = self.trouble + dt if too_long or drops > DROPS or behind > LATE else max(self.trouble - dt, 0.0)
     if self.trouble > (TROUBLE + PUT_OFF if stopping else TROUBLE):
       self.trouble = 0.0
       self.pauses += 1
       self.until = now + PAUSE if self.pauses < MOST_PAUSES else math.inf
-      self.stopped = "a look took too long" if too_long else "the driving model lost pictures"
+      self.stopped = "a look took too long" if too_long else "the driving model lost pictures" if drops > DROPS else "the driving model was late"
 
   def again(self, now: float) -> bool:
     """Whether a pause is over"""
@@ -157,6 +170,81 @@ class Network:
     while (output := self.step()) is None:
       pass
     return output
+
+
+class OnProcessor:
+  """The same network on CORES, in a thread of its own. As with the other one, start gives it a picture and step asks for what it found"""
+  def __init__(self, width: int, height: int):
+    self.size = width, height
+    self.go, self.done = threading.Event(), threading.Event()
+    self.data, self.matrix = None, np.eye(3, dtype=np.float32)
+    self.output: np.ndarray | None = None
+    self.error: BaseException | None = None
+    self.took: list[float] = []  # s for the picture, and for the network
+    self.busy = False
+    threading.Thread(target=self.work, daemon=True).start()
+    if not self.done.wait(20.0):
+      raise TimeoutError("the network didn't load")
+    self.check()
+
+  def check(self) -> None:
+    if self.error is not None:
+      raise RuntimeError("the network on the processor failed") from self.error
+
+  def work(self) -> None:
+    try:
+      if COMMA_HARDWARE:  # this thread alone, and the one that Look starts. signsd itself stays on the small cores
+        # and only when nothing else wants the core. camerad has ordinary priority and lives on core 6: as its equal, this kept 1 % of the driving
+        # model's pictures waiting for 23 ms instead of 3
+        os.sched_setscheduler(0, os.SCHED_IDLE, os.sched_param(0))
+        # each on a core of its own: the 3X's kernel starts with isolcpus=6,7 and never moves a thread between these two. Free to use both,
+        # the two sat on core 6 together, and a look took 200 ms instead of 118
+        os.sched_setaffinity(0, CORES[:1])
+      from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
+      stride, y_height, _, _ = get_nv12_info(*self.size)
+      look = signs_cpu.Look(cores=CORES[1:])
+      look.run()  # the first one is slow
+      self.done.set()
+      while True:
+        self.go.wait()
+        self.go.clear()
+        began = time.monotonic()
+        look.camera(self.matrix, *self.size, stride, stride * y_height)
+        look.picture(self.data)
+        read_at = time.monotonic()
+        self.output = look.run()
+        self.took = [read_at - began, time.monotonic() - read_at]
+        self.done.set()
+    except BaseException as e:
+      self.error = e
+      self.done.set()
+
+  def start(self, data, matrix: np.ndarray) -> None:
+    """A new picture, not while busy. The camera has 18 buffers, so it comes back to this one long after it was read"""
+    self.data, self.matrix = data, matrix
+    self.done.clear()
+    self.busy = True
+    self.go.set()
+
+  def step(self, wait: float = 0.0) -> np.ndarray | None:
+    """The network's output, once, or None while it is at work"""
+    if not self.done.wait(wait):
+      return None
+    self.busy = False
+    self.check()
+    return self.output
+
+  def __call__(self, data, matrix: np.ndarray) -> np.ndarray:
+    self.start(data, matrix)
+    while (output := self.step(1.0)) is None:
+      pass
+    return output
+
+
+def age(sm) -> float:
+  """s from the end of the picture to the driving model's answer"""
+  end = sm['modelV2'].timestampEof
+  return (sm.logMonoTime['modelV2'] - end) * 1e-9 if end > 0 else 0.0
 
 
 class RoadSigns:
@@ -284,7 +372,8 @@ def main():
   sm = messaging.SubMaster(SERVICES, poll='modelV2')
   pm = messaging.PubMaster(['whiskersRoadSigns'])
   camera = features.on(Params(), "WhiskersSignCamera")
-  signs, pace, room, network, matrix, client = RoadSigns(), Pace(), Room(), None, np.eye(3, dtype=np.float32), None
+  on_processor = signs_cpu.available()
+  signs, pace, room, network, matrix, client = RoadSigns(), Pace(MODEL_MOST_BESIDE if on_processor else None), Room(), None, np.eye(3, dtype=np.float32), None
   why = "" if camera else SWITCHED_OFF
   seen: list[Seen] = []
   frame, when, looked_at, sent_at = 0, 0.0, 0.0, 0.0
@@ -305,7 +394,7 @@ def main():
     if pace.again(now):
       cloudlog.warning("signsd: looking again")
       why, looked_at, waiting = "", 0.0, now
-    fits = room.update(sm['modelV2'].modelExecutionTime)
+    fits = on_processor or room.update(sm['modelV2'].modelExecutionTime)
     if room.full and not why:
       why, seen = NO_ROOM, []
       if network is not None:
@@ -323,10 +412,10 @@ def main():
           assert client.width and client.height
           focal = 2648.0 if client.width == 1928 else 1522.0 * 3 / 4
           signs.stops.eye, matrix = Eye.of_camera(client.width, client.height, focal)
-          network = Network(client.width, client.height)
+          network = (OnProcessor if on_processor else Network)(client.width, client.height)
           waiting = time.monotonic()
-          cloudlog.warning("signsd: looking for signs and lights")
-        # one piece after each of the driving model's pictures, so that it never waits for more than that
+          cloudlog.warning(f"signsd: looking for signs and lights, on the {'processor' if on_processor else 'graphics unit'}")
+        # on the graphics unit one piece after each of the driving model's pictures, so that it never waits for more than that
         buf, output, start = None, None, time.monotonic()
         if network is not None and network.busy:
           output = network.step()
@@ -343,12 +432,13 @@ def main():
             first = buf.height // 2
             signs.look_for_line(sm, whole[first:], first, matrix, when)
         if output is not None:
-          seen, took = look_for_bars(read(output), picture, matrix), taking
+          seen, took = look_for_bars(read(output), picture, matrix), network.took if on_processor else taking
           if now - when < TOO_OLD:
             signs.look(sm, seen, when)
           if looked_at > 0.0:  # the first one is slow, everything is loaded then
             stopping = any(s.camera and s.action == "stop" and s.place > signs.odometer for s in stops)
-            pace.update(now, now - looked_at, sum(took), sm['modelV2'].modelExecutionTime, sm['modelV2'].frameDropPerc, stopping)
+            pace.update(now, now - looked_at, sum(took), sm['modelV2'].modelExecutionTime, sm['modelV2'].frameDropPerc, stopping,
+                        age(sm) if on_processor else 0.0)
           looked_at = waiting = now
           if pace.stopped:
             why, seen = pace.stopped, []
