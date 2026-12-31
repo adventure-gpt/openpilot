@@ -1,7 +1,8 @@
 """Runs replays where there is a built checkout and the recordings: WhiskersCloud's server, day and night, and where there is a graphics card.
 
 Any version of the software can run there without being built: only its files that differ from the built checkout are sent, and laid over it. A version
-that changes compiled code can't, and says so. Never on the 3X. The places with a graphics card, a laptop and this computer's own Linux, have to be named in
+that changes compiled code that a replay uses, or a driving model, can't, and says so. Recordings and the map that a place doesn't have are sent as well.
+Never on the 3X. The places with a graphics card, a laptop and this computer's own Linux, have to be named in
 ~/.config/whiskerspilot/dream.json. On this computer nothing begins while the game runs, and everything ends within seconds when it starts.
 """
 
@@ -10,9 +11,11 @@ from __future__ import annotations
 import ast
 import base64
 import ctypes
+import functools
 import hashlib
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -24,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from openpilot.tools.whiskers.pipeline import gate, hosts
+from openpilot.tools.whiskers.pipeline import archive, gate, hosts
 from openpilot.tools.whiskers.pipeline.dream import HOME
 
 HERE = Path(__file__).resolve().parent
@@ -34,9 +37,29 @@ SCRIPTS = ("host.sh", "replay.py", "float32.py")
 # code that is compiled into what a replay uses. params_keys.h isn't among them: replay.py keeps new settings itself
 COMPILED = (".c", ".cc", ".cpp", ".pyx", ".pxd", ".h", ".hpp", "SConscript", "SConstruct")
 # not part of what a replay runs
-LEAVE_OUT = ("docs/", ".github/", "openpilot/selfdrive/ui/", "openpilot/selfdrive/assets/", "openpilot/system/", "openpilot/tools/whiskers/pipeline/", "panda/")
+LEAVE_OUT = ("docs/", ".github/", "openpilot/selfdrive/ui/", "openpilot/selfdrive/assets/", "openpilot/tools/whiskers/pipeline/", "panda/")
+# compiled too, but nothing that a replay runs: how things are built, the 3X's own program for the sign camera's network (a replay runs the same network
+# with onnxruntime), the recorder and the like, and tools
+BUILT_ELSEWHERE = ("SConscript", "SConstruct", "openpilot/whiskers/signs_cpu.c")
+PROGRAMS = ("openpilot/tools/", "openpilot/system/")
+# of the screens only what every text asks for when it is loaded
+ALWAYS = ("openpilot/selfdrive/ui/__init__.py", "openpilot/selfdrive/ui/translations/languages.json", "openpilot/selfdrive/ui/translations/app_en.po")
+PACKED = 2  # another number when what is sent of a version changes
+SIGN_NETWORK = "openpilot/selfdrive/modeld/models/road_signs_"  # small files that need no building here
 SUBMODULE = "opendbc_repo"
 LEAST_HERE = 3000  # MB
+
+
+@functools.cache
+def _hashed(file: str, size: int, changed: int) -> str:
+  with open(file, "rb") as f:
+    return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def map_name(file: str) -> str:
+  """The folder that a map file is in at a place. Another map is another folder, and another replay."""
+  about = Path(file).stat()
+  return _hashed(file, about.st_size, about.st_mtime_ns)[:12]
 
 
 @dataclass
@@ -50,12 +73,12 @@ class Place:
   most_minutes: float = 240
   shares_with_game: bool = False  # it is this computer
   facts: dict = field(default_factory=dict)
-  map: str = ""  # the folder of the map file that the car has, as a job there sees it (/media is this place's own folder)
+  map: str = ""  # the file of the map that the car has, on this computer
   map_since: str = ""  # the first version that the car had it with
 
   def map_for(self, commit: str) -> str:
     """A version gets the map only if the car has it with that version. For an older one, what the drive recorded counts."""
-    return self.map if self.map and self.map_since and contains(commit, self.map_since) else ""
+    return f"/media/map/{map_name(self.map)}" if self.map and self.map_since and contains(commit, self.map_since) else ""
 
   @property
   def gpu(self) -> bool:
@@ -178,9 +201,11 @@ def differs(base: str, commit: str) -> tuple[list[str], list[str]]:
     status, _, name = line.partition("\t")
     if not name or status == "D" or name == SUBMODULE or name.startswith(LEAVE_OUT) or "/tests/" in name:
       continue
+    if name.endswith(BUILT_ELSEWHERE) or (name.endswith(COMPILED) and name.startswith(PROGRAMS)):
+      continue
     if name.endswith(COMPILED) and not name.endswith("params_keys.h"):
       compiled.append(name)
-    elif name.endswith((".onnx", ".safetensors")):
+    elif name.endswith((".onnx", ".safetensors")) and not name.startswith(SIGN_NETWORK):
       compiled.append(name)
     else:
       send.append(name)
@@ -208,7 +233,7 @@ def bundle(base: str, commit: str) -> tuple[bytes, list[str], list[str]]:
               info.size, info.mode = len(content), 0o755
               out.addfile(info, io.BytesIO(content))
 
-    take(send, commit, hosts.REPO, "")
+    take([*send, *ALWAYS], commit, hosts.REPO, "")
     was, now = (git("rev-parse", "--verify", "--quiet", f"{c}:{SUBMODULE}").strip() for c in (base, commit))
     if was != now:
       folder = hosts.REPO / SUBMODULE
@@ -228,7 +253,7 @@ def give(place: Place, commit: str) -> str:
   base = place.facts["base"]
   if commit == base:
     return "base"
-  name = f"{commit[:12]}-{base[:7]}"
+  name = f"{commit[:12]}-{base[:7]}-{PACKED}"
   if name in place.facts["versions"]:
     return name
   packed, _, compiled = bundle(base, commit)
@@ -240,9 +265,67 @@ def give(place: Place, commit: str) -> str:
   return name
 
 
+def send(place: Place, file: Path, to: str) -> None:
+  """A big file, through the shell that WSL's side is reached with. It has its name only when all of it is there, unchanged."""
+  size, name = file.stat().st_size, f"{place.host.folder}/{to}"
+  with open(file, "rb") as f:
+    digest = hashlib.file_digest(f, "sha256").hexdigest()
+    f.seek(0)
+    script = f"mkdir -p $(dirname {name}); head -c {size} > {name}.part; echo '{digest}  {name}.part' | sha256sum -c --status"
+    script += f" && mv {name}.part {name} && echo THERE\n"
+    p = subprocess.Popen(place.host.ssh, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=hosts.NO_WINDOW)
+    try:
+      p.stdin.write(script.encode())
+      p.stdin.flush()
+      shutil.copyfileobj(f, p.stdin, 2**20)
+      p.stdin.close()
+      p.stdin = None
+      said = p.communicate(timeout=300)[0]
+    except (OSError, subprocess.TimeoutExpired) as e:
+      p.kill()
+      p.communicate()
+      raise hosts.Unreachable(f"{place.name}: {file.name} didn't get there") from e
+  if b"THERE" not in said:
+    raise hosts.Unreachable(f"{place.name}: {file.name} didn't get there whole")
+
+
+VIDEO = ("rlog.zst", "fcamera.hevc", "ecamera.hevc")
+
+
+def supply(place: Place, wanted: list[dict], say=print) -> None:
+  """Sends what the jobs need and the place doesn't have: minutes of recordings, and the map. Only to a place over SSH: this computer has them."""
+  if not isinstance(place.host, Wsl) or "ssh" not in place.host.ssh[0]:
+    return
+  wanted = [j for j in wanted if kept(j["key"]) is None]
+  if not wanted:
+    return
+  need = {f"{j['drive']}--{m}": (j["drive"], m) for j in wanted for m in j["minutes"]}
+  data, own = place.env["DATA"], f"{place.host.folder}/drives"
+  look = f"for d in {' '.join(need)}; do for r in {data} {own}; do [ -f $r/$d/{' ] && [ -f $r/$d/'.join(VIDEO)} ] && echo $d; done; done; true"
+  here = set(patiently(place, lambda: place.host.run(look, timeout=60), say).split())
+  missing = [n for n in need if n not in here]
+  files = []
+  for name in missing:
+    drive, minute = need[name]
+    files += [(p, f"drives/{name}/{v}") for v in VIDEO if (p := archive.root() / drive / "files" / str(minute) / v).is_file()]
+  if any(j.get("map") for j in wanted):
+    to = f"map/{map_name(place.map)}/newengland.details.sqlite"
+    if not place.host.run(f"ls {place.host.folder}/{to} 2>/dev/null || true").strip():
+      files.append((Path(place.map), to))
+  if not files:
+    return
+  size = sum(p.stat().st_size for p, _ in files) / 1e6
+  free = int(place.host.run(f"df -BM --output=avail {place.host.folder} | tail -1 | tr -dc 0-9"))
+  if free < size + int(place.env.get("LEAST_DISK_MB", 20000)):
+    raise hosts.Unreachable(f"{place.name}: no room for {size:.0f} MB of recordings")
+  say(f"{place.name}: sending {len(missing)} minutes of recordings{' and the map' if len(files) and files[-1][1].startswith('map/') else ''}, {size:.0f} MB")
+  for file, to in files:
+    patiently(place, lambda file=file, to=to: send(place, file, to), say, 4)
+
+
 def key_of(job: dict, commit: str, gpu: bool) -> str:
   """Two replays with the same key give the same result, so one of them is enough."""
-  said = {k: job[k] for k in ("drive", "windows", "params", "model", "map") if k in job}
+  said = {k: job[k] for k in ("drive", "windows", "params", "model", "map", "car") if k in job}
   code = ast.dump(ast.parse((HERE / "replay.py").read_text(encoding="utf-8")))  # not its comments or line breaks
   return hashlib.sha256((json.dumps([said, commit, gpu], sort_keys=True) + code).encode()).hexdigest()[:20]
 
@@ -291,6 +374,7 @@ def replay(place: Place, wanted: list[dict], say=print, most_minutes: float | No
   running: dict[str, float] = {}
   with awake(place):
     try:
+      supply(place, wanted, say)
       return _replay(place, wanted, running, say, most_minutes)
     finally:
       for key in running:  # also when somebody stops it, or the game has started

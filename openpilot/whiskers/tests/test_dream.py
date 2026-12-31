@@ -316,6 +316,12 @@ class TestTrial(Temporary):
     def jobs(commit, **params):
       return trial.jobs_for(records, windows, commit, params, True)
 
+    settings = Path(self.enterContext(tempfile.TemporaryDirectory())) / "car.json"
+    self.enterContext(mock.patch.object(trial, "CAR_SETTINGS", settings))
+    without = jobs(OLD)[0]
+    settings.write_text(json.dumps({"WhiskersSignCamera": "1", "Other": "x"}), encoding="utf-8")
+    self.assertEqual((without.get("car"), jobs(OLD)[0]["car"]), (None, {"WhiskersSignCamera": "1"}))
+    self.assertNotEqual(without["key"], jobs(OLD)[0]["key"])
     self.assertEqual([j["windows"] for j in jobs(OLD)], [j["windows"] for j in jobs(NEW)])
     self.assertEqual(jobs(OLD)[0]["key"], jobs(OLD)[0]["key"])
     self.assertEqual(len({jobs(OLD)[0]["key"], jobs(NEW)[0]["key"], jobs(OLD, WhiskersX=True)[0]["key"]}), 3)
@@ -343,6 +349,34 @@ class TestReplay(unittest.TestCase):
     ray = replay.moved(ahead, aside, turned, height) @ np.array([c * dx + s * dy, -s * dx + c * dy, height])
     np.testing.assert_allclose(ray / ray[2] * height, [x, y, height], atol=1e-6)
     np.testing.assert_allclose(replay.moved(0, 0, 0, height), np.eye(3))
+
+  def test_a_picture_of_its_own_size(self):
+    w, h = 64, 32
+    buffer = np.arange(w * h * 3 // 2, dtype=np.uint16)
+    planes = replay.yuv(buffer, np.eye(3), w, h, w, h, replay.grid(w, h), replay.grid(w // 2, h // 2))
+    np.testing.assert_array_equal(np.concatenate([p.ravel() for p in planes]), buffer)
+
+  @unittest.skipUnless(sys.platform == "linux", "cereal is built on Linux")
+  def test_the_sign_camera_tells_the_planner(self):
+    """Pictures of nothing: it looks four times a second, and what it says arrives as a new message once."""
+    from openpilot.cereal import messaging
+
+    feed = replay.Feed(messaging)
+    try:
+      camera = replay.SignCamera(1928, 1208, 1)
+    except ImportError as e:  # no onnxruntime
+      self.skipTest(str(e))
+    buffer, news = np.full(1928 * 1208 * 3 // 2, 110, np.uint8), 0
+    for step in range(20):
+      now = 100 + step * replay.DT
+      for name in ("carState", "modelV2", "radarState"):
+        feed.put(name, getattr(messaging.new_message(name), name), now)
+      camera.deliver(feed, now)
+      news += feed.updated["whiskersRoadSigns"]
+      camera.update(feed, now, step, buffer, None if step % 2 else np.eye(3))
+    self.assertEqual(camera.looks, 4)
+    self.assertTrue(3 <= news <= 5)
+    self.assertTrue(feed["whiskersRoadSigns"].looking)
 
   def rows(self, n=600, **changes):
     base = {"long": True, "brake": False, "gas": False, "left": False, "right": False, "v": 10.0, "curvature": 0.0}
@@ -390,9 +424,13 @@ class TestRunner(unittest.TestCase):
       self.assertRaises(ValueError, runner.commit_of, "nothing")
 
   def test_the_map_goes_with_the_version_that_has_it(self):
-    place = runner.Place("laptop", mock.Mock(), {"GPU": "1"}, 1, 1, map="/media/map", map_since="b" * 40)
+    file = Path(self.enterContext(tempfile.TemporaryDirectory())) / "a.details.sqlite"
+    file.write_bytes(b"one")
+    place = runner.Place("laptop", mock.Mock(), {"GPU": "1"}, 1, 1, map=str(file), map_since="b" * 40)
     with mock.patch.object(runner, "contains", side_effect=lambda commit, older: commit == "c" * 40):
-      self.assertEqual((place.map_for("a" * 40), place.map_for("c" * 40)), ("", "/media/map"))
+      self.assertEqual((place.map_for("a" * 40), place.map_for("c" * 40)), ("", "/media/map/7692c3ad3540"))
+      file.write_bytes(b"another")  # a new map is another replay
+      self.assertNotEqual(place.map_for("c" * 40), "/media/map/7692c3ad3540")
     self.assertEqual(runner.Place("server", mock.Mock(), {"GPU": "0"}, 1, 1).map_for("c" * 40), "")
     keys = {runner.key_of({"drive": "d", "windows": [], "params": {}} | m, "c" * 40, True) for m in ({}, {"map": "/media/map"})}
     self.assertEqual(len(keys), 2)
@@ -405,6 +443,43 @@ class TestRunner(unittest.TestCase):
     with mock.patch.object(runner, "bundle", return_value=(b"", [], ["openpilot/b.cc"])), self.assertRaises(ValueError):
       runner.give(place, NEW)
     self.assertFalse(place.host.run.called)
+
+  def test_what_no_replay_runs_refuses_nothing(self):
+    """Every version since the sign camera changes these, and for two days nothing could be tried because of them."""
+    models = "openpilot/selfdrive/modeld/models/"
+    unused = ("openpilot/selfdrive/modeld/SConscript", "openpilot/whiskers/signs_cpu.c", "openpilot/system/loggerd/loggerd.cc", "openpilot/tools/x/main.c")
+    used = ("openpilot/cereal/custom.capnp", "openpilot/system/networkd.py", models + "road_signs_1.onnx")
+    needs_a_build = ("openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/x.c", "openpilot/common/transformations/x.pyx", models + "driving_supercombo.onnx")
+    with mock.patch.object(gate, "git", return_value="\n".join(f"M\t{n}" for n in (*unused, *used, *needs_a_build))):
+      self.assertEqual(runner.differs(OLD, NEW), (list(used), list(needs_a_build)))
+
+  @unittest.skipUnless(shutil.which("bash"), "no bash")
+  def test_a_file_arrives_whole_or_not_at_all(self):
+    folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+    file = folder / "from.bin"
+    file.write_bytes(bytes(range(256)) * 5000)
+    place = runner.Place("laptop", runner.Wsl("laptop", ["bash"], folder.as_posix(), "/y", "python3"), {}, 1, 1)
+    runner.send(place, file, "drives/a--1/rlog.zst")
+    self.assertEqual((folder / "drives/a--1/rlog.zst").read_bytes(), file.read_bytes())
+    with mock.patch.object(runner.shutil, "copyfileobj", side_effect=lambda f, to, _: to.write(b"x" * 1280000)), self.assertRaises(hosts.Unreachable):
+      runner.send(place, file, "drives/a--1/fcamera.hevc")
+    self.assertFalse((folder / "drives/a--1/fcamera.hevc").exists())
+
+  def test_only_what_is_missing_is_sent(self):
+    here = Path(self.enterContext(tempfile.TemporaryDirectory()))
+    for minute in (1, 2):
+      (here / "d" / "files" / str(minute)).mkdir(parents=True)
+      for name in runner.VIDEO:
+        (here / "d" / "files" / str(minute) / name).write_bytes(b"x")
+    host = runner.Wsl("laptop", ["ssh", "x"], "/x", "/y", "python3")
+    place = runner.Place("laptop", host, {"DATA": "/y", "LEAST_DISK_MB": "10"}, 1, 1)
+    answers = mock.Mock(side_effect=lambda script, **_: "d--1\n" if "for d in" in script else "500")
+    with mock.patch.object(host, "run", answers), mock.patch.object(runner, "send") as send, mock.patch.object(runner.archive, "root", return_value=here):
+      runner.supply(place, [{"key": "none", "drive": "d", "minutes": [1, 2]}], lambda _: None)
+      self.assertEqual([c.args[2] for c in send.call_args_list], [f"drives/d--2/{n}" for n in runner.VIDEO])
+      answers.side_effect = lambda script, **_: "" if "for d in" in script else "5"
+      with self.assertRaises(hosts.Unreachable):
+        runner.supply(place, [{"key": "none", "drive": "d", "minutes": [1, 2]}], lambda _: None)
 
   def test_nothing_begins_while_the_game_runs(self):
     place = runner.Place("desktop", mock.Mock(), {"GPU": "1", "LEAST_MB": "1"}, 1, 1, shares_with_game=True)

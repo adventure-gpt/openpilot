@@ -44,13 +44,16 @@ STEER_DELAY = 0.39  # s, with the 60 ms from the picture to the wheel
 TURNS = 0.012  # 1/m, with the signal on
 STOOD, PRESS = 2.0, 2.0  # s
 SNAPSHOTS = ("radarState", "selfdriveState", "vehicleParameters", "controlsState")
-EXTRA = ("navInstruction", "whiskersNavState", "whiskersRoadConditions", "whiskersMapInfo", "deviceMotion")
+EXTRA = ("navInstruction", "whiskersNavState", "whiskersRoadConditions", "whiskersMapInfo", "whiskersCarState", "deviceMotion")
+SENT = Path("/media/drives")  # minutes that runner.py sent, where the recordings aren't all there
+LOOK_EVERY, LOOK_TAKES = 5, 3  # pictures: how often the sign camera looks, and until it knows
 
 
 def folder_of(data: Path, drive: str, minute: int) -> Path:
   """As on the device (drive--minute), or as in the archive (drive/files/minute)."""
   flat = data / f"{drive}--{minute}"
-  return flat if flat.is_dir() else data / drive / "files" / str(minute)
+  sent = SENT / flat.name
+  return flat if flat.is_dir() else sent if sent.is_dir() else data / drive / "files" / str(minute)
 
 
 # *** pictures ***
@@ -126,13 +129,21 @@ def pick(m: np.ndarray, points: np.ndarray, w: int, h: int) -> np.ndarray:
   return np.clip(np.rint(p[1] * scale), 0, h - 1).astype(np.int32) * w + np.clip(np.rint(p[0] * scale), 0, w - 1).astype(np.int32)
 
 
+def yuv(buffer: np.ndarray, m: np.ndarray, w: int, h: int, to_w: int, to_h: int, luma: np.ndarray, chroma: np.ndarray) -> tuple[np.ndarray, ...]:
+  """A YUV picture through a projection."""
+  n = w * h
+  i = pick(m * HALF, chroma, w // 2, h // 2)
+  u, v = buffer[n : n + n // 4][i], buffer[n + n // 4 :][i]
+  return buffer[:n][pick(m, luma, w, h)].reshape(to_h, to_w), u.reshape(to_h // 2, to_w // 2), v.reshape(to_h // 2, to_w // 2)
+
+
+def six(y: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+  return np.stack((y[0::2, 0::2], y[1::2, 0::2], y[0::2, 1::2], y[1::2, 1::2], u, v))
+
+
 def model_image(buffer: np.ndarray, m: np.ndarray, w: int, h: int) -> np.ndarray:
   """The model's six planes of a YUV picture, through a projection."""
-  n = w * h
-  y = buffer[:n][pick(m, LUMA, w, h)].reshape(MH, MW)
-  i = pick(m * HALF, CHROMA, w // 2, h // 2)
-  u, v = buffer[n : n + n // 4][i].reshape(MH // 2, MW // 2), buffer[n + n // 4 :][i].reshape(MH // 2, MW // 2)
-  return np.stack((y[0::2, 0::2], y[1::2, 0::2], y[0::2, 1::2], y[1::2, 1::2], u, v))
+  return six(*yuv(buffer, m, w, h, MW, MH, LUMA, CHROMA))
 
 
 def moved(ahead: float, aside: float, turned: float, height: float) -> np.ndarray:
@@ -336,6 +347,78 @@ def map_along(folder: str, rows: list[dict], positions: list, along: np.ndarray,
     mapinfod.time.monotonic = real
 
 
+class SignCamera:
+  """The version's own camera for stop signs and lights (signsd.py): its network and everything that decides, with the road camera's picture from where the
+  virtual car is. It looks four times a second and knows the answer three pictures later, as on the 3X. The network runs with onnxruntime, not with the 3X's own
+  program, and never pauses. A picture only turns with the car: what stands 20 m away hardly moves for the meter that the place may be off."""
+
+  def __init__(self, w: int, h: int, threads: int):
+    from openpilot.selfdrive.modeld.helpers import MODELS_DIR
+    from openpilot.tools.whiskers.lab.signs.watch import runner
+    from openpilot.whiskers import road_signs, signsd
+
+    self.code, self.w, self.h = signsd, w, h
+    self.files = sorted(Path(MODELS_DIR).glob("road_signs_?.onnx"))
+    if not self.files:
+      raise SystemExit("this version looks for signs, and its network isn't here")
+    self.net, self.read, self.eye_of = runner(self.files[0], threads), road_signs.read, road_signs.Eye.of_camera
+    self.bars, self.rows = signsd.look_for_bars, road_signs.PICTURE_H
+    self.size = road_signs.PICTURE_W, road_signs.PICTURE_H
+    self.grids = grid(*self.size), grid(self.size[0] // 2, self.size[1] // 2)
+    self.whole = grid(w, h), grid(w // 2, h // 2)
+    self.looks = 0
+    self.reset()
+
+  def reset(self) -> None:
+    eye, self.matrix = self.eye_of(self.w, self.h, 2648.0 if self.w == 1928 else 1522.0 * 3 / 4)
+    self.signs = self.code.RoadSigns(eye)
+    self.coming: tuple | None = None
+    self.letter = None
+    self.seen: list = []
+    self.frame, self.sent = 0, -math.inf
+
+  def deliver(self, feed: Feed, now: float) -> None:
+    """What it said after the last picture."""
+    if self.letter is not None:
+      feed.put("whiskersRoadSigns", self.letter.whiskersRoadSigns, now, bool(self.letter.valid))
+      self.letter = None
+    else:
+      feed.updated["whiskersRoadSigns"] = False
+
+  def update(self, feed: Feed, now: float, step: int, buffer: np.ndarray, turn: np.ndarray | None) -> None:
+    """turn: from the virtual camera's picture to the recorded one, None where they are the same"""
+    looked = False
+    self.signs.drive(feed, now)
+    if self.coming is not None and step >= self.coming[0] + LOOK_TAKES:
+      self.frame, when, self.seen = self.coming
+      self.coming, looked = None, True
+      self.signs.look(feed, self.seen, when)
+    if self.coming is None and step % LOOK_EVERY == 0:
+      if turn is not None:
+        buffer = np.concatenate([p.ravel() for p in yuv(buffer, turn, self.w, self.h, self.w, self.h, *self.whole)])
+      y = buffer[: self.w * self.h].reshape(self.h, self.w)
+      planes = six(*yuv(buffer, self.matrix, self.w, self.h, *self.size, *self.grids))
+      top = y[: math.ceil(self.matrix[1, 1] * self.rows + self.matrix[1, 2])]
+      self.coming = step, now, self.bars(self.read(self.net(planes[None].astype(np.float32))), top, self.matrix)
+      self.looks += 1
+      if self.signs.wants_line(feed):
+        self.signs.look_for_line(feed, y[self.h // 2 :], self.h // 2, self.matrix, now)
+    if looked or now - self.sent > 0.24:
+      self.sent = now
+      self.letter = self.code.message(self.signs, self.signs.decide(feed, now), self.seen, self.frame, True, [0.1], "")
+
+
+def sign_camera(params, w: int, h: int, threads: int) -> SignCamera | None:
+  """None for a version without one, or where it is switched off."""
+  import importlib.util
+
+  if importlib.util.find_spec("openpilot.whiskers.signsd") is None:
+    return None
+  from openpilot.whiskers import features
+
+  return SignCamera(w, h, threads) if features.on(params, "WhiskersSignCamera") else None
+
+
 COLUMNS = (
   "slot", "rec_slot", "v", "a", "a_min", "a_max", "set_speed", "gas", "brake", "steer_pressed", "blinker_l", "blinker_r", "long_on", "lat_on", "enabled",
   "plan_accel", "plan_stop", "plan_source", "plan_lead", "lead", "lead_d", "lead_vrel", "lead_v", "m_accel", "m_stop", "m_curvature", "lane_change",
@@ -362,6 +445,7 @@ def drive_again(job: dict) -> dict:
   from openpilot.whiskers.models import ROUTE_MODELS
 
   try:
+    from openpilot.whiskers import lane_guard
     from openpilot.whiskers.lane_guard import LaneGuard
   except ImportError:
     LaneGuard = None
@@ -376,14 +460,23 @@ def drive_again(job: dict) -> dict:
   drives = would_drive(rows)
 
   params = Params()
-  used = settings_for(params, recorded, job.get("params", {}))
+  car = {k: str(x).encode() for k, x in job.get("car", {}).items()}
+  used = settings_for(params, recorded | car, job.get("params", {}))
   name = job.get("model") or "driving_supercombo"
   model = OnnxDriver(str(MODELS_DIR / f"{ROUTE_MODELS[name].file if name in ROUTE_MODELS else name}.onnx"))
   print(f"{drive} minutes {minutes[0]} to {minutes[-1]}: {len(rows)} pictures, {model.provider}", flush=True)
   if job.get("need_gpu") and model.provider != "CUDAExecutionProvider":
     raise SystemExit("the graphics card isn't there")
   guard_on = bool(LaneGuard) and used.get("WhiskersLaneGuard", True) not in (False, "0")
+  guard_room = {}
+  if guard_on and hasattr(lane_guard, "ROOM_PARAM"):
+    from openpilot.whiskers import features
+
+    guard_room = {"room": features.on(params, lane_guard.ROOM_PARAM)}
+  if job.get("map") and not any(Path(job["map"]).glob("*.details.sqlite")):
+    raise SystemExit("the road's map isn't here")
   said = map_along(job["map"], rows, positions, along, messaging) if job.get("map") else []
+  signs = sign_camera(params, w, h, int(job.get("threads", 1)))
   said_at = np.array([x for x, _ in said])
   long_time = cp.longitudinalActuatorDelay + modeld.LONG_SMOOTH_SECONDS + 1.5 * DT
   sonata, _ = fitted()
@@ -400,7 +493,9 @@ def drive_again(job: dict) -> dict:
       continue
     model.reset()
     planner, feed, plant = LongitudinalPlanner(cp), Feed(messaging), Brakes(sonata, DT)
-    guard = LaneGuard(True) if guard_on and LaneGuard else None
+    guard = LaneGuard(True, **guard_room) if guard_on and LaneGuard else None
+    if signs is not None:
+      signs.reset()
     action, publish = log.ModelDataV2.Action(), PublishState()
     before = np.zeros(ModelConstants.DESIRE_LEN, np.float32)
     j, place, v, a = i0, along[i0], v_rec[i0], rows[i0]["a"]
@@ -490,7 +585,16 @@ def drive_again(job: dict) -> dict:
           # its reach stays as it was said, up to a second of driving too far, at the far end of what the map tells
           info.nextSpeedLimitDistance = max(info.nextSpeedLimitDistance - on, 0.0)
           feed.put("whiskersMapInfo", info, now, m.valid)
+      if signs is not None:
+        feed.put("extrinsicsCalibration", messaging.new_message("extrinsicsCalibration").extrinsicsCalibration, now)
+        feed["extrinsicsCalibration"].rpyCalib = [float(x) for x in r["cal"]]
+        signs.deliver(feed, now)
       planner.update(feed)
+      if signs is not None:
+        view = view_frame_from_device_frame @ rot_from_euler(np.array(r["cal"]))
+        to_ray = cameras.narrow_road.intrinsics @ view
+        turn = to_ray @ moved(0.0, 0.0, turned, r["height"]) @ np.linalg.inv(to_ray) if abs(turned) > 0.0002 else None
+        signs.update(feed, now, step, pictures[0], turn)
       wanted, stop = float(planner.output_a_target), bool(planner.output_should_stop)
 
       # the steering
@@ -597,11 +701,14 @@ def drive_again(job: dict) -> dict:
   loaded = sorted(
     {os.path.relpath(f, repo).replace(os.sep, "/") for m in list(sys.modules.values()) if (f := getattr(m, "__file__", None)) and f.startswith(repo)}
   )
+  if signs is not None:
+    loaded += [os.path.relpath(f, repo).replace(os.sep, "/") for f in signs.files]
   return {
     "rows": np.array(out, np.float64).reshape(-1, len(COLUMNS)),
     "about": {
       "drive": drive, "provider": model.provider, "model": name, "settings": used, "seconds": round(time.monotonic() - start_time), "pictures": count,
       "files": loaded, "map": bool(said), "lane_guard": guard is not None if job["windows"] else False,
+      "sign_camera": signs.looks if signs is not None else 0, "car": bool(car),
     },
   }  # fmt: skip
 
@@ -614,7 +721,9 @@ def main() -> None:
     ort.preload_dlls = lambda *a, **k: None
   session = ort.InferenceSession
 
-  def as_told(path, **options):
+  def as_told(path, chosen=None, **options):
+    if chosen is not None:  # the network for signs, which knows what it wants
+      return session(path, chosen, **options)
     o = ort.SessionOptions()
     o.intra_op_num_threads, o.inter_op_num_threads = int(job.get("threads", 1)), 1
     if job.get("providers"):

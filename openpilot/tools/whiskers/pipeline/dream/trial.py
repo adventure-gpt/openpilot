@@ -125,6 +125,17 @@ def choose(
   return records, merged, picked
 
 
+CAR_SETTINGS = hosts.HOME / "hunt" / "car-settings.json"  # read from the parked 3X by `pipeline hunt`
+
+
+def car_settings() -> dict[str, str]:
+  """What is switched on in the car now. Without it an old drive is replayed with the settings of its day, and what came since with a version's defaults."""
+  try:
+    return {str(k): str(x) for k, x in json.loads(CAR_SETTINGS.read_text(encoding="utf-8")).items() if k.startswith("Whiskers")}
+  except (OSError, ValueError, AttributeError):
+    return {}
+
+
 def jobs_for(records: dict[str, Recording], windows: dict, commit: str, params: dict, gpu: bool, map_folder: str = "") -> list[dict]:
   out = []
   for drive, found in windows.items():
@@ -141,6 +152,8 @@ def jobs_for(records: dict[str, Recording], windows: dict, commit: str, params: 
         }
         if map_folder:
           job["map"] = map_folder
+        if car := car_settings():
+          job["car"] = car
         out.append(job | {"key": runner.key_of(job, commit, gpu)})
         chunk = []
   return out
@@ -470,6 +483,8 @@ def run(
     "newest": db.execute("select max(drive) from drives where engaged_km > 0.5").fetchone()[0],
     "map": [all(bool(results[pair[k]["key"]]["about"].get("map")) for pair in pairs) for k in (0, 1)],
     "provider": results[pairs[0][1]["key"]]["about"]["provider"],
+    "signs": [all(bool(results[pair[k]["key"]]["about"].get("sign_camera")) for pair in pairs) for k in (0, 1)],
+    "car_settings": all(bool(results[j["key"]]["about"].get("car")) for pair in pairs for j in pair),
   }
   title = name or ref
   with db:
@@ -519,6 +534,9 @@ def report(db: sqlite3.Connection, trial: int) -> list[str]:
   if "map" in r:
     says = ("what the car's map said on that day, if anything", "the map file that the car has now")
     out.append(f"- the road's map: before {says[r['map'][0]]}, after {says[r['map'][1]]}")
+  if "signs" in r:
+    out.append(f"- the sign camera's network: before {('not there or off', 'looked')[r['signs'][0]]}, after {('not there or off', 'looked')[r['signs'][1]]}")
+    out.append(f"- both with {'the settings that are on in the car now' if r['car_settings'] else 'the settings of each drive'}")
   out += [f"- problem: {e.splitlines()[-1]}" for e in r["errors"] if e]
   if r.get("why"):
     out.append(f"- {r['why']}")
