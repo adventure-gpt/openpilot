@@ -4,7 +4,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.navigation import road_ahead
 from openpilot.whiskers.route_turn import LEFT, RIGHT
-from openpilot.whiskers.signal_turn import SignalTurn
+from openpilot.whiskers.signal_turn import EXIT_UNSURE, SignalExit, SignalTurn
 from openpilot.whiskers.tests.test_mapinfo import MapTestCase, Town, crossroads
 from openpilot.whiskers.tests.test_route_turn import Drive, through
 from openpilot.whiskers.tests.test_steering_torque import car_params
@@ -87,6 +87,71 @@ class TestSignalTurn(OpenpilotTestCase):
     assert street.speed_at(0.0) > 8.0, "his gas says that it was too slow"
 
 
+class Highway(Street):
+  """An exit to the right that begins at `fork` m before `at`, where its curve begins. exits: he takes it"""
+  def __init__(self, exits=True, right=True, fork=150.0, radius=60.0, **kwargs):
+    super().__init__(**{"at": 400.0, "speed": 27.0, "plans": 100.0, "motorway": True} | kwargs)
+    self.exits, self.right, self.fork, self.curve_radius = exits, right, fork, radius
+
+  def messages(self):
+    super().messages()
+    if not self.sm.updated['whiskersMapInfo']:
+      return
+    curve_at, fork = self.at - self.x, self.at - self.x - self.fork
+    curve = {"start": curve_at, "end": curve_at + 100.0, "radius": self.curve_radius, "heading": 90.0}
+    msg = messaging.new_message('whiskersMapInfo', valid=True)
+    info = msg.whiskersMapInfo
+    behind = fork < -80.0  # the map notices it some 3 s later
+    info.motorway, info.onRoute = not (behind and self.exits), self.on_route
+    if behind and self.exits:
+      info.onRamp, info.curves = True, [curve] if curve_at > -100.0 else []
+    elif 0.0 < fork < 400.0:
+      info.exits = [{"distance": fork, "right": self.right, "curves": [curve]}]
+    self.sm.put('whiskersMapInfo', msg)
+
+
+def highway(signal=280.0, **kwargs) -> Highway:
+  car = Highway(signal=signal, **kwargs)
+  through(car, SignalExit(car_params(), DT_MDL))
+  return car
+
+
+class TestSignalExit(OpenpilotTestCase):
+  def test_in_time(self):
+    """His exit of drive 1f, 24:35: 60 mph, the signal 200 m before the ramp, and then a curve for 36"""
+    car = highway(signal=350.0, radius=126.0, fork=104.0)
+    assert 15.0 < car.speed_at(5.0) < 18.5, car.speed_at(5.0)
+    assert min(wish for _, wish in car.slowed) > -1.6
+    assert max(d for d, _ in car.slowed) > 200.0
+
+  def test_not_asked_for(self):
+    for name, change in {"no signal": {"signal": 0.0}, "the other side": {"right": False}, "a route": {"on_route": True}}.items():
+      assert not highway(**change).slowed, name
+
+  def test_a_lane_change_before_an_exit(self):
+    """Drives 1d, 13:46 and 51:26: 3 and 4.4 s of signal, off again well before the ramp"""
+    assert not highway(signal=400.0, until=320.0, exits=False, at=600.0).slowed, "not even close to it"
+    car = highway(signal=280.0, until=200.0, exits=False)
+    assert car.log[-1][1] > 24.0 and min((wish for d, wish in car.slowed if d < 130.0), default=0.0) > -0.7, "over as soon as the signal is"
+
+  def test_signaled_too_late(self):
+    """Drive 20, 77:14: a signal 1 s before a ramp that he passes, on for longer than that"""
+    assert not highway(signal=170.0, exits=False).slowed
+
+  def test_stays_on_the_highway(self):
+    """With the signal on past the ramp, the map takes it back"""
+    car = highway(signal=500.0, exits=False, plans=0.0, at=600.0, fork=350.0)
+    fork = 350.0
+    late = [wish for d, wish in car.slowed if d < fork - EXIT_UNSURE - 60.0]  # with its next message, and then it eases off
+    assert min(late, default=0.0) > -0.3
+
+  def test_after_his_gas(self):
+    car, source = Highway(signal=350.0), SignalExit(car_params(), DT_MDL)
+    while car.x < car.at:
+      car.step(source, gas=120.0 < car.at - car.x < 260.0)  # held over the beginning of the ramp
+    assert min(wish for d, wish in car.slowed if d < 110.0) < -0.8, "it has seen meanwhile that he took the exit"
+
+
 class TestBranches(MapTestCase):
   def test_crossing(self):
     ahead = self.car(crossroads()).drive(0, 100)
@@ -112,3 +177,26 @@ class TestBranches(MapTestCase):
     town.road((0, 600), (200, 600), name="Oak Avenue")
     assert not self.car(town).drive(0, 550 - road_ahead.BRANCH_REACH).branches
     assert len(self.car().drive(0, 650 - road_ahead.BRANCH_REACH).branches) == 1
+
+
+class TestExits(MapTestCase):
+  def town(self) -> Town:
+    town = Town()
+    town.road((0, 0), (0, 500), (0, 1500), highway="motorway", oneway="yes", ref="I 95")
+    town.road((0, 500), (40, 650), (60, 800), (160, 860), (400, 860), highway="motorway_link", oneway="yes")
+    return town
+
+  def test_exit(self):
+    car = self.car(self.town())
+    exit_, = car.drive(0, 200).exits
+    assert round(exit_.distance) == 300 and exit_.right
+    assert exit_.curves and all(c.start > 300 - road_ahead.JOG for c in exit_.curves) and any(c.heading > 30 for c in exit_.curves)
+
+  def test_only_from_a_highway(self):
+    town = self.town()
+    town.ways[0][1]["highway"] = "secondary"
+    assert not self.car(town).drive(0, 200).exits
+
+  def test_on_the_ramp(self):
+    ahead = self.car(self.town()).drive(100, 824, 59.0)
+    assert ahead.ramp and not ahead.exits

@@ -5,7 +5,7 @@ From the operator's notes of 2026-12-29 (7, 10, 11, 12) and the audit of that da
 | Setting (Settings, Whiskers) | Default | What it does |
 |---|---|---|
 | Slow Down for Your Turns | Off: the operator's choice, 2026-12-29 | Slows down to 8 to 12 mph for a corner on the route, and says "You Turn" there if the car is about to drive straight on |
-| Slow Down for a Turn You Signal | **On** | The same without a route: slows down for the next street on the side of your signal |
+| Slow Down for a Turn You Signal | **On** | The same without a route: slows down for the next street on the side of your signal, and for a highway exit |
 | Finish the Turn You Start | **On** | You begin the turn while your signal pauses the steering, let go of the wheel, and WhiskersPilot steers the rest |
 | Try Tight Turns | **Off** | Tells the driving model to turn at such a corner while you signal that way |
 | Slow Down Before Tight Bends | On | A little slower before bends that need all the steering has |
@@ -125,7 +125,11 @@ motorway, on a route, or during a lane change. You steer, and you brake for othe
 before a corner. 14 times he turned there, 13 of them within 12 m of the map's place. Once it took the street before the one he meant (30 mph); it can't know that, press the gas. Some 20
 more times it began at the corner itself, at walking pace. On highways it never started, through some 40 signaled lane changes. **Never driven.**
 
-**Not in it:** exits and ramps. Their speed needs the curve behind the fork.
+**Exits of a highway.** The map gives the curves of the next ramp on each side before it begins, and `SignalExit` slows down for them as "Slow Down for Curves on the Map" does on a
+route, with 1.5 m/s² at most. A lane change is signaled as well, so the ramp has to be less than 5 s ahead with the signal on for a second, and behind its beginning it counts only if
+the signal was still on there. If the map hasn't seen the car on the ramp 140 m later, it lets go. Over 13 recorded drives (about 400 minutes) it started at two exits, which he took,
+1.5 s before he braked and in the same moment, for 33, 28 and 20 mph; he drove 34 to 38, 29 to 31 and 13 to 19. It started nowhere else. Two exits are little proof. **Never driven.**
+Not for ramps that begin at a street.
 
 ## Tight bends
 

@@ -19,7 +19,7 @@ from openpilot.whiskers.learned_road import LearnedCurves, LearnedStops
 from openpilot.whiskers.map_curves import MapCurves
 from openpilot.whiskers.merge_room import MergeRoom
 from openpilot.whiskers.seen_stops import SeenStops
-from openpilot.whiskers.signal_turn import SignalTurn
+from openpilot.whiskers.signal_turn import SignalExit, SignalTurn
 from openpilot.whiskers.camera_slowdown import CameraSlowdown
 from openpilot.whiskers.unanswered_stop import UnansweredStop
 
@@ -55,6 +55,7 @@ SOURCES: tuple[tuple[str, str, type[Source]], ...] = (  # the setting, the field
   ("WhiskersLaneEnds", "laneEnds", LaneEnds),
   ("WhiskersMergeRoom", "mergeRoom", MergeRoom),
   ("WhiskersSignalTurn", "signalTurn", SignalTurn),
+  ("WhiskersSignalTurn", "signalExit", SignalExit),
 )
 
 

@@ -25,6 +25,9 @@ MAX_STOPS = 8
 MAX_CURVES = 8
 MAX_BRANCHES = 16
 BRANCH_REACH = 400.0    # meters
+EXIT_REACH = 400.0      # meters
+EXIT_ANGLE = 60.0       # degrees
+EXIT_LOOK = 700.0       # meters of the ramp
 BRANCH_HEADING = 40.0   # degrees: less is a fork or a ramp
 SURER = (0, 1, 3, 2)    # by basis, 0 the surest: what the car has seen itself is better than what is only expected
 MERGE = 30.0            # meters: two of a kind this close are one (the signals of a wide intersection)
@@ -122,6 +125,13 @@ class Curve:
   radius: float
   heading: float          # degrees, to the right positive
   advisory: float = 0.0   # m/s
+
+
+@dataclass(frozen=True)
+class Exit:
+  distance: float
+  right: bool
+  curves: list[Curve]
 
 
 @dataclass(frozen=True)
@@ -334,6 +344,37 @@ def on_motorway(pieces: list[Piece], here: float = 0.0) -> bool:
   ahead = [p for p in pieces if p.end > here and p.start < here + MOTORWAY_AHEAD]
   return bool(ahead) and ahead[0].start <= here and ahead[-1].end >= here + MOTORWAY_AHEAD and \
          all(p.edge.rank == md.MOTORWAY and highway(p.edge) for p in ahead)
+
+
+def exits_on(details: md.MapDetails, pieces: list[Piece], here: float = 0.0) -> list[Exit]:
+  """The next ramp to each side that leaves the main lanes of the highway under the car, and its curves"""
+  found: dict[bool, Exit] = {}
+  for i, piece in enumerate(pieces):
+    distance = piece.end - here
+    if not highway(piece.edge) or distance > EXIT_REACH:
+      break
+    if distance <= 0.0 or i + 1 == len(pieces):  # where the highway itself isn't clear, neither is the side
+      continue
+    node, onward = piece.edge.b, pieces[i + 1]
+    straight = heading_at_end(onward.edge, onward.direction, leaving=True)
+    for ramp in (details.edge(ident) for ident in details.at(node)):
+      if not ramp.flags & md.LINK or not ramp.one_way or ramp.a != node:
+        continue
+      turn = turn_between(straight, heading_at_end(ramp, 1, leaving=True))
+      if not 0.5 < abs(turn) < EXIT_ANGLE or (turn > 0) in found:
+        continue
+      way, seen = [*pieces[:i + 1], Piece(ramp, 1, 0.0, ramp.length, piece.end)], {ramp.id}
+      while way[-1].end - piece.end < EXIT_LOOK:
+        after = continuation(details, way[-1].edge, way[-1].direction)
+        if after is None or after[0].id in seen:
+          break
+        seen.add(after[0].id)
+        edge, d = after
+        way.append(Piece(edge, d, 0.0 if d > 0 else edge.length, edge.length if d > 0 else 0.0, way[-1].end))
+      line, distances = line_of(way)
+      curves = [Curve(c.start - here, c.end - here, c.radius, c.heading, c.advisory) for c in curves_on(line, distances, way) if c.start > piece.end - JOG / 2]
+      found[turn > 0] = Exit(distance, turn > 0, curves[:MAX_CURVES])
+  return sorted(found.values(), key=lambda e: e.distance)
 
 
 def branches_on(details: md.MapDetails, pieces: list[Piece], here: float = 0.0) -> list[Branch]:

@@ -11,13 +11,20 @@ How it slows down, holds the speed in the turn and lets go is TurnSpeed's, also 
 * driveways and parking lots only if there is no street on that side;
 * the street before the one that he means can be picked, if he signals before it. That was once in 330 recorded minutes, at 30 mph. His gas ends it;
 * none on a motorway, on a route, while changing lanes, or once the signal is off.
+
+SignalExit does the same for a highway's exits: the curves of the ramp, slowed down for as MapCurves does on a route. A lane change is signaled as well, so
+a ramp counts only when the signal has been on for a second with the ramp close ahead, and behind its beginning only if the signal was still on there.
+On his drives the map asked for 36, 28 and 20 mph on the curves of two exits, and he drove 34 to 38, 29 to 31 and 13 to 19. Of three signals near a ramp
+that he didn't take, two were off 170 m and more before it, and one came on 1 s before it.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import replace
+from types import SimpleNamespace
 
-from openpilot.whiskers.route_turn import BEFORE, GPS_SHARE, NONE, PAST, SAME_PLACE, STALE_SECONDS, Turn, TurnSpeed, signal_side
+from openpilot.whiskers.map_curves import MapCurves
+from openpilot.whiskers.route_turn import BEFORE, GPS_SHARE, NONE, PAST, RIGHT, SAME_PLACE, STALE_SECONDS, Turn, TurnSpeed, signal_side
 
 PARAM = "WhiskersSignalTurn"
 
@@ -28,6 +35,11 @@ LEAST_HEADING = 45.0   # degrees, less is a fork or an exit
 REACHABLE = 1.4        # m/s^2. The turns that he took needed 1.2 at most when he signaled
 SPEED = 5.2            # m/s, for that only
 IN_IT = 10.0           # m before its start: from here on a turn stays, whatever the map and the signal say
+# exits
+EXIT_SIGNAL = 1.0      # s that the signal has been on...
+EXIT_NEAR = 5.0        # ...with the ramp this many seconds ahead
+EXIT_FLICKER = 1.0     # s without a signal, that still count as with it
+EXIT_UNSURE = 140.0    # m behind the beginning of the ramp until the map has to say that the car is on one. On his drives it took 96 and 124
 CHANGING = ('laneChangeStarting', 'laneChangeFinishing')
 
 
@@ -91,3 +103,66 @@ class SignalTurn(TurnSpeed):
   def __init__(self, CP, dt: float):
     super().__init__(CP, dt)
     self.next = SignaledTurn(dt)
+
+
+class SignalExit(MapCurves):
+  """Another one of the sources: MapCurves with the curves of the exit that the driver signals for, instead of the route's"""
+  def __init__(self, CP, dt: float):
+    self.side, self.signaled, self.without_signal = NONE, 0.0, math.inf
+    self.fork: float | None = None                  # m to the beginning of the ramp that is signaled for, negative behind it
+    self.ramp: list[tuple[float, float, float, float, float]] = []  # its curves
+    self.taken = False                              # the car went past its beginning with the signal on
+    self.on_ramp = False                            # and the map has it on the ramp
+    super().__init__(CP, dt)
+
+  def _forget(self) -> None:
+    self.fork, self.ramp, self.taken, self.on_ramp = None, [], False, False
+
+  def _exit(self, sm, v_ego: float) -> None:
+    """Which exit it is, with every plan, also while the driver has the speed"""
+    moved = max(v_ego, 0.0) * self.dt
+    side = signal_side(sm['carState'])
+    if side != NONE:
+      self.signaled = self.signaled + self.dt if side == self.side else 0.0
+      if side != self.side and not self.taken:
+        self._forget()
+      self.side, self.without_signal = side, 0.0
+    else:
+      self.without_signal += self.dt
+      if self.without_signal > EXIT_FLICKER:
+        self.signaled = 0.0
+        if not self.taken:
+          self._forget()
+    if self.fork is not None:
+      self.fork -= moved
+      self.ramp = [(start - moved, end - moved, *rest) for start, end, *rest in self.ramp]
+      if self.fork <= 0.0:
+        self.taken = True
+
+    if not sm.updated[self.SERVICE]:
+      return
+    info = sm[self.SERVICE]
+    if not sm.valid[self.SERVICE] or info.onRoute:
+      self._forget()
+    elif self.taken:
+      if info.onRamp:
+        self.on_ramp, self.ramp = True, [(c.start, c.end, c.radius, c.heading, c.advisorySpeed) for c in info.curves]
+      elif self.on_ramp or self.fork < -EXIT_UNSURE:  # it stayed on the highway, or the ramp is over
+        self._forget()
+    elif self.signaled >= EXIT_SIGNAL:
+      exit_ = next((e for e in info.exits if e.right == (self.side == RIGHT)), None)
+      if exit_ is not None and math.isfinite(exit_.distance) and (self.fork is not None or exit_.distance < EXIT_NEAR * v_ego):
+        self.fork, self.ramp = exit_.distance, [(c.start, c.end, c.radius, c.heading, c.advisorySpeed) for c in exit_.curves]
+      elif self.fork is not None and self.fork > EXIT_NEAR * v_ego:
+        self._forget()
+
+  def _read(self, info) -> None:
+    curves = [SimpleNamespace(start=c[0], end=c[1], radius=c[2], heading=c[3], advisorySpeed=c[4]) for c in self.ramp]
+    super()._read(SimpleNamespace(onRoute=self.fork is not None, curves=curves))
+
+  def watch(self, sm, v_ego: float) -> None:
+    self._exit(sm, v_ego)
+
+  def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
+    self._exit(sm, v_ego)
+    return super().update(sm, v_ego, a_ego, planned)

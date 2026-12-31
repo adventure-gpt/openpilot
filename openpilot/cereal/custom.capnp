@@ -264,6 +264,14 @@ struct WhiskersMapInfo @0xcb9fd56c7057593a {
   highwayLimit @11 :Float32;     # m/s, the limit there, 0 if unknown
   motorway @12 :Bool;             # the car is on a motorway and stays on it for the next 250 m: no signs or lights to stop for, but a toll booth may have some
   branches @13 :List(Branch);    # nearest first, the roads that leave ours, as far as it is clear which way ours goes on. Without a route only
+  exits @14 :List(Exit);         # from the main lanes of a highway: the next ramp that leaves to each side. Without a route only
+  onRamp @15 :Bool;              # the car is on a ramp
+
+  struct Exit {
+    distance @0 :Float32;        # m to where the ramp begins
+    right @1 :Bool;              # it leaves to the right
+    curves @2 :List(Curve);      # on it, as far as it doesn't fork, nearest first. Distances from the car
+  }
 
   struct Branch {
     distance @0 :Float32;        # m to the middle of the crossing
@@ -320,6 +328,7 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
   laneEnds @13 :Wish;
   mergeRoom @14 :Wish;
   signalTurn @15 :Wish;
+  signalExit @16 :Wish;
 
   struct Approach {              # whiskers/approach.py: one rule for stops, curves and cars ahead
     reason @0 :Text;             # what decides now: even, curve, lead, stop or nothing
@@ -359,6 +368,7 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
     laneEnds @10;
     mergeRoom @11;
     signalTurn @12;
+    signalExit @13;
   }
 }
 
