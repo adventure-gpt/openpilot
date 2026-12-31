@@ -695,6 +695,21 @@ class TestByItself(OpenpilotTestCase):
         self.assertGreaterEqual(d.speed, speed)
       self.assertEqual(d.speed, 55)
 
+  def test_out_of_a_parking_lot_the_streets_limit_waits_for_the_street(self):
+    for speed, before, after in ((20, 20, 30), (40, 30, 30)):  # drive 0x3a: 20 set, and 7 s before the street it was 30. A lower one still counts early
+      d = Drive(choice=0, over=5)
+      d.limit, d.v = 0, 18 * MPH
+      d.go(3.0, enabled=False)
+      d.press(DOWN)
+      d.set_to(speed)
+      d.go(10.0)
+      d.next, d.away = 25, 50.0
+      d.go(5.0)
+      self.assertEqual(d.speed, before)
+      d.limit, d.next, d.away = 25, 0, 0.0
+      d.go(3.0)
+      self.assertEqual(d.speed, after)
+
   def test_set_where_the_map_knows_no_limit(self):
     for seconds, speed, offer in ((1.0, 25, 50), (30.0, 50, 0)):  # just before the limit is known, or a while ago on another street
       d = self.turned_on(0, 25)

@@ -8,7 +8,7 @@ Why not by itself: in the recorded drives many changes of the set speed by hand 
 all new limits were followed, or not at once, and of 29 limit signs in the road videos for which the map knows a limit, it was 5 mph off at 5.
 
 By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): the set speed becomes the limit plus WhiskersLimitOver.
-* A higher limit counts from its sign on, a lower one AHEAD_SECONDS before it.
+* A higher limit counts from its sign on, also after a place of which the map knows none, a lower one AHEAD_SECONDS before it.
 * What the driver sets with the buttons stays until the limit changes, also when they turn WhiskersPilot off and on again in between, and it is back
   if the old limit is back within RETURN_SECONDS: at a crossing the map can take another road for the car's. A higher limit never lowers it either: who
   drives 79 where 55 is allowed doesn't want 70 because it is 65 now.
@@ -132,8 +132,12 @@ class LimitPress:
     self.toll = self.auto and self.next[0] > self.here and self._drops(self.before, self.here, metric)
     # whether a much lower one is a toll plaza's can only be told once the car is there
     begins = not self.limit and here > 0
+    # where the map knows no limit, as in a parking lot, the street's next one mustn't make the car faster before it is on that street.
+    # A ramp has none either, but there it should gather speed
+    step = 1.0 if metric else IMPERIAL_INCREMENT
+    raises = here == 0 and not road.highwayDistance > 0.0 and round(following * unit) + self.over[metric] > round(self.set_speed / step)
     if following > 0.0 and road.nextSpeedLimitDistance < AHEAD_SECONDS * v_ego and \
-       not (self.auto and (begins or following > limit > 0.0 or self._drops(here, round(following * unit), metric))):
+       not (self.auto and (begins or raises or following > limit > 0.0 or self._drops(here, round(following * unit), metric))):
       limit = following
     if self.auto and self._speeds_up_for(road, metric):
       limit = road.highwayLimit
