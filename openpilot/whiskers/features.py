@@ -255,6 +255,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLightsOff", Place.ALERTS, tr_noop("Headlights Are Off"), tr_noop(
     "Warns with a sound when you drive in the dark with the headlights off or with only the parking lights on, and again every two minutes. It can't " +
     "switch them on."), default=True),
+  Feature("WhiskersLinesHidden", Place.ALERTS, tr_noop("Lane Lines Hard to See"), tr_noop(
+    "Near freezing: warns with a sound when WhiskersPilot steers above 24 mph and hardly sees the lane lines, as on a road covered with snow, and again " +
+    "every 5 minutes. Without lines it can leave the lane, so steer yourself there. It doesn't notice every such moment."), default=True),
   Feature("WhiskersAttentionCheck", Place.ALERTS, tr_noop("Are You There?"), tr_noop(
     "Asks when WhiskersPilot has been on for this long and you haven't touched the wheel, a pedal or a button, and then asks you to take over. " +
     "Touch the wheel to answer. No camera is involved."),
