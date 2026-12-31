@@ -612,6 +612,34 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertGreaterEqual(drive.at, 330)
     self.assertFalse(drive.log[-1][-1])
 
+  def test_red_light_without_a_crawl(self):
+    """Where the road grips, a light that map and camera know is braked for later. The place to stand is the same"""
+    def stop(grip, speed=18.0, seconds=60.0, **told):
+      drive = Told(speed)
+      drive.source.grip = grip
+      drive.run(seconds, (170.0, {"onMap": True, "lamp": "red", **told}))
+      self.assertLess(drive.v, 0.1)
+      self.assertTrue(drive.source.hold)
+      self.assertLess(abs(drive.x - 170.0), 3.0)
+      return drive, next(i for i, asked in enumerate(drive.asked) if asked > 0.0) * DT_MDL
+    (usual, late), (_, early) = stop(math.inf), stop(None)
+    self.assertGreater(late, early + 2.0)
+    self.assertLess(max(usual.asked), HARDEST)
+    for grip in (1.3, 1.5):  # the wipers on near freezing; freezing, and the road hasn't shown anything yet
+      self.assertEqual(stop(grip)[1], early, grip)
+    self.assertTrue(early < stop(1.8)[1] < late)
+    self.assertEqual(stop(math.inf, onMap=False)[1], stop(None, onMap=False)[1])  # its distance is a guess
+
+  def test_yellow_light_as_soon_as_before(self):
+    def begins(grip):
+      drive = Told(18.0)
+      drive.source.grip = grip
+      place = (120.0, {"onMap": True, "lamp": "yellow"})
+      drive.run(3.0, place)
+      drive.run(1.0, (120.0, {"onMap": True, "lamp": "red"}))
+      return drive.asked
+    self.assertEqual(begins(math.inf), begins(None))
+
   def test_in_plannerd(self):
     """Off, it isn't there. On, it is one of the sources, and says in the log what it did"""
     params = Params()
@@ -622,8 +650,8 @@ class TestSeenStops(OpenpilotTestCase):
     CP.openpilotLongitudinalControl = True
     down = slowdowns.Slowdowns(CP, DT_MDL)
     self.assertIn("seenStop", down.sources)
-    down.update(Messages(), 10.0, 0.0, 0.0, (40.0,))
-    self.assertEqual(down.sources["seenStop"].planned_stops, (40.0,))
+    down.update(Messages(), 10.0, 0.0, 0.0, (40.0,), 1.5)
+    self.assertEqual((down.sources["seenStop"].planned_stops, down.sources["seenStop"].grip), ((40.0,), 1.5))
     drive = Drive([sign()], [(250.0, "stopSign")]).run(until=215)
     down.sources["seenStop"] = drive.source
     self.assertLess(down.update(drive.sm, drive.v, drive.a, 0.0), -0.4)

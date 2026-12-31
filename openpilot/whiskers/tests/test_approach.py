@@ -1612,6 +1612,7 @@ class TestPlanner(OpenpilotTestCase):  # with settings of its own: tests that ru
       state.whiskersCarState.wipers, state.whiskersCarState.outsideTempValid, state.whiskersCarState.outsideTemp = wipers, True, degrees
       sm.update([x.as_reader() for x in (m, CS, state)])
       assert (planner._look(sm, 20.0, 1.45).firm == driving_mode.STOPPING[0].firm) == slippery, (wipers, degrees)
+      assert planner.grip == (driving_mode.STOPPING[0].firm if slippery else approach.UNPROVEN if degrees < 0.0 else math.inf), "for seen_stops.py"
 
   def test_freezing_and_nothing_known_about_the_road(self):
     """Snow that lies there with the wipers off. As before until the car has braked as hard as that, then as on any road"""
@@ -1634,7 +1635,9 @@ class TestPlanner(OpenpilotTestCase):  # with settings of its own: tests that ru
     assert abs(firm(planner, sm, -0.6, slowing=1.54, seconds=0.7) - 1.69) < 1e-3, "no more than the road has shown, and a little"
     assert abs(firm(planner, sm, -0.6, seconds=60.0) - 1.69) < 1e-3
     assert abs(firm(planner, sm, -0.6, slowing=1.6, seconds=0.7) - 1.75) < 1e-3
+    assert abs(planner.grip - 1.75) < 1e-3
     assert firm(planner, sm, 5.0) == usual, "not freezing"
+    assert planner.grip == math.inf
     assert firm(planner, sm, -0.6, slowing=2.0, seconds=0.7) == usual
     assert firm(planner, sm, -0.6, seconds=60.0) == usual
     assert firm(planner, sm, -0.6, seconds=approach.PROVEN_FOR) == approach.UNPROVEN, "that was a while ago"

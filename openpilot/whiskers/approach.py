@@ -1145,6 +1145,7 @@ class PlannerApproach:
     self.slowed: deque = deque(maxlen=round(PROVEN_TIME / dt))  # m/s^2 that the car has slowed down with lately
     self.shown = 0.0                  # m/s^2, the most that it kept up for PROVEN_TIME
     self.proven_for = 0.0             # s that this still counts as the road's grip
+    self.grip: float | None = None    # m/s^2 that a stop may count on, for slowdowns.py. inf where nothing speaks against the road
 
   @property
   def enabled(self) -> bool:
@@ -1175,7 +1176,7 @@ class PlannerApproach:
 
   def _failed(self) -> None:
     cloudlog.exception("the approach rule failed, and is off for this drive")
-    self.rule = None
+    self.rule = self.grip = None
 
   def reset(self, sm) -> None:
     if self.rule is None:
@@ -1242,6 +1243,7 @@ class PlannerApproach:
       self.proven_for = max(self.proven_for - self.dt, 0.0)
       self.shown = self.shown if self.proven_for > 0.0 else 0.0
     gentle = driving_mode.STOPPING[0].firm if slippery else max(UNPROVEN, self.shown + PROVEN_MORE) if freezing else math.inf
+    self.grip = gentle
     return World(
       v=v, a_model=model.action.desiredAcceleration, v_set=v_set, x=x, speeds=speeds, yaw_rates=yaw_rates, roll=sm['vehicleParameters'].roll,
       leads=tuple((lead.dRel, lead.vLead) for lead in (radar.leadOne, radar.leadTwo) if lead.present),
