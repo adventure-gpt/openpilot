@@ -102,6 +102,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLaneEnds", Place.DRIVING, tr_noop("Make Room Where Your Lane Ends"), tr_noop(
     "Eases off a little when your lane gets narrower and the blind spot sensors see a car beside you, until that car is past. It never brakes hard and " +
     "doesn't steer for it: change lanes yourself, and brake yourself if it gets tight."), default=True, next_drive=True),
+  Feature("WhiskersMergeRoom", Place.DRIVING, tr_noop("Make Room for Cars from a Ramp"), tr_noop(
+    "Eases off a little on the highway when the radar sees a slower car come from an on-ramp on the right, so that it fits in ahead of you. It never brakes " +
+    "hard and only sees cars ahead of your bumper: brake yourself if it gets tight."), default=True, next_drive=True),
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
     "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
     "that the road bends, and it never speeds up."), default=True, next_drive=True, untried=False),
