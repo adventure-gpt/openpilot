@@ -24,6 +24,7 @@ ALERT_BORDER_RADIUS = 30
 ALERT_FONT_SMALL = 66
 ALERT_FONT_MEDIUM = 74
 ALERT_FONT_BIG = 88
+ALERT_FONTS_TWO_LINES = (62, 46)  # WhiskersPilot: a small alert with a second line
 
 ALERT_HEIGHTS = {
   AlertSize.small: 271,
@@ -162,7 +163,14 @@ class AlertRenderer(Widget):
       rl.draw_rectangle_rec(rect, color)
 
   def _draw_text(self, rect: rl.Rectangle, alert: Alert) -> None:
-    if alert.size == AlertSize.small:
+    if alert.size == AlertSize.small and alert.text2:  # WhiskersPilot: upstream's small ones have no second line, and drew none
+      first, second = map(large_text.size, ALERT_FONTS_TWO_LINES)
+      gap = 10
+      y = rect.y + (rect.height - first - gap - second) / 2
+      self._draw_centered(alert.text1, rl.Rectangle(rect.x, y, rect.width, first), self.font_bold, first)
+      self._draw_centered(alert.text2, rl.Rectangle(rect.x, y + first + gap, rect.width, second), self.font_regular, second)
+
+    elif alert.size == AlertSize.small:
       self._draw_centered(alert.text1, rect, self.font_bold, large_text.size(ALERT_FONT_MEDIUM))
 
     elif alert.size == AlertSize.mid:

@@ -23,6 +23,7 @@ from openpilot.whiskers.speed_chime import SpeedChime
 from openpilot.whiskers.stop_ahead import StopAhead
 from openpilot.whiskers.tight_turn import TightTurnWarning, YourTurn
 from openpilot.whiskers.trip_goes_on import TripGoesOn
+from openpilot.whiskers.turn_taken import TurnTaken
 from openpilot.whiskers.video_stopped import VideoStopped
 from openpilot.whiskers.wifi_sign_in import WifiSignIn
 
@@ -38,6 +39,7 @@ class Source(Protocol):
 # the most urgent first. Without a setting here, the source has its own
 SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersStopAhead", StopAhead),
+  ("WhiskersFinishTurn", TurnTaken),  # two seconds, and it says who steers
   ("WhiskersTurnSpeed", YourTurn),
   ("WhiskersLightsOff", LightsOff),
   ("WhiskersSignCamera", SignCameraOff),

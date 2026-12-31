@@ -20,6 +20,7 @@ from openpilot.whiskers import features
 AudibleAlert = log.SelfdriveState.AudibleAlert
 CHIMES_DIR = Path(BASEDIR) / "openpilot/selfdrive/assets/whiskers/chimes"
 SAMPLE_RATE = 48000
+ALWAYS = "whiskersTurnTaken"  # how alertType begins for a chime that no setting silences: WhiskersPilot steers again, and nobody pressed anything
 BY_THE_DRIVER = "/userDisable"  # how alertType ends then, ET.USER_DISABLE. events.py itself is too much to import for soundd
 
 # keys for soundd's loaded_sounds, far from the alerts (0 and up) and from soundd's own (-1, -2)
@@ -49,7 +50,7 @@ def choose(alert: int, alert_type: str, loaded: dict[int, np.ndarray]) -> tuple[
   try:
     style = features.value(Params(), "WhiskersChimeStyle")
     if style == "off":
-      return alert, alert == AudibleAlert.engage or alert_type.endswith(BY_THE_DRIVER)
+      return alert, (alert == AudibleAlert.engage and not alert_type.startswith(ALWAYS)) or alert_type.endswith(BY_THE_DRIVER)
     sound = SOUNDS.get(style, {}).get(alert, alert)
     return (sound if sound in loaded else alert), False
   except Exception:
