@@ -383,6 +383,20 @@ class TestReview(unittest.TestCase):
     self.assertIn("1 times, limit known in 100% of the drive\n 0:08.0  67 mph, limit 45: set  68 ->  50", said)
     self.assertIn("SLOWER than the driver", said)
 
+  def test_two_reviews_at_once(self):
+    """The other one was first with the same minute and holds the file open. Only a file that nobody made is a problem"""
+    def other_was_first(_path, dst):
+      Path(dst).write_bytes(b"theirs")
+      raise PermissionError("used by another process")
+
+    with tempfile.TemporaryDirectory() as folder:
+      job = ("hands", "rlog.zst", os.path.join(folder, "a--1.npz"))
+      with mock.patch.object(hands, "one", side_effect=PermissionError("no rights")):
+        self.assertIn("no rights", review.extract(job))
+      with mock.patch.object(hands, "one", side_effect=other_was_first):
+        self.assertIsNone(review.extract(job))
+      self.assertEqual(Path(job[2]).read_bytes(), b"theirs")
+
   def test_the_report(self):
     other = speeds(300, (0, 15), (20, 15), (30, 0), (300, 0))
     d = self.drive(speeds(300, (0, 15), (26, 15), (31, 0), (300, 0)), other, 36.0)

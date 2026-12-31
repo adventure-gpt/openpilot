@@ -155,7 +155,8 @@ def extract(job):
     try:
       {"full": full, "eye": second_eye, "hands": hands, "body": quality}[which].one(path, dst)
     except Exception as e:
-      return f"{os.path.basename(dst)}: {type(e).__name__} {str(e)[:100]}"
+      if not (isinstance(e, PermissionError) and os.path.exists(dst)):  # Windows, when another review has just made the same file and reads it
+        return f"{os.path.basename(dst)}: {type(e).__name__} {str(e)[:100]}"
   return None
 
 

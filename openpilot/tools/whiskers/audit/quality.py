@@ -65,8 +65,9 @@ def one(path, dst):
   from openpilot.tools.whiskers.audit.logs import only
 
   acc = [(t * 1e-9, -m.accelerometer.acceleration.v[2]) for t, m in only(path, ("accelerometer",)) if len(m.accelerometer.acceleration.v) == 3]
-  np.savez_compressed(dst + ".tmp.npz", A=np.array(acc, np.float64).reshape(-1, 2))
-  os.replace(dst + ".tmp.npz", dst)
+  tmp = f"{dst}.{os.getpid()}.tmp.npz"
+  np.savez_compressed(tmp, A=np.array(acc, np.float64).reshape(-1, 2))
+  os.replace(tmp, dst)
 
 
 def load(folder):

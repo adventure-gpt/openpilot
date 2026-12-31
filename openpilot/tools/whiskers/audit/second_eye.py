@@ -36,7 +36,7 @@ def one(path, dst):
       elif c.src == 0 and a == 0x220:
         d = c.dat
         pressure.append((at * 1e-9, int.from_bytes(d, "little") >> 26 & 0xFFF))
-  tmp = dst + ".tmp.npz"
+  tmp = f"{dst}.{os.getpid()}.tmp.npz"
   np.savez_compressed(tmp, t=np.array(t), things=np.array(lists, np.float32), pressure=np.array(pressure))
   os.replace(tmp, dst)
   return len(t)

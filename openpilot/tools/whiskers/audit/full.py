@@ -277,7 +277,7 @@ def one(path, dst):
     elif k == "clocks":
       info.setdefault("wall", [t, m.clocks.wallTimeNanos * 1e-9])
   finish()
-  tmp = dst + ".tmp.npz"
+  tmp = f"{dst}.{os.getpid()}.tmp.npz"
   np.savez_compressed(
     tmp,
     R=np.array(R, np.float64),

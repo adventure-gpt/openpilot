@@ -38,7 +38,7 @@ def one(path, dst):
       s["out"] = m.carOutput.actuatorsOutput.torque
     elif k == "modelV2":
       s["lcs"] = float(m.modelV2.meta.laneChangeState.raw)
-  tmp = dst + ".tmp.npz"
+  tmp = f"{dst}.{os.getpid()}.tmp.npz"
   np.savez_compressed(tmp, rows=np.array(rows, np.float64), names=NAMES)
   os.replace(tmp, dst)
   return len(rows)
