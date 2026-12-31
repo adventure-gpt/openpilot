@@ -5,6 +5,7 @@
   car ahead=35 speed=45mph@0,45mph@4,0@8             one that brakes to a stop
   stop-sign ahead=150 map=yes                        with its line; map=yes: the map knows it too
   light ahead=120 state=red@0,green@15
+  light ahead=300 map=yes known=30                   the map tells it only within 30 m, as behind the split of an exit ramp
   cyclist ahead=80 speed=12mph side=1.3              at the right edge, 1.3 m to the right of the lane's middle
   person ahead=60 side=5@0,5@1,-5@7                  somebody who crosses, in meters to the right of the lane's middle
   signal left@2 nudge=3                              the driver's turn signal, and a nudge of the wheel a second later
@@ -69,7 +70,7 @@ class Profile:
 
 EXPECT = ("keeps-speed", "changes-lane", "gentle", "stops-behind", "goes-around", "stops-as-recorded")  # judge.py explains them
 THINGS = {"car", "suv", "truck", "person", "cyclist", "cone", "barrier", "stop-sign", "light", "signal", "gas"}
-KEYS = {"ahead", "speed", "lane", "side", "when", "color", "map", "state", "yaw", "nudge", "for", "name", "line", "sign"}
+KEYS = {"ahead", "speed", "lane", "side", "when", "color", "map", "known", "state", "yaw", "nudge", "for", "name", "line", "sign"}
 COLORS = {"silver": (150, 154, 160), "white": (206, 208, 210), "black": (38, 40, 44), "red": (150, 30, 34), "blue": (40, 62, 128), "green": (62, 88, 66),
           "gray": (96, 98, 102)}
 
@@ -272,6 +273,7 @@ class Cast:
     self.when = number(t.get("when")) if t.get("when") else None
     self.color = COLORS.get(t.get("color", "silver"), COLORS["silver"])
     self.on_map = t.get("map", "no").lower() in YES
+    self.known = number(t.get("known")) if t.get("known") else math.inf  # m within which the map tells it
     self.states = [(float(at or 0), state) for state, _, at in (p.partition("@") for p in t.get("state", "red").split(","))]
     self.painted = t.get("line", "yes").lower() in YES
     self.posted = t.get("sign", "yes").lower() in YES

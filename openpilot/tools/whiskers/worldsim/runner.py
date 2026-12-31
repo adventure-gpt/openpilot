@@ -164,7 +164,7 @@ class Scene:
   def map_ahead(self, pose: Pose, s: float) -> dict | None:
     """What mapinfod would say here. On a recorded drive what it said then, for where this car is."""
     ours = [{"distance": c.s - s - j.FRONT, "kind": "stopSign" if c.kind == "stop-sign" else "signal", "facesUs": True}
-            for c in self.cast if c.is_line and c.on_map and c.s - s > -30]
+            for c in self.cast if c.is_line and c.on_map and -30 < c.s - s < c.known]
     if self.recording is not None:
       said = self.recording.map_at(self.world.j, self.world.off(pose)[0])
       if said is None:

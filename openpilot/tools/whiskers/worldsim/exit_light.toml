@@ -1,0 +1,106 @@
+# The red light at the end of an exit ramp, nobody ahead. The map doesn't know it, tells it late, as home16 does behind a split of the ramp
+# (26 m, drive 0x20), or tells it from the beginning, as whiskerspilot-exit-forks does. HUNT 130.
+# python -m openpilot.tools.whiskers.worldsim suite openpilot/tools/whiskers/worldsim/exit_light.toml --real-radar --seeds 2
+
+[defaults]
+seconds = 40
+lanes = "1+0"
+
+[[scenario]]
+name = "exit light, straight, 35 mph, not on the map"
+speed = "35mph"
+add = ["light ahead=300 state=red@0"]
+
+[[scenario]]
+name = "exit light, straight, 35 mph, told 26 m ahead"
+speed = "35mph"
+add = ["light ahead=300 state=red@0 map=yes known=28"]
+
+[[scenario]]
+name = "exit light, straight, 35 mph, told early"
+speed = "35mph"
+add = ["light ahead=300 state=red@0 map=yes"]
+
+[[scenario]]
+name = "exit light, straight, 45 mph, not on the map"
+speed = "45mph"
+add = ["light ahead=300 state=red@0"]
+
+[[scenario]]
+name = "exit light, straight, 45 mph, told 26 m ahead"
+speed = "45mph"
+add = ["light ahead=300 state=red@0 map=yes known=28"]
+
+[[scenario]]
+name = "exit light, straight, 45 mph, told early"
+speed = "45mph"
+add = ["light ahead=300 state=red@0 map=yes"]
+
+[[scenario]]
+name = "exit light, straight, 55 mph, not on the map"
+speed = "55mph"
+add = ["light ahead=300 state=red@0"]
+
+[[scenario]]
+name = "exit light, straight, 55 mph, told 26 m ahead"
+speed = "55mph"
+add = ["light ahead=300 state=red@0 map=yes known=28"]
+
+[[scenario]]
+name = "exit light, straight, 55 mph, told early"
+speed = "55mph"
+add = ["light ahead=300 state=red@0 map=yes"]
+
+[[scenario]]
+name = "exit light, bend, 35 mph, not on the map"
+speed = "35mph"
+road = "100:0,140:-220,400:0"
+add = ["light ahead=330 state=red@0"]
+
+[[scenario]]
+name = "exit light, bend, 35 mph, told 26 m ahead"
+speed = "35mph"
+road = "100:0,140:-220,400:0"
+add = ["light ahead=330 state=red@0 map=yes known=28"]
+
+[[scenario]]
+name = "exit light, bend, 35 mph, told early"
+speed = "35mph"
+road = "100:0,140:-220,400:0"
+add = ["light ahead=330 state=red@0 map=yes"]
+
+[[scenario]]
+name = "exit light, bend, 45 mph, not on the map"
+speed = "45mph"
+road = "100:0,140:-220,400:0"
+add = ["light ahead=330 state=red@0"]
+
+[[scenario]]
+name = "exit light, bend, 45 mph, told 26 m ahead"
+speed = "45mph"
+road = "100:0,140:-220,400:0"
+add = ["light ahead=330 state=red@0 map=yes known=28"]
+
+[[scenario]]
+name = "exit light, bend, 45 mph, told early"
+speed = "45mph"
+road = "100:0,140:-220,400:0"
+add = ["light ahead=330 state=red@0 map=yes"]
+
+[[scenario]]
+name = "exit light, bend, 55 mph, not on the map"
+speed = "55mph"
+road = "100:0,140:-220,400:0"
+add = ["light ahead=330 state=red@0"]
+
+[[scenario]]
+name = "exit light, bend, 55 mph, told 26 m ahead"
+speed = "55mph"
+road = "100:0,140:-220,400:0"
+add = ["light ahead=330 state=red@0 map=yes known=28"]
+
+[[scenario]]
+name = "exit light, bend, 55 mph, told early"
+speed = "55mph"
+road = "100:0,140:-220,400:0"
+add = ["light ahead=330 state=red@0 map=yes"]
