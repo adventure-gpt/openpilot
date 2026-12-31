@@ -5,9 +5,10 @@
   2  also for signs and red lights that only the camera sees
 
 * It only ever makes the plan slower, by at most HARDEST, or ALONE with nothing but the map to go by. More than that is the driving model's and the
-  driver's business: a stop that would take more isn't begun, or only if it is nearly enough and map and camera agree, or it is a red light.
-  The last meters before a red light may take HARDEST_LIGHT. Stop Ahead Warning speaks up
+  driver's business: a stop that would take more isn't begun, or only if it is nearly enough and map and camera agree, or the camera sees a red light or
+  a stop sign. The last meters before those may take HARDEST_LIGHT and HARDEST_SIGN. Stop Ahead Warning speaks up
   then, also while the car brakes as hard as it may here and that isn't enough.
+* However hard a stop is, the brakes ease off at walking pace, so that it doesn't end with a jolt.
 * A stop that approach.py is making, or will make, is left to it: it brakes later and evenly, as the driver does. This one only begins there when that
   isn't enough, or at once when approach.py doesn't mean to stop there anymore.
 * The driver's gas pedal ends it, also while the car stands, and the same sign or light doesn't stop the car again.
@@ -33,12 +34,16 @@ SAME_STOP = (12.0, 0.35)  # m between its place and this one's, or this share of
 HARDEST = 2.2
 ALONE = 1.7
 TOO_LATE = 1.1       # times the hardest: a stop that takes more isn't begun...
-TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree, or for a red light: from afar the place is often told too near, and crossing slower is better
+TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree, or for a red light or a sign that it sees: from afar the place is often told too near
 HARDEST_LIGHT = 3.4  # m/s^2, for a red light that the camera sees, when it is...
-LIGHT_NEAR = (40.0, 60.0)  # ...m away: by then its distance is known, and running it is worse than firm brakes
+NEAR = (40.0, 60.0)  # ...m away: by then its distance is known, and running it is worse than firm brakes
+HARDEST_SIGN = 3.0   # m/s^2, the same for a stop sign that the camera sees. Known 70 m ahead at 40 mph, HARDEST took the car over the line at 11 mph
+ENDS = ((0.0, 4.0), (0.9, 3.4))  # m/s, m/s^2 at most: a stop with 3 m/s^2 up to the end threw everybody back in the seat. This takes 0.1 m more
+ENDS_SOON = 0.3      # s that the brakes need to follow
+JERK_OFF_END = 4.0   # m/s^3
 DELAY = 1.0          # ...counting the s at full speed that are lost until the car brakes as hard as it may: half of the ramp, and the car's own delay
 JERK_ON, JERK_OFF = 1.5, 2.0  # m/s^3
-JERK_ON_RED = 3.0    # before a red light that takes more than HARDEST: with less, a late stop ends in the middle of the junction
+JERK_ON_LATE = 3.0   # before a red light or a sign that takes more than HARDEST: with less, a late stop ends in the middle of the junction
 SLOW_SPEED = 4.5     # m/s, about 10 mph, past a sign of the map's that the camera doesn't see
 AGREED = 0.25        # s that a reason has to last, and...
 GONE = 0.45          # ...how long it may be gone
@@ -74,7 +79,8 @@ class Reason:
   sign: bool = False       # a stop sign
   over: bool = False       # told, and there is nothing to stop for
   light: bool = False
-  red: bool = False        # a yellow one isn't yet: what can't stop for it without hard braking is through in time
+  latest: float = 0.0      # m/s^2, hardest near the line, for a red light or a sign that the camera sees. Not a yellow light: what can't stop for that
+                           # without hard braking is through in time
 
 
 class SeenStops:
@@ -125,7 +131,11 @@ class SeenStops:
       reason.start = START if reason.both else START_ALONE
       reason.hardest = HARDEST if stop.camera else ALONE
       reason.listed, reason.light = True, stop.camera and str(stop.kind) == "signal"
-      reason.red = reason.light and str(stop.lamp) == "red"
+      reason.latest = 0.0
+      if reason.light and str(stop.lamp) == "red":
+        reason.latest = HARDEST_LIGHT
+      elif reason.sign and stop.camera and reason.target == 0.0:
+        reason.latest = HARDEST_SIGN
       self.why = f"{stop.kind}: {stop.why}" if reason is self.active else self.why
 
   @staticmethod
@@ -151,7 +161,7 @@ class SeenStops:
       need = self._need(reason, v, ahead)
       # asked again each time: from afar the place may be told too near, or the car slows anyway
       if need >= (START_PLANNED if planned else reason.start) and v > reason.target + 0.5:
-        reason.late = self._need(reason, v, ahead - DELAY * v) > (TOO_LATE_BOTH if reason.both or reason.red else TOO_LATE) * reason.hardest
+        reason.late = self._need(reason, v, ahead - DELAY * v) > (TOO_LATE_BOTH if reason.both or reason.latest else TOO_LATE) * reason.hardest
         reason.begun = not reason.late
 
   @staticmethod
@@ -197,21 +207,24 @@ class SeenStops:
     if self.active.target == 0.0 and v < STANDING and ahead < AT_LINE and self.queued <= 0.0:
       self.hold = True
     need = self._need(self.active, v, ahead)
-    if self.active.light:
+    if self.active.light or self.active.latest:
       need = self._need(self.active, v, ahead * (1.0 - UNSURE * float(np.interp(need, UNSURE_FROM, (0.0, 1.0)))))
     if self.active.target == 0.0 and ahead < 1.0:
       need = max(need, LAST)
     elif v < self.active.target:
       need = 0.0
     hardest = self.active.hardest
-    if self.active.red:
-      hardest = float(np.interp(ahead, LIGHT_NEAR, (HARDEST_LIGHT, hardest)))
+    if self.active.latest:
+      hardest = float(np.interp(ahead, NEAR, (self.active.latest, hardest)))
+    if self.active.target == 0.0:
+      hardest = min(hardest, float(np.interp(v + min(a_ego, 0.0) * ENDS_SOON, *ENDS)))
     self.moving_up = self.moving_up and self.active.sign and not self.hold and ahead > AT_IT and need < LAST
     wanted = min(planned, MOVE_UP) if self.moving_up else -min(need, hardest)
     if self.accel is None:
       self.accel = min(planned, max(a_ego, -0.5))
-    firm = self.active.red and need > self.active.hardest
-    step_on, step_off = (JERK_ON_RED if firm else JERK_ON) * self.dt, JERK_OFF * self.dt
+    firm = self.active.latest > 0.0 and need > self.active.hardest
+    ending = self.active.target == 0.0 and v < ENDS[0][-1] and wanted < 0.0
+    step_on, step_off = (JERK_ON_LATE if firm else JERK_ON) * self.dt, (JERK_OFF_END if ending else JERK_OFF) * self.dt
     self.accel = float(np.clip(wanted, min(self.accel, max(planned, wanted)) - step_on, self.accel + step_off))
     return self.accel
 
