@@ -23,6 +23,9 @@ BEHIND = 20.0           # meters: a stop just passed is still told, with a dista
 MATCH_ANGLE = 40.0      # degrees between the car's heading and the road's
 MAX_STOPS = 8
 MAX_CURVES = 8
+MAX_BRANCHES = 16
+BRANCH_REACH = 400.0    # meters
+BRANCH_HEADING = 40.0   # degrees: less is a fork or a ramp
 SURER = (0, 1, 3, 2)    # by basis, 0 the surest: what the car has seen itself is better than what is only expected
 MERGE = 30.0            # meters: two of a kind this close are one (the signals of a wide intersection)
 
@@ -114,6 +117,13 @@ class Curve:
   radius: float
   heading: float          # degrees, to the right positive
   advisory: float = 0.0   # m/s
+
+
+@dataclass(frozen=True)
+class Branch:
+  distance: float
+  heading: float          # degrees, to the right positive
+  service: bool
 
 
 def highway(edge: md.Edge) -> bool:
@@ -319,6 +329,23 @@ def on_motorway(pieces: list[Piece], here: float = 0.0) -> bool:
   ahead = [p for p in pieces if p.end > here and p.start < here + MOTORWAY_AHEAD]
   return bool(ahead) and ahead[0].start <= here and ahead[-1].end >= here + MOTORWAY_AHEAD and \
          all(p.edge.rank == md.MOTORWAY and highway(p.edge) for p in ahead)
+
+
+def branches_on(details: md.MapDetails, pieces: list[Piece], here: float = 0.0) -> list[Branch]:
+  """The roads that leave the way ahead at the ends of its pieces, nearest first, to either side"""
+  found = []
+  for piece in pieces:
+    distance = piece.end - here
+    if not 0.0 < distance <= BRANCH_REACH or piece.exit not in (0.0, piece.edge.length):
+      continue
+    node, arriving = piece.edge.b if piece.direction > 0 else piece.edge.a, heading_at_end(piece.edge, piece.direction, leaving=False)
+    for other in (details.edge(i) for i in details.at(node)):
+      for d in (1, -1):
+        if (other.a if d > 0 else other.b) == node and other.id != piece.edge.id and not (d < 0 and other.one_way):
+          turn = turn_between(arriving, heading_at_end(other, d, leaving=True))
+          if BRANCH_HEADING <= abs(turn) <= U_TURN:
+            found.append(Branch(distance, turn, other.rank == md.SERVICE))
+  return sorted(found, key=lambda b: b.distance)[:MAX_BRANCHES]
 
 
 def forks(details: md.MapDetails, edge: md.Edge, direction: int) -> bool:

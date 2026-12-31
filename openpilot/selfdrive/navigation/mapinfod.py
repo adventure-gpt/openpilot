@@ -59,6 +59,7 @@ class Ahead:
   usual: list = field(default_factory=list)  # stops from road memory
   highway: tuple[float, float] = (0.0, 0.0)  # from a ramp: meters to it, and its limit
   motorway: bool = False
+  branches: list = field(default_factory=list)  # roads that leave ours, without a route
 
 
 class RouteAhead:
@@ -106,7 +107,8 @@ def along_road(details: md.MapDetails, at: road_ahead.Match, moved: float, shown
   curves = [road_ahead.Curve(c.start - moved, c.end - moved, c.radius, c.heading, c.advisory) for c in found if c.end > moved]
   return Ahead(limit, following, distance, road_ahead.stops_on(pieces, moved), curves[:road_ahead.MAX_CURVES], False, at.edge.name or at.edge.ref,
                details.path.name, min(max(pieces[-1].end - moved, 0.0), road_ahead.HORIZON), (line, distances - moved),
-               highway=road_ahead.onto_highway(pieces, moved, details), motorway=road_ahead.on_motorway(pieces, moved))
+               highway=road_ahead.onto_highway(pieces, moved, details), motorway=road_ahead.on_motorway(pieces, moved),
+               branches=road_ahead.branches_on(details, pieces, moved))
 
 
 def off_the_line(route: Ahead, road: Ahead) -> Ahead:
@@ -310,6 +312,7 @@ def message(ahead: Ahead | None):
   info.onRoute, info.roadName, info.source, info.reach = ahead.on_route, ahead.road_name, ahead.source, float(ahead.reach)
   info.highwayDistance, info.highwayLimit = (float(x) for x in ahead.highway)
   info.motorway = bool(ahead.motorway)
+  info.branches = [{'distance': float(b.distance), 'heading': float(b.heading), 'service': bool(b.service)} for b in ahead.branches]
   return msg
 
 
