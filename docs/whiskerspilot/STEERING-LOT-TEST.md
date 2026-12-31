@@ -33,7 +33,7 @@ while driving. The motor's output is in the result and in the recording for that
 8. Say that you are done, and what you saw: did the wheel move, any light, noise or smell.
 
 **Stop at any time: hold the wheel firmly, or take the foot off the brake, or press Cancel.** The pull is gone at once.
-**If a steering light comes on, or something jerks, smells or sounds wrong:** shift to Park, car off. Don't start it a second time. After a fault the 3X may first say **TAKE CONTROL IMMEDIATELY** with its alarm: that is expected.
+**If a steering light comes on, or something jerks, smells or sounds wrong:** shift to Park, car off. Don't start it a second time. After a fault the 3X may first say **Steering Assist Temporarily Unavailable** or **TAKE CONTROL IMMEDIATELY** with its alarm: that is expected.
 If the light is still on after switching the car off and on, or the wheel is heavy: don't drive, call.
 
 If the screen says **Foot came off the brake** or **The car moved**: foot on the brake, press Set, and it goes on with the same step.

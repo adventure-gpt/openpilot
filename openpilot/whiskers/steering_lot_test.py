@@ -99,7 +99,8 @@ class SteeringLotTest:
   def __init__(self, save=lambda result: None):
     self.series = {STANDING: Series(), ROLLING: Series()}
     self.mode = STANDING
-    self.end: str | None = None               # why it is over: done, fault, warningLight, ignored, collapsed, notFollowing, notReached, wheelAtLimit, torqueTime
+    # why it is over: done, fault, warningLight, ignored, collapsed, notFollowing, notReached, wheelAtLimit, torqueTime
+    self.end: str | None = None
     self.stopped: str | None = None           # why it waits for Set: foot, moved, distance, gas, ignored
     self.was_active = False
     self.distance = 0.0
@@ -256,7 +257,8 @@ class SteeringLotTest:
       self.request = 0
       return 0.0, STOP_ACCEL, False
     accel = STOP_ACCEL if self.mode == STANDING or self.end is not None else min(max(0.6 * (ROLL_SPEED - CS.vEgo), ACCELS[0]), ACCELS[1])
-    if CS.steeringPressed or CS.steerFaultTemporary or CS.steerFaultPermanent:  # also after the last side. A fault here is an old one, as from starting the engine
+    # also after the last side. A fault here is an old one, as from starting the engine
+    if CS.steeringPressed or CS.steerFaultTemporary or CS.steerFaultPermanent:
       self.hand, self.rest, self.side, self.request = CS.steeringPressed, HAND_PAUSE, 0, 0
       return 0.0, accel, False
     if self.mode == ROLLING and not ROLL_SPEEDS[0] < CS.vEgo < ROLL_SPEEDS[1]:
@@ -290,10 +292,10 @@ class SteeringLotTest:
               "wheelAtLimit": "Steering Test Over: Wheel Turned Far", "torqueTime": "Steering Test Over: Time Is Up"}[self.end], \
              f"Shift to Park, switch the car off. {'Passed: ' + ', '.join(best) if best else 'No step passed'}"
     name = f"Steering Test {s.level}"
-    if self.stopped == "ignored" or (not active and self.series[STANDING].ignored):
+    if self.stopped == "ignored" or (not active and self.mode == STANDING and s.ignored):
       return "Motor Does Nothing Standing Still", "With 20 feet of room: foot off the brake, press Set"
-    if self.stopped == "distance":
-      return name, "Brake, drive back, press Set again"
+    if self.stopped == "distance" or (not active and self.mode == ROLLING):
+      return name, "Brake, drive back, let it creep, press Set"
     if self.stopped is not None:
       return name, {"foot": "Foot came off the brake", "moved": "The car moved", "gas": "Gas pressed"}[self.stopped] + ". Brake, then press Set"
     if not active:

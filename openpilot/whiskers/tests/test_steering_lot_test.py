@@ -202,6 +202,7 @@ class TestSteeringLotTest(OpenpilotTestCase):
     while space.test.end is None and rolls < 10:
       space.CS.standstill, space.CS.vEgo = True, 0.0
       space.set_again(brake=False)
+      assert space.test.text(space.CS, False)[1].startswith("Brake, drive back") == (space.test.mode == "rolling")
       space.wait(0.5)
       assert space.sent == 0 and space.accel > 0
       space.roll()
