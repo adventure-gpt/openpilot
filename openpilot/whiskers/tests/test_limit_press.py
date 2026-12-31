@@ -274,6 +274,43 @@ class TestByItself(OpenpilotTestCase):
     d.press(DOWN)
     assert d.speed == 59
 
+  def turned_on(self, limit: float, v: float, last: float = 0.0) -> Drive:
+    """With Set, or with Resume if there is a last set speed"""
+    d = Drive(choice=0, over=5)
+    d.limit, d.v = limit, v * MPH
+    d.go(3.0, enabled=False)
+    d.go(0.1)
+    d.helper.v_cruise_kph = round((last or v) * 1.6, 1)
+    return d
+
+  def test_turned_on_with_set_above_the_limit(self):
+    d = self.turned_on(30, 42)
+    d.go(3.0)
+    self.assertEqual((d.speed, d.offer), (42, 35))
+    d.go(30.0)
+    self.assertEqual((d.speed, d.offer), (42, 0))
+    d.limit = 25
+    d.go(3.0)
+    self.assertEqual(d.speed, 30, "until the limit changes")
+    d = self.turned_on(30, 42)
+    d.go(3.0)
+    d.press(DOWN)
+    self.assertEqual(d.speed, 35, "or with one press")
+    d = self.turned_on(50, 42)
+    d.go(3.0)
+    self.assertEqual(d.speed, 55, "below it the limit counts")
+    d = self.turned_on(30, 32, last=70)
+    d.go(3.0)
+    self.assertEqual(d.speed, 35, "an old speed from another road")
+
+  def test_turned_on_shortly_before_a_lower_limit(self):
+    d = self.turned_on(50, 57)
+    d.next, d.away = 35, 150.0
+    d.go(1.9)
+    self.assertEqual(d.speed, 57)
+    d.go(3.0)
+    self.assertEqual(d.speed, 40, "what they have set was for the road before the sign")
+
   def test_a_higher_limit_never_lowers_what_they_set(self):
     d = self.on_the_road(55)
     d.set_to(79)
