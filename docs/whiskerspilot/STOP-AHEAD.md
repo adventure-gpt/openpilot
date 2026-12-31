@@ -63,6 +63,11 @@ with one limit and one set speed for 15 s or more, he was over the limit on 28, 
   beside a highway for yours. It is taken once the car is within 10 mph of it, as at the end of an exit. On a route it is taken at once.
 - A limit of 55 mph or more that is more than 20 mph above the set speed is only offered, for a press of +, until the car is within 20 mph of the new set speed: on a road beside a
   highway it would speed up to 70 otherwise. On the recorded drives that delays none of the five entries of a highway without a route. On a route it is taken at once.
+- **On a ramp onto a highway** the set speed goes up to the highway's as soon as the last tight curve is nearly over, instead of at the highway's sign. The map
+  has no limits for ramps, so the street's stayed there: on all four such ramps of three recorded drives the driver took over the gas for more than half of
+  the ramp, and where WhiskersPilot had the speed they pressed + up from 30 or 35 mph. In a replay of these drives it would have gone up within
+  about 3 s of when the driver sped up, and nowhere else. Not on an exit, not before a curve that is still to come, not with a street close beside the
+  ramp, and it never lowers the set speed. Merging stays yours: look, signal, and nudge the wheel.
 - Where the map knows no limit, nothing changes. **In towns that is half of the time** (see above), and work zones aren't on the map at all.
 - Never more than 90 mph. Curves, stops, turns and cars ahead slow the car down as before: this only sets the upper limit.
 - With it on, New Speed Limit with One Press has nothing left to do, whatever it is set to.

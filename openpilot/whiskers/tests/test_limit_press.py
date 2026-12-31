@@ -39,6 +39,7 @@ class Drive:
     self.frame, self.was, self.v = 0, False, 45 * MPH
     self.map_sends = True
     self.on_route = False
+    self.highway, self.curves = (0.0, 0.0), []
 
   def step(self, events=(), enabled: bool = True, gas: bool = False, standstill: bool = False, brake: bool = False) -> None:
     unit = CV.KPH_TO_MS if self.metric else MPH
@@ -46,7 +47,9 @@ class Drive:
     if self.sm.updated['whiskersMapInfo']:
       self.sm.valid['whiskersMapInfo'] = True
       self.sm['whiskersMapInfo'] = SimpleNamespace(speedLimit=self.limit * unit, nextSpeedLimit=self.next * unit, nextSpeedLimitDistance=self.away,
-                                                        onRoute=self.on_route)
+                                                        onRoute=self.on_route,
+                                                        highwayDistance=self.highway[0], highwayLimit=self.highway[1] * unit,
+                                                        curves=[SimpleNamespace(start=a, end=b, radius=r) for a, b, r in self.curves])
     CS = car.CarState.new_message(vEgo=self.v, gasPressed=gas, brakePressed=brake, cruiseState={"available": True, "standstill": standstill},
                                   buttonEvents=[{"type": kind, "pressed": down} for kind, down in events])
     new = self.press_for_limit.update(self.sm, CS.vEgo, self.helper.v_cruise_kph, self.helper.has_speed_control(enabled), self.metric)
@@ -304,6 +307,39 @@ class TestByItself(OpenpilotTestCase):
     d.go(3.0)
     self.assertEqual(d.speed, 35, "an old speed from another road")
 
+  def test_turned_on_and_set_in_the_same_frame(self):
+    # as in the logs, and with the same set speed as the last time
+    for v, last, end in ((42, 42, 42), (32, 70, 35)):
+      d = Drive(choice=0, over=5)
+      d.limit, d.v = 30, v * MPH
+      d.go(3.0, enabled=False)
+      rule, speed = d.press_for_limit, round(last * 1.6, 1)
+      for _ in range(300):
+        d.sm.updated['whiskersMapInfo'] = False
+        rule.age = 0.0
+        speed = rule.update(d.sm, d.v, speed, True, False) or speed
+      self.assertEqual(round(speed / 1.6), end)
+
+  def test_set_with_the_button_before_the_limit_is_known(self):
+    for pressed_at, end in ((0.4, 80), (5.0, 75)):  # s before the map has the highway's
+      d = self.turned_on(0, 42)
+      d.go(10.0)
+      d.helper.v_cruise_kph = 80 * 1.6
+      d.go(pressed_at)
+      d.limit = 70
+      d.go(2.5)
+      self.assertEqual(d.speed, end, f"{pressed_at}")
+    self.assertEqual(self.after_a_press(45), 75, "below it the limit counts")
+
+  def after_a_press(self, speed: float) -> int:
+    d = self.turned_on(0, 42)
+    d.go(10.0)
+    d.helper.v_cruise_kph = speed * 1.6
+    d.go(0.4)
+    d.limit, d.v = 70, 60 * MPH
+    d.go(3.0)
+    return d.speed
+
   def test_turned_on_shortly_before_a_lower_limit(self):
     d = self.turned_on(50, 57)
     d.next, d.away = 35, 150.0
@@ -434,6 +470,50 @@ class TestByItself(OpenpilotTestCase):
         d.go(10.0)
         self.assertEqual(d.speed, 72, "their own speed is still theirs")
 
+  def test_toll_plaza_in_two_steps(self):
+    for low, then in ((25, 35), (35, 65), (45, 65)):
+      d = self.toll(True, 65, 70)
+      d.next = low
+      d.go(3.0)
+      d.limit, d.next, d.away = low, then, 440.0
+      d.go(12.0)
+      self.assertEqual(d.speed, 70, f"{low} {then}")
+      if then < 65:
+        d.limit, d.next, d.away = then, 65, 280.0
+        d.go(9.0)
+        self.assertEqual(d.speed, 70, "the second step")
+        d.next = 0  # no, it stays
+        d.limit = then + 5
+        d.go(3.0)
+        self.assertEqual(d.speed, then + 10)
+
+  def test_a_town_after_the_highway(self):
+    d = self.on_the_road(65)
+    d.on_route = True
+    for limit, then in ((40, 0), (25, 40), (40, 25), (30, 40), (40, 0)):
+      d.limit, d.next, d.away = limit, then, 900.0
+      d.go(3.0)
+      self.assertEqual(d.speed, limit + 5)
+
+  def test_the_highway_goes_on_after_a_low_limit(self):
+    """By itself also when the car is slow by then, if the map had said that this road goes on so"""
+    for says, end in ((True, 75), (False, 40)):
+      d = self.on_the_road(35, v=40)
+      self.assertEqual(d.speed, 40)
+      for away in (60.0, 42.0, 24.0, 6.0):
+        d.next, d.away = (70, away) if says else (0, 0.0)
+        d.go(1.0)
+        self.assertEqual(d.speed, 40, "not before the sign")
+      d.limit, d.next, d.away = 70, 0, 0.0
+      d.go(3.0)
+      self.assertEqual(d.speed, end, f"{says}")
+    d = self.on_the_road(35, v=40)
+    d.next, d.away = 70, 800.0  # the highway that this street leads to, and the map takes the car to be on it already
+    d.go(2.0)
+    d.limit, d.next = 70, 0
+    d.go(3.0)
+    self.assertEqual(d.speed, 40)
+
   def test_toll_plaza_after_turning_it_on(self):
     d = self.toll(False, 0.0, 66)
     d.go(1.0, enabled=False)
@@ -453,8 +533,8 @@ class TestByItself(OpenpilotTestCase):
     self.assertEqual(d.speed, 40)
 
   def test_no_toll_plaza(self):
-    # it stays low; it goes down in steps; a village on a slower road
-    for limits, end in (((65, 35, 0), 40), ((65, 45, 35), 50), ((55, 35, 55), 40), ((65, 45, 65), 50)):
+    # it stays low; it goes on down; it goes down in steps; a village on a slower road
+    for limits, end in (((65, 35, 0), 40), ((65, 45, 35), 50), ((65, 50, 65), 55), ((55, 35, 55), 40)):
       d = self.on_the_road(limits[0])
       d.on_route = True
       d.limit, d.next, d.away = limits[1], limits[2], 900.0
@@ -488,6 +568,60 @@ class TestByItself(OpenpilotTestCase):
     d.limit, d.next = 55, 0
     d.go(2.5)
     assert d.speed == 60
+
+  def test_ramp_onto_a_highway(self):
+    # as recorded: a loop of 54 m, and he sped up 20 m before its end, with 200 m left to a highway with 70
+    d = self.on_the_road(30, v=28)
+    d.limit, d.next, d.away, d.highway = 0, 70, 480.0, (480.0, 70)
+    d.curves = [(-20.0, 330.0, 54.0), (4000.0, 4180.0, 612.0)]
+    d.go(5.0)
+    assert d.speed == 35, "in the loop"
+    d.away, d.highway, d.curves = 180.0, (180.0, 70), [(-25.0, 28.0, 54.0), (3700.0, 3880.0, 612.0)]
+    d.go(2.5)
+    assert d.speed == 75 and d.press_for_limit.by_itself
+    d.go(10.0)
+    d.limit, d.next, d.away, d.highway = 70, 0, 0.0, (0.0, 0.0)
+    d.go(30.0)
+    assert d.speed == 75, "and it stays on the highway"
+
+  def test_ramp_with_another_curve(self):
+    d = self.on_the_road(30, v=28)
+    d.limit, d.highway = 0, (400.0, 65)
+    d.curves = [(-50.0, 10.0, 60.0), (150.0, 260.0, 60.0)]
+    d.go(5.0)
+    assert d.speed == 35, "it would only have to slow down again"
+    d.curves = [(150.0, 260.0, 300.0), (500.0, 600.0, 60.0)]
+    d.go(3.0)
+    assert d.speed == 70, "a wide one, and one that is on the highway already"
+
+  def test_ramp_that_curves_until_shortly_before_the_highway(self):
+    # its limit is near enough to be offered before the curve is over
+    d = self.on_the_road(30, v=28)
+    d.v = 36 * MPH
+    d.limit, d.next, d.away, d.highway, d.curves = 0, 65, 110.0, (110.0, 65), [(-25.0, 50.0, 59.0)]
+    d.go(3.0)
+    assert d.speed == 35 and d.offer
+    d.away, d.highway, d.curves = 80.0, (80.0, 65), [(-25.0, 20.0, 59.0)]
+    d.go(1.5)
+    assert d.speed == 70
+
+  def test_what_the_driver_sets_on_a_ramp_stays(self):
+    d = self.on_the_road(30, v=28)
+    d.limit, d.highway = 0, (400.0, 65)
+    d.go(3.0)
+    assert d.speed == 70
+    d.press(DOWN)
+    d.go(3.0)
+    d.limit, d.highway = 65, (0.0, 0.0)
+    d.go(30.0)
+    assert d.speed == 69
+
+  def test_a_ramp_never_lowers_it(self):
+    d = self.on_the_road(65)
+    for highway in ((900.0, 55), (900.0, 0), (0.0, 65)):
+      d.limit, d.highway = 0, highway
+      d.go(5.0)
+      assert d.speed == 70, highway
 
   def test_after_braking_with_only_the_steering_on(self):
     drive = self.on_the_road(CP=with_option())

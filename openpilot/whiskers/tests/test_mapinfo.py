@@ -12,7 +12,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.selfdrive.navigation import map_details as md
 from openpilot.selfdrive.navigation import road_ahead
 from openpilot.selfdrive.navigation.helpers import FIX_AGE
-from openpilot.selfdrive.navigation.mapinfod import MAX_POSITION_ERROR, MapInfo, message
+from openpilot.selfdrive.navigation.mapinfod import MAX_POSITION_ERROR, ON_RAMP, MapInfo, message
 from openpilot.tools.whiskers import map_details as builder
 
 HOME = np.array([-95.0, 40.0])
@@ -548,6 +548,47 @@ class TestRoute(MapTestCase):
         ahead = car.drive(9 + 51 * (north - 760) / 240, north, bearing=12, speed=20.0)
       (kind, distance, sure), = self.stops(ahead)
       assert kind == "stopSign" and sure and 120 < distance < 175, ahead
+
+  def ramp(self, **street) -> Town:
+    """From a street onto a highway with 65, and a street beside the ramp's last part if there are tags for one"""
+    town = Town()
+    town.road((-100, 0), (60, 0), (300, 0), name="Oak Avenue", highway="secondary", maxspeed="30 mph")
+    town.road((60, 0), (60, 60), (40, 500), (0, 600), highway="motorway_link", oneway="yes")
+    town.road((0, -300), (0, 600), (0, 1000), (0, 2500), name="Freeway", highway="motorway", oneway="yes", maxspeed="65 mph")
+    if street:
+      town.road((70, 80), (50, 500), (50, 900), **street)
+    return town
+
+  def test_a_ramp_onto_a_highway(self):
+    """The set speed goes up for it, so it has to be sure"""
+    for route in (None, [(0, 0), (60, 0), (60, 60), (40, 500), (0, 600), (0, 2000)]):
+      car = self.car(self.ramp())
+      ahead = car.drive(40, 0, bearing=90, route=route)
+      assert ahead.highway == (0.0, 0.0) and ahead.speed_limit > 0, "on the street"
+      told = [car.drive(60 - 20 * (north - 60) / 440, north, bearing=-3, route=route).highway for north in (100, 120, 140, 160, 300)]
+      assert [bool(distance) for distance, _ in told] == [i + 1 >= ON_RAMP for i in range(5)], told
+      distance, limit = told[-1]
+      assert 280 <= distance <= 330 and abs(limit - 65 * MPH) < 0.1, told
+      for north in (640, 670):
+        assert car.drive(0, north, bearing=0, speed=25.0, route=route).highway == (0.0, 0.0), "there"
+      assert messaging.log_from_bytes(message(ahead).to_bytes()).whiskersMapInfo.highwayDistance == 0.0
+
+  def test_a_street_beside_the_ramp(self):
+    car = self.car(self.ramp(highway="secondary", maxspeed="35 mph"))
+    for north in range(100, 460, 20):
+      assert car.drive(60 - 20 * (north - 60) / 440, north, bearing=-3).highway == (0.0, 0.0), north
+
+  def test_an_exit_that_leads_back_onto_the_highway(self):
+    """The car was braking for the street at its end"""
+    town = Town()
+    town.road((0, 0), (0, 600), (0, 2000), (0, 3000), name="Freeway", highway="motorway", oneway="yes", maxspeed="65 mph")
+    town.road((0, 600), (30, 750), (40, 1000), (40, 1700), (0, 2000), highway="motorway_link", oneway="yes")
+    car = self.car(town)
+    for north in range(400, 600, 50):
+      car.drive(0, north, speed=30.0)
+    for north in range(1000, 1650, 50):
+      ahead = car.drive(40, north, speed=20.0)
+      assert ahead.highway == (0.0, 0.0) and ahead.next_limit > 0, north
 
   def test_an_exit_of_the_route(self):
     """The highway goes on beside it, bends the other way, and the GPS and the lane fit it as well. What was told was the highway's bend, for 9 s"""
