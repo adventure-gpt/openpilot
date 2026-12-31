@@ -1,0 +1,51 @@
+# Going on after a mapped stop sign on a dry road: the driver presses the gas for a moment, still before the line. Does the car then stay going?
+# In home15 and home16 seen_stops.py didn't know that approach.py's stop was done, and stopped again just past the line.
+# python -m openpilot.tools.whiskers.worldsim suite openpilot/tools/whiskers/worldsim/goes_on.toml --real-radar
+
+[defaults]
+seconds = 40
+
+[[scenario]]
+name = "goes on after a stop sign, 25 mph, gas 1 s"
+speed = "25mph"
+add = ["stop-sign ahead=130 map=yes", "gas @24 for=1"]
+
+[[scenario]]
+name = "goes on after a stop sign, 25 mph, gas 2 s"
+speed = "25mph"
+add = ["stop-sign ahead=130 map=yes", "gas @24 for=2"]
+
+[[scenario]]
+name = "goes on after a stop sign, 25 mph, gas 3 s"
+speed = "25mph"
+add = ["stop-sign ahead=130 map=yes", "gas @24 for=3"]
+
+[[scenario]]
+name = "goes on after a stop sign, 35 mph, gas 1 s"
+speed = "35mph"
+add = ["stop-sign ahead=130 map=yes", "gas @24 for=1"]
+
+[[scenario]]
+name = "goes on after a stop sign, 35 mph, gas 2 s"
+speed = "35mph"
+add = ["stop-sign ahead=130 map=yes", "gas @24 for=2"]
+
+[[scenario]]
+name = "goes on after a stop sign, 35 mph, gas 3 s"
+speed = "35mph"
+add = ["stop-sign ahead=130 map=yes", "gas @24 for=3"]
+
+[[scenario]]
+name = "goes on after a stop sign, 45 mph, gas 1 s"
+speed = "45mph"
+add = ["stop-sign ahead=160 map=yes", "gas @24 for=1"]
+
+[[scenario]]
+name = "goes on after a stop sign, 45 mph, gas 2 s"
+speed = "45mph"
+add = ["stop-sign ahead=160 map=yes", "gas @24 for=2"]
+
+[[scenario]]
+name = "goes on after a stop sign, 45 mph, gas 3 s"
+speed = "45mph"
+add = ["stop-sign ahead=160 map=yes", "gas @24 for=3"]
