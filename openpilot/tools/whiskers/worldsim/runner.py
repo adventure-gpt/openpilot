@@ -172,7 +172,7 @@ class Scene:
       if said is None:
         return {"onRoute": False, "stops": ours} if ours else None
       return said | {"stops": sorted([*said.get("stops", []), *ours], key=lambda x: x["distance"])}
-    curves = [{"start": a - s, "end": b - s, "radius": r, "heading": h} for a, b, r, h in self.bends if b > s and a < s + 600]
+    curves = [{"start": a - s, "end": b - s, "radius": r * self.scenario.map_radius, "heading": h} for a, b, r, h in self.bends if b > s and a < s + 600]
     return {"onRoute": True, "reach": 1000.0, "stops": sorted(ours, key=lambda x: x["distance"]), "curves": curves}
 
   def _put(self, body: shapes.Body, pose: Pose, s: float, d: float, yaw: float = 0.0) -> list[shapes.Placed]:

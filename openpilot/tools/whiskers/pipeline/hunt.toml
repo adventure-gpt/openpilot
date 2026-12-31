@@ -36,6 +36,11 @@ sim = 'sweep "gentle curves" "curves 45 mph" speed=25mph,35mph,45mph lane_width=
 why = "ordinary bends at ordinary speeds, in lanes as narrow as the operator's"
 
 [[batch]]
+name = "tight-bends"
+sim = "suite openpilot/tools/whiskers/worldsim/tight.toml"
+why = "bends that the steering can just hold: does the car slow down for them, and not for wide ones that the map draws too tight (0000003d, 5:07 and 11:28)?"
+
+[[batch]]
 name = "stopping-behind-cars"
 sim = 'sweep "stopped car 35 mph" speed=25mph,30mph,35mph,40mph ahead=70,100,140 seconds=32'
 why = "the most common stop of all: how early, how even, how soft at the end"

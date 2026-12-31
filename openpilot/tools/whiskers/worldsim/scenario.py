@@ -127,6 +127,7 @@ class Scenario:
   heading: float = 0.0              # degrees, clockwise
   wheel: str = "model"              # who steers: the model, or on a recorded drive "recorded", a driver who takes the recorded car's path
   map: bool = True                  # whether there is a map of the road. On a generated one it knows the curves, and signs and lights that say map=yes
+  map_radius: float = 1.0           # times the bends' real radius is what the map of a generated road has: 0.7 is a map that draws them too tight
   route: bool | None = None         # whether a route is on, so that the route model steers. A recorded drive has one where it had one then
   radar: float = 0.0                # m, how far away another sensor reports cars: the car's radar (most Sonatas' doesn't) or its own camera
   real_radar: bool = False          # that sensor as untidy as the car's own radar: radar.py
@@ -188,7 +189,7 @@ def road_pieces(text: str) -> list[tuple[float, float]]:
 def _typed(key: str, value: Any) -> Any:
   if key in ("speed", "set_speed"):
     return number(value)
-  if key in ("seconds", "at", "offset", "heading", "disturb", "lane_width", "shoulder", "grip", "cold"):
+  if key in ("seconds", "at", "offset", "heading", "disturb", "lane_width", "shoulder", "grip", "cold", "map_radius"):
     return clock(value) if key == "at" else number(value)
   if key == "wipers" and str(value) not in WIPERS:
     raise ValueError(f"wipers can be {', '.join(WIPERS)}, not {value!r}")

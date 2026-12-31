@@ -1,0 +1,52 @@
+# Bends of town roads near what the steering holds, on a map that is right and on one that draws them too tight. On 2026-12-31 the car braked with 1.1 m/s^2
+# in the middle of two bends for the map's radius alone.
+# python -m openpilot.tools.whiskers.worldsim suite openpilot/tools/whiskers/worldsim/tight.toml --real-radar
+
+[defaults]
+speed = "35mph"
+seconds = 22
+lane_width = 3.4
+
+[[scenario]]
+name = "right bend of 60 m"
+road = "130:0,60:60,600:0"
+
+[[scenario]]
+name = "right bend of 90 m"
+road = "130:0,90:90,600:0"
+
+[[scenario]]
+name = "right bend of 120 m"
+road = "130:0,120:120,600:0"
+
+[[scenario]]
+name = "right bend of 90 m that the map has as 58"
+road = "130:0,90:90,600:0"
+map_radius = 0.65
+
+[[scenario]]
+name = "right bend of 120 m that the map has as 86"
+road = "130:0,120:120,600:0"
+map_radius = 0.72
+
+[[scenario]]
+name = "left bend of 60 m"
+road = "130:0,60:-60,600:0"
+
+[[scenario]]
+name = "left bend of 90 m"
+road = "130:0,90:-90,600:0"
+
+[[scenario]]
+name = "left bend of 120 m"
+road = "130:0,120:-120,600:0"
+
+[[scenario]]
+name = "left bend of 90 m that the map has as 58"
+road = "130:0,90:-90,600:0"
+map_radius = 0.65
+
+[[scenario]]
+name = "left bend of 120 m that the map has as 86"
+road = "130:0,120:-120,600:0"
+map_radius = 0.72
