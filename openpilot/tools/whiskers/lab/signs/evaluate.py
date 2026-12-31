@@ -123,7 +123,8 @@ def record(drive: Path) -> dict:
             stops = [] if ahead is None else [(float(s.distance), map_details.KINDS[s.kind], bool(s.faces_us), map_details.BASES[s.basis]
                                                if hasattr(s, "basis") else "mapped", bool(getattr(s, "road_ends", False))) for s in ahead.stops]
             gps = sm.data.get(helpers.latest_gps_source(sm) or "")
-            out["map"].append((now, ahead is not None, stops, (gps.latitude, gps.longitude, gps.bearingDeg) if gps is not None else None))
+            out["map"].append((now, ahead is not None, stops, (gps.latitude, gps.longitude, gps.bearingDeg) if gps is not None else None,
+                               ahead is not None and getattr(ahead, "motorway", False)))
   return out
 
 
@@ -225,10 +226,11 @@ def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
       sm.data['extrinsicsCalibration'] = Box(rpyCalib=calibration.pop(0)[1])
       sm.updated['extrinsicsCalibration'] = True
     while maps and maps[0][0] <= now:
-      _, valid, listed, _ = maps.pop(0)
+      _, valid, listed, _, *motorway = maps.pop(0)  # not in what was recorded before 2026-12-31
       sm.updated['whiskersMapInfo'], sm.valid['whiskersMapInfo'] = True, valid and settings.use_map
       sm.data['whiskersMapInfo'] = Box(stops=[Box(distance=d + settings.move_map, kind=kind, facesUs=faces, basis=basis)
-                                              for d, kind, faces, basis, _ in listed if kind not in settings.drop_map])
+                                              for d, kind, faces, basis, _ in listed if kind not in settings.drop_map],
+                                        motorway=any(motorway))
     sm.data['carState'] = Box(vEgo=v)
     sm.data['radarState'] = Box(leadOne=Box(present=has_lead, dRel=gap))
     sm.data['modelV2'] = Box(position=Box(x=x, y=y), orientationRate=Box(z=[turning]))
@@ -509,7 +511,7 @@ def lines(drive: Drive, videos: list[Path], out: Path) -> None:
 def places(drive: Drive) -> list[tuple[float, float, float, str, bool, int]]:
   """What the camera says about each place the car passed: latitude, longitude, the direction of travel, the kind, whether the camera saw it, and for
   a stop sign that only the map has, how many clear looks at its place showed none. The drive's own positions, so good to some 5 m."""
-  known = [(drive.place(drive.second(now)), *where) for now, _, _, where in drive.data["map"] if where is not None]
+  known = [(drive.place(drive.second(now)), *where) for now, _, _, where, *_ in drive.data["map"] if where is not None]
   if len(known) < 2:
     return []
   at, latitude, longitude, heading = np.array(known).T

@@ -38,6 +38,7 @@ class Drive:
     self.sm, self.signs, self.source = Messages(), signsd.RoadSigns(), SeenStops(None, DT_MDL)
     self.rng, self.alive, self.log = np.random.default_rng(seed), True, []
     self.signs.stops.eye.height = 1.22
+    self.motorway = False
 
   def step(self, gas=False):
     self.sm.updated = dict.fromkeys(SERVICES, False)
@@ -52,6 +53,7 @@ class Drive:
     if self.frame % 20 == 0:
       info = messaging.new_message('whiskersMapInfo', valid=True)
       info.whiskersMapInfo.stops = [{'distance': place - self.at, 'kind': kind, 'facesUs': True} for place, kind in self.mapped if -5 < place - self.at < 300]
+      info.whiskersMapInfo.motorway = self.motorway
       self.sm.send(info)
     if self.alive:
       self.signs.drive(self.sm, self.time)
@@ -149,6 +151,20 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertFalse(Drive([], [], level=2).run(until=300).asked)
     self.assertFalse(Drive(lights(GREEN) + lights(OFF, 400.0), [(255.0, "signal")], level=2).run(until=420).asked)
     self.assertFalse(Drive([sign(height=0.28)], level=2).run(until=300).asked)  # the small one on a stop-ahead sign
+
+  def test_motorway(self):
+    """A red light that only the camera sees is a car's brake lights there, but at a toll booth, where the car comes slowly, it is one"""
+    def drive(speed, motorway=True, mapped=(), things=None):
+      drive = Drive(lights(RED) if things is None else things, mapped, speed, level=2)
+      drive.motorway = motorway
+      return drive.run(60, until=235.0)
+    self.assertFalse(drive(25.0).asked)
+    self.assertFalse(drive(25.0, things=[sign()]).asked)
+    self.assertTrue(drive(25.0, motorway=False).asked)
+    self.assertTrue(drive(25.0, mapped=[(255.0, "signal")]).asked)
+    booth = drive(13.0).run(30)
+    self.assertLess(booth.v, 0.1)
+    self.assertAlmostEqual(booth.at, 270.0 - LIGHT_TO_LINE, delta=5.0)
 
   def test_wrong_map(self):
     """No sign where the map has one, in a clear view: slower, but no stop"""
