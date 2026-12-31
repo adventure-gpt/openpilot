@@ -454,14 +454,17 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertTrue(0.5 < max(Told(16.0).run(12.0, (95.0, alone)).asked) < ALONE + 0.01)
 
   def test_late_is_better_than_never(self):
-    """A sign that the map lacks, seen 62 m ahead at 40 mph, and a red light seen 66 m ahead at 45 mph: both were driven
+    """A sign that the map lacks, seen 62 m ahead at 40 mph, and a red light seen 78 m ahead at 45 mph: both were driven
     over at full speed. Brakes no harder than for any other"""
     for told, place, kind, lamp, hardest, over in ((Told(17.9), 62.0, "stopSign", "red", seen_stops.HARDEST_SIGN, 6.0),
-                                                 (Told(20.0), 66.0, "signal", "red", seen_stops.HARDEST_LIGHT, 13.0)):
+                                                 (Told(20.0), 78.0, "signal", "red", seen_stops.HARDEST_LIGHT, 3.0)):
       while told.x < place:
         told.run(0.25, (place, {"kind": kind, "lamp": lamp, "onMap": False}))
       self.assertLess(told.v, over, kind)
       self.assertLess(max(told.asked), hardest + 0.01)
+    # not where it would still cross at 20 mph: the model then ends that stop in the middle of the junction
+    red = {"kind": "signal", "lamp": "red", "onMap": False}
+    self.assertEqual(max(Told(20.0).run(2.5, (62.0, red)).asked), 0.0)
 
   def test_too_late_for_yellow_stays_too_late(self):
     """Yellow 74 or 90 m ahead at 45 mph: it drives on, also when the light turns red on the way, and when the camera lost it for a moment"""
