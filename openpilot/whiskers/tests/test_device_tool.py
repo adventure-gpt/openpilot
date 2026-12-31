@@ -378,6 +378,42 @@ class TestRollback(Agent):
     self.job("rollback", "1")
     assert self.settings() == SECRETS | SETTINGS
 
+  def route_lanes(self, default):
+    keys = self.origin / "openpilot/common/params_keys.h"
+    keys.parent.mkdir(parents=True, exist_ok=True)
+    keys.write_text(f'    {{"WhiskersRouteLaneChange", {{PERSISTENT, BOOL, "{default}"}}}},  // lane changes for the route\n')
+    return self.commit(f"route lanes {default}")
+
+  def test_no_lane_changes_without_a_nudge_in_an_older_version(self):
+    old = self.route_lanes(0)
+    self.deploy()
+    self.route_lanes(1)
+    self.deploy()
+    self.param("WhiskersRouteLaneChange").write_text("1")
+    self.job("rollback", "0")
+    assert self.runs() == old and self.param("WhiskersRouteLaneChange").read_text() == "0"
+    assert "nudge" in self.log()
+
+  def test_it_stays_on_where_it_waits_for_the_nudge(self):
+    self.route_lanes(1)
+    self.deploy()
+    self.param("WhiskersRouteLaneChange").write_text("1")
+    self.commit("the next one")
+    self.deploy()
+    self.job("rollback", "0")
+    assert self.param("WhiskersRouteLaneChange").read_text() == "1"
+
+  def test_when_a_version_goes_back_by_itself(self):
+    self.route_lanes(0)
+    self.deploy()
+    self.route_lanes(1)
+    self.deploy()
+    self.param("WhiskersRouteLaneChange").write_text("1")
+    (self.dev / "previous_params/WhiskersRouteLaneChange").write_text("1")
+    (self.dev / "trial").write_text("99")
+    self.start()
+    assert "rolled back" in self.state() and self.param("WhiskersRouteLaneChange").read_text() == "0"
+
   def test_nothing_to_go_back_to(self):
     self.job("rollback", "0", ok=False)
     assert self.state() == "failed: there is no previous version" and self.runs() == self.first
@@ -649,6 +685,15 @@ esac""")
     with mock.patch.object(device, "find_again", return_value="192.168.0.7") as find, mock.patch("builtins.print"):
       assert device.connect(args).host == "192.168.0.7"
     assert find.call_args.args == ("comma-abc",)
+
+  def test_settings_after_a_rollback(self):
+    command, done = self.root / "after_rollback", self.root / "done"
+    with mock.patch.object(device, "AFTER_ROLLBACK", command), mock.patch("builtins.print") as said:
+      assert device.after_rollback() and "Check them" in said.call_args.args[0]
+      command.write_text(f"echo set > {done}\n")
+      assert device.after_rollback() and done.read_text() == "set\n"
+      command.write_text("false")
+      assert not device.after_rollback() and "WEREN'T" in said.call_args.args[0]
 
   def test_runs_anywhere(self):
     """The PC's side needs only Python, not WhiskersPilot's own packages."""

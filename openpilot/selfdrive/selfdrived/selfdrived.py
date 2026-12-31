@@ -27,7 +27,7 @@ from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
 from openpilot.whiskers.brake_pause import BrakePause, SteeringRefused, TakenOver
-from openpilot.whiskers.steering_only import SteeringOnly
+from openpilot.whiskers.steering_only import NOT_BRAKING, SteeringOnly
 from openpilot.whiskers.runs_wide import RunsWide
 from openpilot.whiskers.attention import Attention
 from openpilot.whiskers.lane_change_prompt import LaneChangePrompt
@@ -595,10 +595,10 @@ class SelfdriveD:
                                                                                 self.state_machine.soft_disable_timer, pers])
     # WhiskersPilot: a tight turn, a stop ahead, rain and so on. These only tell the driver
     notice = self.notices.update(self.sm, CS, ET.WARNING in self.state_machine.current_alert_types, self.AM.current_alert.alert_type, self.is_metric)
-    only_steering = self.steering_only.update(self.brake_pause.paused and self.enabled, CS.brakePressed)
+    only_steering = self.steering_only.update(self.brake_pause.paused and self.enabled, CS, self.sm)
     if notice is not None:
       alerts.append(notice)
-    elif only_steering is not None:
+    if only_steering is not None and (notice is None or only_steering in NOT_BRAKING.values()):  # that nothing brakes comes before everything it could say
       alerts.append(only_steering)
     # WhiskersPilot: "Are You There?", and a stop if nobody answers a take-over alert
     asks = self.attention.update(self.sm, CS, CS is not self.CS_prev, self.state_machine.state, self.events, self.AM.current_alert.alert_type)

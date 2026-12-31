@@ -22,7 +22,8 @@ from openpilot.whiskers.tests.test_dm_off import sonata_cp
 # decided with the operator, or because nobody has tried it in the car: a change here is a decision, not a cleanup
 OFF = {"WhiskersFactoryCameraLead", "WhiskersIgnoreRadarPoints", "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque",
        "WhiskersTryTurns", "WhiskersLowSpeedTorqueRate", "WhiskersTailnetPage", "WhiskersRoadConditions", "WhiskersFastGps",
-       "WhiskersVoiceCommands", "WhiskersBookmarkNotes", "WhiskersLearnedStops"}
+       "WhiskersVoiceCommands", "WhiskersBookmarkNotes", "WhiskersLearnedStops",
+       "WhiskersUnansweredStop"}  # the last: the operator doesn't want it, 2026-12-30
 
 
 class TestList(OpenpilotTestCase):
@@ -41,10 +42,10 @@ class TestList(OpenpilotTestCase):
                "WhiskersLaneGuard", "WhiskersKeepRight",  # ...and the place in the road
                "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
                "WhiskersLimoStop",  # he asked for it, 2026-12-30
-               "WhiskersUnansweredStop",  # the operator's choice, 2026-12-29
                "WhiskersCrawlSeen",  # takes braking away that only the radar's object reports would add
                # the operator's choice, 2026-12-30: every drive from now on is a test drive
                "WhiskersBendSpeed", "WhiskersTurnSpeed", "WhiskersLaneEnds", "WhiskersMapCurves", "WhiskersCameraSlowdown",
+               "WhiskersMergeRoom",
                "WhiskersSecondWitness", "WhiskersEarlySlowdown", "WhiskersRadarLead", "WhiskersLaneGuardRoom", "WhiskersLearnedCurves",
                "WhiskersLearnedMargin", "WhiskersDashDistance", "WhiskersLimitPress", "WhiskersSeenStops",
                "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"
@@ -99,18 +100,17 @@ class TestNewDefaults(OpenpilotTestCase):
     assert not new_defaults.follow(params) and params.get("WhiskersNightScreen") is False, "turned off since, so it stays off"
 
   def test_attention_follows_unless_it_was_chosen(self):
-    """2026-12-29: from an hour to ten minutes and the stop on, then the question off and the stop still on. What the device had written down before is
+    """2026-12-29: from an hour to ten minutes, then the question off, and on the 30th the stop too. What the device had written down before is
     what counts."""
     for known, minutes, after in ((60, 60, 0), (10, 10, 0), (10, 30, 30), (10, 60, 60), (10, 0, 0)):
       params = Params()
       params.put(new_defaults.PARAM, {feature.param: feature.default for feature in FEATURES} | new_defaults.ALSO |
-                 {"WhiskersAttentionCheck": known, "WhiskersUnansweredStop": False}, block=True)
+                 {"WhiskersAttentionCheck": known, "WhiskersUnansweredStop": True}, block=True)
       params.put("WhiskersAttentionCheck", minutes, block=True)
-      params.put_bool("WhiskersUnansweredStop", False, block=True)
+      params.put_bool("WhiskersUnansweredStop", True, block=True)
       new_defaults.follow(params)
-      assert params.get("WhiskersAttentionCheck") == after and params.get("WhiskersUnansweredStop") is True
-      params.put_bool("WhiskersUnansweredStop", False, block=True)
-      assert not new_defaults.follow(params) and params.get("WhiskersUnansweredStop") is False, "turned off since, so it stays off"
+      assert params.get("WhiskersAttentionCheck") == after and params.get("WhiskersUnansweredStop") is False
+      assert not new_defaults.follow(params) and params.get("WhiskersUnansweredStop") is False
 
   def test_one_that_was_left_out_at_first(self):
     """Stronger Emergency Braking is on by default since the day before the others, and devices had written down the others already."""

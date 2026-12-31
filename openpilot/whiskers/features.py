@@ -103,6 +103,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLaneEnds", Place.DRIVING, tr_noop("Make Room Where Your Lane Ends"), tr_noop(
     "Eases off a little when your lane gets narrower and the blind spot sensors see a car beside you, until that car is past. It never brakes hard and " +
     "doesn't steer for it: change lanes yourself, and brake yourself if it gets tight."), default=True, next_drive=True),
+  Feature("WhiskersMergeRoom", Place.DRIVING, tr_noop("Make Room for Cars from a Ramp"), tr_noop(
+    "Eases off a little on the highway when the radar sees a slower car come from an on-ramp on the right, so that it fits in ahead of you. It never brakes " +
+    "hard and only sees cars ahead of your bumper: brake yourself if it gets tight."), default=True, next_drive=True),
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
     "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
     "that the road bends, and it never speeds up."), default=True, next_drive=True, untried=False),
@@ -180,8 +183,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
     "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the steering limit warning asks you to take over, " +
     "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. " +
-    "Needs WhiskersPilot to control the gas and brakes."),
-    default=True, next_drive=True),
+    "Needs WhiskersPilot to control the gas and brakes."), next_drive=True),
   Feature("WhiskersSeenStops", Place.DRIVING, tr_noop("Stop for Signs and Red Lights"), tr_noop(
     "Brakes gently for stop signs on the map and for red lights that the road camera sees, stops completely, and waits until you press the gas. " +
     "With All, also for a sign or light that the map doesn't have. The gas pedal always goes first. It can miss signs and lights and it can " +
