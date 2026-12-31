@@ -480,3 +480,21 @@ near freezing, nor for half an hour after.
 The recorded moments again, with the car's own speed: on the ramp neither rule brakes any more (1.5 and 1.2 before), nor at an interchange that it had slowed for from 67 to 59 mph (0000001d,
 13:37). The slowdown for a 16 mph corner at the end of a ramp (00000021, 22:34) is as before. **Not driven yet.** On a flat bend as wide as a ramp, 2.5 m/s² would take
 nine tenths of the steering's power: that hasn't been seen on the road.
+
+## The set speed and the car's own speedometer (2026-12-31)
+
+Set to 70 to 80 on a free highway, the dash and the driving screen showed 1 mph more half of the time and 2 more in 45 % of it. Nobody had complained; the audit measured it over four
+drives. The set speed was held by the wheels, the Sonata's speedometer shows 2.8 % more than them, less half a mph, and by GPS that is still 0.8 mph too much at 65 to 80 mph.
+
+With **Set Speed as on the Dash** (`dash_speed.py`, on by default) the planner learns that difference while driving and holds that much less. The number on the screen stays what the
+driver has set. It can only make the car slower, by 5 % at most, and does nothing on a car whose speedometer shows no more than the wheels.
+
+| Dash minus the set number, average, settled above 50 mph | Recorded | With it, computed over the same drive |
+|---|---|---|
+| 0x1d, 10 minutes | +1.8 | 0.0 |
+| 0x20, 10 minutes | +0.8 | +0.1 |
+| 0x21, 5 minutes | +1.3 | 0.0 |
+
+It has learned most of it after 40 to 80 seconds above 30 mph. In the virtual car of `test_dash_speed.py` the dash then shows exactly the set number at 40, 65, 70 and 80 mph, without
+hunting for it. The car is 1 to 2 mph slower on the highway than before with the same number. **Not driven yet.** How the car's own cruise control does it isn't known: no drive with it
+was recorded.

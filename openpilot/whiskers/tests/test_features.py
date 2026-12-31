@@ -46,6 +46,7 @@ class TestList(OpenpilotTestCase):
                # the operator's choice, 2026-12-30: every drive from now on is a test drive
                "WhiskersBendSpeed", "WhiskersTurnSpeed", "WhiskersLaneEnds", "WhiskersMapCurves", "WhiskersCameraSlowdown",
                "WhiskersMergeRoom",
+               "WhiskersDashSpeed",  # it only makes the car slower, by 1 to 2 mph
                "WhiskersSecondWitness", "WhiskersEarlySlowdown", "WhiskersRadarLead", "WhiskersLaneGuardRoom", "WhiskersLearnedCurves",
                "WhiskersLearnedMargin", "WhiskersDashDistance", "WhiskersLimitPress", "WhiskersSeenStops",
                "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"
