@@ -716,6 +716,7 @@ class TestByItself(OpenpilotTestCase):
   def test_close_to_the_limit_it_goes_on_following(self):
     d = self.on_the_road(35)
     d.set_to(33)
+    d.go(5.0)
     d.limit = 45
     d.go(3.0)
     self.assertEqual(d.speed, 50)
@@ -727,6 +728,25 @@ class TestByItself(OpenpilotTestCase):
       d.limit = limit
       d.go(30.0)
       self.assertEqual(d.speed, 70)
+
+  def test_a_press_shortly_before_a_higher_limit_shows(self):
+    for before, end in ((0.1, 51), (0.5, 51), (1.5, 51), (6.0, 70)):  # s: they have seen the sign, or it was for the old limit
+      d = self.on_the_road(45)
+      d.v = 55 * MPH
+      while d.frame % 100 != round(100 - before * 100) % 100:
+        d.step()
+      d.helper.v_cruise_kph = round(51 * 1.6, 1)
+      d.go(before)
+      d.limit = 65
+      d.go(20.0)
+      self.assertEqual(d.speed, end, f"{before}")
+
+  def test_a_press_shortly_before_a_lower_limit(self):
+    d = self.on_the_road(45)
+    d.press(UP)
+    d.limit = 35
+    d.go(3.0)
+    self.assertEqual(d.speed, 40, "a lower one still counts")
 
   def test_a_press_as_the_new_limit_shows(self):
     d = self.on_the_road(45)
