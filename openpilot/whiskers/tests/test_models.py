@@ -11,7 +11,7 @@ from openpilot.selfdrive.modeld.nav_inputs import MAP_STALE_SECONDS, NavInputs
 from openpilot.selfdrive.navigation.helpers import MAX_ADVANCE_SECONDS
 from openpilot.selfdrive.navigation.odin import NAV_VECTOR_LEN, encode_nav_instruction, mapbox_to_odin
 from openpilot.whiskers.model_guard import MAX_CRASHES, SETTLED_FRAMES, ModelGuard
-from openpilot.whiskers.models import KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, SLOW_FRAMES, STOCK, ModelSelector, RouteModelFailure, normalize_mode
+from openpilot.whiskers.models import KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, SLOW_FRAMES, STOCK, ModelSelector, RouteModelFailure, drives_the_car, normalize_mode
 
 
 class TestSelector(unittest.TestCase):
@@ -36,6 +36,18 @@ class TestSelector(unittest.TestCase):
     assert r.pending == KNAV
     r = s.update(True, False, 1000.)
     assert r.switched and r.active == KNAV and r.pending == ""
+
+  def test_what_reaches_the_car(self):
+    def drives(enabled=True, long=False, lat=False, speed_control=True, **CS):
+      return drives_the_car(SimpleNamespace(enabled=enabled, longActive=long, latActive=lat),
+                            SimpleNamespace(**{"standstill": True, "gasPressed": False} | CS), speed_control)
+    assert not drives(enabled=False, standstill=False), "off"
+    assert not drives(), "only the steering is on, and the car stands"
+    assert drives(standstill=False) and drives(standstill=False, lat=True), "it moves"
+    assert drives(long=True), "the model may be what holds the car at the light"
+    assert drives(gasPressed=True), "it is about to move"
+    assert drives(lat=True), "a car that steers while it stands"
+    assert drives(speed_control=False), "the car's own cruise control, for which longActive says nothing"
 
   def test_short_route_dropouts_do_not_switch(self):
     s = ModelSelector("auto", True, True)
