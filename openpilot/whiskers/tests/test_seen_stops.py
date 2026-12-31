@@ -378,9 +378,9 @@ class TestSeenStops(OpenpilotTestCase):
           self.assertFalse(any(drive.asked) or drive.source.hold, (kind, farther, tap))
 
   def test_a_tap_on_the_way_only_moves_it_up(self):
-    """Where map and camera agree, or close to the line. A longer press ends the stop, and so does a tap farther away for what only the camera sees"""
+    """Where map and camera agree, or close to the line. A longer press ends the stop, and so does a tap farther away for a sign that only the camera sees"""
     for kind in ("stopSign", "signal"):
-      for on_map, near, press, stops in ((True, False, 0.4, True), (True, False, 1.5, False), (False, False, 0.4, False),
+      for on_map, near, press, stops in ((True, False, 0.4, True), (True, False, 1.5, False), (False, False, 0.4, kind == "signal"),
                                          (True, True, 0.4, True), (False, True, 0.4, True), (False, True, 1.5, False)):
         with self.subTest(kind=kind, on_map=on_map, near=near, press=press):
           drive, there = Told(11.0), (60.0, {"kind": kind, "lamp": "red", "onMap": on_map})
@@ -395,6 +395,15 @@ class TestSeenStops(OpenpilotTestCase):
             self.assertLess(max(drive.asked), HARDEST + 0.5)
           else:
             self.assertFalse(any(drive.asked))
+
+  def test_a_tap_ends_a_stop_for_what_was_just_seen(self):
+    """A light that only the camera has, and only for a moment: that may be a mistake, and a tap ends it. A yellow one is like a red one"""
+    for lamp, seen, stops in (("red", 2.0, True), ("red", 0.7, False), ("yellow", 2.0, True), ("yellow", 0.7, False)):
+      drive, there = Told(13.0), (55.0, {"lamp": lamp})
+      drive.run(seen, there)
+      self.assertIsNotNone(drive.source.active, (lamp, seen))
+      drive.gas(0.3)
+      self.assertEqual(drive.source.active is not None, stops, (lamp, seen))
 
   def test_a_tap_over_the_line_drives_on(self):
     drive, there = Told(11.0), (60.0, {"kind": "stopSign", "onMap": True})

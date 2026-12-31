@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -652,6 +653,14 @@ class TestLinks(Doors):
     self.assertAlmostEqual(len(said["loud"]), 80, delta=2)
     self.assertGreater(min(said["loud"][2:-2]), 5)
     self.owner(f"/wave/{DRIVE}/7.json", right=404)
+
+  def test_the_loudness_for_several_at_once(self):
+    for _ in range(3):
+      for file in self.store.cache.glob("*/wave/*"):
+        file.unlink()
+      with ThreadPoolExecutor(6) as pool:
+        said = list(pool.map(lambda _: self.owner(f"/wave/{DRIVE}/0.json"), range(6)))
+      self.assertTrue(all(s == said[0] and s["loud"] for s in said))
 
 
 @unittest.skipIf(archive_service is None or FFMPEG is None, "the PC's service needs a newer Python, and ffmpeg")

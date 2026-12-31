@@ -133,6 +133,7 @@ class Videos:
   def __init__(self, store: Store):
     self.store = store
     self.lock = threading.Lock()
+    self.wave_lock = threading.Lock()  # its sound file is only there for a moment, and two who ask at once would take it from each other
     self.ffmpeg = shutil.which("ffmpeg")
 
   def _make(self, target: Path, args: list) -> Path:
@@ -189,8 +190,10 @@ class Videos:
   def wave(self, drive: str, minute: str) -> dict:
     """How loud each tenth of a second of a minute is, from 0 to 100. sound says whether anything was recorded at all, even silence."""
     source, target = self.store.file(drive, f"{minute}/qcamera.ts"), self.store.cache / drive / "wave" / f"{minute}.json"
-    known = read_json(target, {})
-    if not known:
+    with self.wave_lock:
+      known = read_json(target, {})
+      if known:
+        return known
       try:
         heard = bool(media.index_ts(source)["sound"])
       except (media.Bad, OSError, IndexError, struct.error):
