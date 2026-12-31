@@ -254,6 +254,17 @@ class TestProgress(unittest.TestCase):
     got = self.seen(self.on_it(tried[-1], 1798600000.0))
     self.assertEqual((got["car"]["trial"], got["car"]["road"]), (True, self.car[:9]))
 
+  def test_the_builds_of_2026_12_31_are_for_driving(self):
+    """home17 with angle steering, and the build after drive 0x3a: Bryan's usual versions, without a home of their own."""
+    for branch, trial in (("home17-spas", False), ("longfix-0x3a-build", False), ("longfix-0x3a-fixes", True), ("spas-speed-test", True)):
+      with self.subTest(branch):
+        self.git("checkout", "-q", "-b", f"whiskerspilot-{branch}", self.car)
+        put_on = self.commit(f"Build {branch}")
+        self.log(f"- 2026-12-29 20:00Z INSTALLED {self.car[:9]}", f"- 21:00Z INSTALLED {put_on[:9]}")
+        self.items()
+        got = self.look()["car"]
+        self.assertEqual((got["commit"], got["trial"], got["road"]), (put_on[:9], trial, self.car[:9] if trial else put_on[:9]))
+
   def test_many_tests_in_a_row(self):
     """2026-12-31: five test versions after home17, and the first of them was shown as the one for driving."""
     self.git("checkout", "-q", "-b", "whiskerspilot-spas", self.car)

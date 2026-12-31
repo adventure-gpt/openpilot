@@ -42,7 +42,7 @@ STAMP = re.compile(r"^(?:- |## )(?:(\d{4}-\d\d-\d\d)[ T])?(\d\d):(\d\d)(?::\d\d)
 INSTALLED = re.compile(r"^(?:- |## ).{0,40}Z:? INSTALLED(?: on the 3X[^:]{0,60}:)?(?: whiskerspilot-[\w-]+)? ([0-9a-f]{9,40})\b")  # as the release writes it
 # nothing one would notice
 DULL = re.compile(r"(docs?|tests?|lint|status|[A-Z-]+\.md:.*|sim_drive:.*|release manifest|merge|revert \"|.{0,30}: (spelling|lint)|spelling)\b", re.I)
-ROAD = re.compile(r"^(?:origin/)?whiskerspilot(?:-home\d*[a-z]?|-release|-morning)?$")  # branches of versions for driving
+ROAD = re.compile(r"^(?:origin/)?whiskerspilot(?:-home\d*[a-z]?(?:-spas)?|-release|-morning|-longfix-0x[0-9a-f]+-build)?$")  # branches of versions for driving
 HOME = re.compile(r"whiskerspilot-(home(\d+)([a-z]?))$")
 READY = re.compile(r"[^.;]{0,60}?\b(NOT READY|NOT FOR A BUILD|READY)\b")
 UNDRIVEN = re.compile(r"\b(?:not|never)(?: been)? driven\b", re.IGNORECASE)
