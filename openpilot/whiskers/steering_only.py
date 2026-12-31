@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.selfdrived.events import ET, Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
+from openpilot.whiskers.brake_pause import BY_HAND
 
 SOUND_SECONDS = 1.0
 
@@ -86,6 +87,10 @@ class SteeringOnly:
       self._needed, self._warns = dict.fromkeys(NOT_BRAKING, 0.0), None
       self._braking += DT_CTRL
       return self.alerts[BRAKING, AudibleAlert.disengage if self._braking < SOUND_SECONDS and not self._steering else AudibleAlert.none]
+    if CS.steeringPressed and abs(CS.steeringAngleDeg) > BY_HAND and not self._steering:
+      # They turn by themselves as they let go of the brake, and half a second of that ends the steering. On 2026-12-31 (0x35, 2:12) it chimed on and off
+      # within 0.1 s at a stop sign
+      return self._not_braking(CS, sm) or self.alerts[BRAKING, AudibleAlert.none]
     self._steering += DT_CTRL
     if (warning := self._not_braking(CS, sm)) is not None:
       return warning

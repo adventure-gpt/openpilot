@@ -149,6 +149,18 @@ class TestSaid(unittest.TestCase):
     said.update(False, cs(), free)
     self.assertEqual(said.update(True, cs(brake=True), free).audible_alert, AudibleAlert.disengage)
 
+  def test_turning_by_hand_as_the_brake_is_let_go(self):
+    """2026-12-31, 0x35, 2:12: it chimed on, and off 0.1 s later"""
+    said, free, turning = SteeringOnly(), road(), cs()
+    turning.steeringPressed, turning.steeringAngleDeg = True, -60.0
+    said.update(True, cs(brake=True), free)
+    for _ in range(49):  # then selfdrived ends it
+      alert = said.update(True, turning, free)
+      self.assertEqual((alert.alert_text_1, alert.audible_alert), ("Speed Control Off", AudibleAlert.none))
+    alert = said.update(True, cs(), free)  # the hand let go in time
+    self.assertEqual((alert.alert_text_1, alert.audible_alert), ("Steering Only", AudibleAlert.engage))
+    self.assertEqual(said.update(True, turning, free).alert_text_1, "Steering Only", "it had been said")
+
   def says(self, state, what, seconds=1.0, said=None) -> str:
     said = said or SteeringOnly()
     for _ in range(round(seconds / DT_CTRL)):
