@@ -49,7 +49,12 @@ LASTS = 2.5             # s
 LATERAL = 2.0           # m/s^2 sideways, as in whiskers/map_curves.py
 STEP = 2.0              # m
 WIDER_MOST = ((60.0, 90.0), (1.0, 2.5))  # m by the 10 m, and how much wider it can be at most
+CORNER = 60.0           # degrees at one point of the line: that is one whatever is drawn beside it
 CURVE_GAP = 30.0        # meters of straight that still belong to one curve
+TIGHT_SHARE = 0.4       # of a curve's curvature: what bends less, before or behind, allows 1.6 times the speed and is a curve of its own...
+LEAD_IN = 15.0          # ...from this many meters on...
+PAST = 10.0             # ...and the tight part goes on for this long: corners are off by some meters, and the car would speed up in them
+PART_HEADING = 20.0     # ...if this many degrees are left for the tight part: map_curves.py doesn't look at less
 TIGHTEST = 5.0          # meters
 # the main lanes of a motorway are built for more than their limit, with this much to the side at most. The map has a point every 50 to 100 m there, and
 # where those aren't quite in the middle, find_curves sees bends of 300 m that would have taken the car from 75 to 57 mph on an interstate
@@ -494,6 +499,9 @@ def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float
     low, high = np.searchsorted(corner, corner - window), np.searchsorted(corner, corner + window, side='right')
     return np.radians(total_bend[high] - total_bend[low]) / (total_spread[high] - total_spread[low])
   curvature = curvature_over(CURVE_WINDOW)
+  # a point of the line just beside a corner has no bend, but a long stretch: that made 54 m, 24 mph, of a right angle, for one corner in sixty
+  own = np.radians(bend) / np.maximum(spread, 2 * CURVE_WINDOW)
+  curvature = np.where((np.abs(bend) >= CORNER) & (np.abs(own) > np.abs(curvature)), own, curvature)
 
   groups: list[list[int]] = []
   for i in np.flatnonzero((np.abs(curvature) > 1.0 / CURVE_RADIUS) & (np.abs(bend) > 0.5)):
@@ -515,8 +523,37 @@ def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float
     if abs(heading) >= CURVE_HEADING:
       start, end = float(corner[group[0]] - before[group[0]]), float(corner[group[-1]] + after[group[-1]])
       radius = lasting(max(1.0 / float(np.abs(curvature[group]).max()), TIGHTEST), start, end, math.copysign(1.0, heading))
-      curves.append(Curve(start, end, radius, heading))
+      curves += by_radius(Curve(start, end, radius, heading), turning_at, turned)
   return curves
+
+
+def by_radius(curve: Curve, turning_at: np.ndarray, turned: np.ndarray) -> list[Curve]:
+  """A curve and what it has before and behind its tight part as curves of their own. A road that drifts to the left before its left corner was one curve with
+  the corner's radius from the beginning: the car would have been at the corner's 16 mph up to 95 m too early, on 3 of 7 recorded turns, and stayed there."""
+  side = math.copysign(1.0, curve.heading)
+
+  def turn(start: float, end: float) -> float:
+    return float(np.diff(np.interp((start, end), turning_at, turned))[0])
+  at = np.arange(curve.start, curve.end + STEP, STEP)
+  curvature = np.radians(np.interp(at + CURVE_WINDOW, turning_at, turned) - np.interp(at - CURVE_WINDOW, turning_at, turned)) * side / (2 * CURVE_WINDOW)
+  tight = at[curvature >= TIGHT_SHARE / curve.radius]
+  if len(tight) == 0:
+    return [curve]
+  start, end = max(float(tight[0]) - STEP, curve.start), min(float(tight[-1]) + PAST, curve.end)
+  before, behind = start - curve.start >= LEAD_IN, curve.end - end >= LEAD_IN
+  start, end = start if before else curve.start, end if behind else curve.end
+  if not (before or behind) or abs(turn(start, end)) < PART_HEADING:
+    return [curve]
+  parts, corner = [], curve.heading
+  for low, high, here in ((curve.start, start, before), (end, curve.end, behind)):
+    heading = turn(low, high) if here else 0.0
+    if heading * side >= CURVE_HEADING:
+      own = curvature[(at >= low + (CURVE_WINDOW if low == end else 0.0)) & (at <= high - (CURVE_WINDOW if high == start else 0.0))]  # not the corner's
+      most = max(float(own.max(initial=0.0)), math.radians(abs(heading)) / (high - low))
+      parts += by_radius(Curve(low, high, max(1.0 / most, curve.radius), heading, curve.advisory), turning_at, turned)
+      corner -= heading
+  parts.append(Curve(start, end, curve.radius, corner, curve.advisory))
+  return sorted(parts, key=lambda c: c.start)
 
 
 def with_advisories(curves: list[Curve], pieces: list[Piece]) -> list[Curve]:

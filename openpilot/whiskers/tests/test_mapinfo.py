@@ -734,6 +734,71 @@ class TestCurves(unittest.TestCase):
       curve, = road_ahead.find_curves(points, md.lengths_along(points))
       assert curve.radius < 25, f"{east} {north}: {curve}"
 
+  @staticmethod
+  def way(*parts: tuple[float, float], spacing: float = 8.0) -> tuple[np.ndarray, np.ndarray]:
+    """From (radius, degrees) of each bend and (0, m) of each straight"""
+    east = north = heading = 0.0
+    meters = [(0.0, 0.0)]
+    for radius, much in parts:
+      length = math.radians(abs(much)) * radius if radius else much
+      for _ in range(n := max(round(length / spacing), 1) if radius else 1):
+        turn = math.radians(much) / n if radius else 0.0
+        east, north = east + length / n * math.sin(heading + turn / 2), north + length / n * math.cos(heading + turn / 2)
+        heading += turn
+        meters.append((east, north))
+    points = np.array([at(*p) for p in meters])
+    return points, md.lengths_along(points)
+
+  def test_a_corner_begins_at_the_corner(self):
+    """A road that drifts to the left before its left corner, or goes on to the left behind it, isn't a corner all the way"""
+    for side in (-1, 1):
+      curves = road_ahead.find_curves(*self.way((0, 200), (180, 28 * side), (17, 88 * side), (0, 200)))
+      corner = min(curves, key=lambda c: c.radius)
+      assert corner.radius < 25 and abs(corner.heading) > 70, f"{curves}"
+      assert corner.start > 200 + 88 - 20, f"88 m of drift come first: {curves}"
+      assert corner.end > 200 + 88 + 26, f"not over before it is: {curves}"
+      drift = [c for c in curves if c is not corner]
+      assert len(drift) == 1 and 140 < drift[0].radius < 220 and drift[0].start < 210 and drift[0].end == corner.start, f"{curves}"
+
+      curves = road_ahead.find_curves(*self.way((0, 200), (17, 88 * side), (180, 28 * side), (0, 200)))
+      corner = min(curves, key=lambda c: c.radius)
+      assert corner.start < 210 and 200 + 26 <= corner.end < 200 + 26 + 30, f"{curves}"
+      assert [c.start for c in curves] == sorted(c.start for c in curves)
+
+  def test_a_ramp_that_gets_tighter(self):
+    """All of it keeps a speed that its own radius allows: 45 mph on the way into the bend of 30"""
+    curves = road_ahead.find_curves(*self.way((0, 300), (220, 50), (80, 60), (0, 300), spacing=15))
+    assert len(curves) == 2 and curves[0].end == curves[1].start, f"{curves}"
+    self.assertAlmostEqual(curves[0].radius, 220, delta=45)
+    self.assertAlmostEqual(curves[1].radius, 80, delta=12)
+    self.assertAlmostEqual(curves[1].start, 300 + 192, delta=30)
+
+  def test_nothing_is_left_out(self):
+    """Wherever a road bends, the speed that its curves allow there is one that this bend can take"""
+    rng = np.random.default_rng(3)
+    for k in range(300):
+      parts = [(0, 100.0)]
+      for _ in range(rng.integers(1, 5)):
+        parts.append((float(rng.choice([20, 40, 80, 150, 300])), float(rng.choice([-1, 1]) * rng.uniform(20, 90))))
+        if rng.random() < 0.5:
+          parts.append((0, float(rng.uniform(20, 120))))
+      points, distances = self.way(*parts, (0, 100.0))
+      curves, along = road_ahead.find_curves(points, distances), 100.0
+      for radius, much in parts[1:]:
+        length = math.radians(abs(much)) * radius if radius else much
+        if radius and length > 40:  # what is shorter is over before it is felt, see lasting()
+          middle = along + length / 2
+          here = min((c.radius for c in curves if c.start <= middle <= c.end), default=math.inf)
+          assert here < 1.5 * radius, f"{k}, {radius} m at {middle:.0f}: {parts} {curves}"
+        along += length
+
+  def test_a_corner_with_a_point_beside_it(self):
+    for before, after in ((5.6, 5.9), (3, 90), (90, 3), (4.3, 5.3)):
+      way = self.way((0, 90), (0, before), (1e-3, 88), (0, after), (0, 60))
+      points = way[0] + np.array([[0, 0], [2e-6, 0], [0, 0], [0, 2e-6], [0, 0], [0, 0]])[:len(way[0])]  # 0.2 m beside it, as maps are drawn
+      curve = min(road_ahead.find_curves(points, md.lengths_along(points)), key=lambda c: c.radius)
+      assert curve.radius < 25, f"{before} m before, {after} m behind: {curve}"
+
   def test_straight_and_gentle(self):
     straight = np.array([at(0, n) for n in range(0, 500, 50)])
     assert road_ahead.find_curves(straight, md.lengths_along(straight)) == []
