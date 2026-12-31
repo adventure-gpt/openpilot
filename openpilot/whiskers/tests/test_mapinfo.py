@@ -599,6 +599,20 @@ class TestRoute(MapTestCase):
                               (97, 550, 24)):
       assert car.drive(x, north, bearing=bearing).highway == (0.0, 0.0), north
 
+  def test_a_ramp_with_a_sharp_branch(self):
+    """Here the map says which way the ramp goes on, but not which one the car takes"""
+    town = self.ramp()
+    town.ways[1][0][:] = [town.node(*p) for p in ((60, 0), (60, 60), (50, 300), (40, 500), (0, 600))]
+    town.ways[1][1]["name"] = "Freeway Ramp"  # it only knows which way the ramp goes on if that has a name
+    town.road((50, 300), (90, 330), (200, 340), highway="motorway_link", oneway="yes")
+    town.road((200, 0), (200, 340), (200, 700), name="Elm Street", highway="secondary", maxspeed="30 mph")
+    car = self.car(town)
+    for north in range(80, 304, 3):  # at the end the receiver still says that it is before the fork
+      ahead = car.drive(60 - 10 * (north - 60) / 240, north, bearing=-3, speed=15.0)
+      assert ahead.next_limit > 0 and ahead.highway == (0.0, 0.0), north
+    told = [car.drive(50 - 10 * (north - 300) / 200, north, bearing=-3).highway[0] for north in range(320, 480, 10)]
+    assert told[-1] > 100, told
+
   def test_an_exit_that_leads_back_onto_the_highway(self):
     """The car was braking for the street at its end"""
     town = Town()
