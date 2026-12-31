@@ -351,6 +351,8 @@ static void work(Net *net, int thread) {
 }
 
 static void *help(void *of) {
+  struct sched_param none = {0};  // only when nothing else wants the core, see signsd.py. pthread_attr_setschedpolicy doesn't know SCHED_IDLE
+  sched_setscheduler(0, SCHED_IDLE, &none);
   Net *net = of;
   for (;;) {
     pthread_barrier_wait(&net->begin);

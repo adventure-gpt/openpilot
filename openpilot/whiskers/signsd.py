@@ -4,8 +4,9 @@
 What it finds and decides is in road_signs.py, the network is lab/signs/net.py, made into models/road_signs_1.onnx and so on, and built with the driving model.
 This process only moves things around, four times a second: picture in, message out.
 
-The graphics unit belongs to the driving model. So the network runs on two of the processor's big cores (signs_cpu.py), in a thread of its own with ordinary
-priority: everything that drives goes first there. A look takes about 0.1 s, and that also beside the route model, which leaves the graphics unit no time.
+The graphics unit belongs to the driving model. So the network runs on two of the processor's big cores (signs_cpu.py), in threads that only get
+what nothing else wants: everything that drives goes first there. A look takes about 0.1 s, and that also beside the route
+model, which leaves the graphics unit no time.
 
 Where that wasn't built, the network runs on the graphics unit in pieces, one right after the driving model is done with a picture: a look takes four pictures,
 and what it finds is known 0.15 s after the picture. The standard model leaves room for that, the route model doesn't. Room sees that without trying.
@@ -191,7 +192,9 @@ class OnProcessor:
   def work(self) -> None:
     try:
       if COMMA_HARDWARE:  # this thread alone, and the one that Look starts. signsd itself stays on the small cores
-        os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
+        # and only when nothing else wants the core. camerad has ordinary priority and lives on core 6: as its equal, this kept 1 % of the driving
+        # model's pictures waiting for 23 ms instead of 3
+        os.sched_setscheduler(0, os.SCHED_IDLE, os.sched_param(0))
         # each on a core of its own: the 3X's kernel starts with isolcpus=6,7 and never moves a thread between these two. Free to use both,
         # the two sat on core 6 together, and a look took 200 ms instead of 118
         os.sched_setaffinity(0, CORES[:1])

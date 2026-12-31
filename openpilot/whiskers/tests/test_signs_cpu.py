@@ -122,6 +122,19 @@ class TestSignsOnTheProcessor(unittest.TestCase):
         np.testing.assert_array_equal(two.run(), wanted)
         self.assertGreater(np.count_nonzero(wanted[:2]), 100)
 
+  def test_everything_else_goes_first(self):
+    """Both threads as the 3X has them: only when nothing else wants the core, and each on one of its own. camerad has ordinary priority there"""
+    def threads() -> set[int]:
+      return {int(t) for t in os.listdir("/proc/self/task")}
+    mine = sorted(os.sched_getaffinity(0))[:2]
+    if len(mine) < 2:
+      self.skipTest("one core")
+    before = threads()
+    with mock.patch.object(signsd, "COMMA_HARDWARE", True), mock.patch.object(signsd, "CORES", tuple(mine)):
+      network = signsd.OnProcessor(1928, 1208)
+    self.assertEqual(sorted((os.sched_getscheduler(t), *os.sched_getaffinity(t)) for t in threads() - before), [(os.SCHED_IDLE, c) for c in mine])
+    self.assertIsNone(network.error)
+
   def test_in_its_own_thread(self):
     """signsd's part of it: other pictures give other results, in the order they were asked for"""
     matrix = Eye.of_camera(1928, 1208, 2648.0)[1]
