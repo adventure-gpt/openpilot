@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from openpilot.tools.whiskers.pipeline import hosts
+from openpilot.tools.whiskers.pipeline import archive, hosts
 from openpilot.tools.whiskers.pipeline.dream import HOME, book, moments, runner, score, tickets
 from openpilot.tools.whiskers.pipeline.facts import DT, HALF_WIDTH, MPH, Signals, runs
 
@@ -38,7 +38,7 @@ class Recording:
   s: Signals
   crossings: list[list]
   first: int
-  minutes: list[tuple[int, int, bool]]  # (first tenth, number, whether everything was logged)
+  minutes: list[tuple[int, int, bool]]  # (first tenth, number, whether it can be replayed: all of the log, and both videos)
 
   def whole(self) -> list[tuple[int, int]]:
     """Stretches of the drive with full logs, as indexes of tenths."""
@@ -55,13 +55,22 @@ class Recording:
     return [m for i, (at, m, _) in enumerate(self.minutes) if at < b and (self.minutes[i + 1][0] if i + 1 < len(self.minutes) else at + 700) > a]
 
 
+def has_video(drive: str, minute: int) -> bool:
+  """Video comes from the car long after the logs. Without the archive nobody knows, and the place may have it."""
+  try:
+    folder = archive.root() / drive / "files" / str(minute)
+  except archive.NotReady:
+    return True
+  return all((folder / name).is_file() for name in runner.VIDEO)
+
+
 def recording(drive: str) -> Recording | None:
   made = score.prepare(hosts.HOME / "signals" / drive, drive)
   if made is None:
     return None
   s, known, _, abouts = made
   first = int(s.slot[0])
-  minutes = sorted((about["first"] // 100_000_000 - first, about["minute"], about["log"] == "full") for about in abouts)
+  minutes = sorted((about["first"] // 100_000_000 - first, about["minute"], about["log"] == "full" and has_video(drive, about["minute"])) for about in abouts)
   return Recording(drive, s, known["crossings"], first, minutes)
 
 

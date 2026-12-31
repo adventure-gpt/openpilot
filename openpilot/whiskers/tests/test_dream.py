@@ -326,6 +326,17 @@ class TestTrial(Temporary):
     self.assertEqual(jobs(OLD)[0]["key"], jobs(OLD)[0]["key"])
     self.assertEqual(len({jobs(OLD)[0]["key"], jobs(NEW)[0]["key"], jobs(OLD, WhiskersX=True)[0]["key"]}), 3)
 
+  def test_only_where_there_is_video(self):
+    root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+    (root / "d" / "files" / "1").mkdir(parents=True)
+    with mock.patch.object(trial.archive, "root", return_value=root) as where:
+      for name in runner.VIDEO:
+        self.assertFalse(trial.has_video("d", 1))
+        (root / "d" / "files" / "1" / name).touch()
+      self.assertTrue(trial.has_video("d", 1))
+      where.side_effect = trial.archive.NotReady("no disk")
+      self.assertTrue(trial.has_video("d", 2))
+
   def test_a_model_that_says_something_else_is_not_trusted(self):
     n = 200
     w = {"warm": np.ones(n), "v": np.full(n, 20.0)} | {k: np.zeros(n) for k in ("m_accel", "rec_m_accel", "m_curvature", "rec_m_curvature")}
@@ -349,6 +360,25 @@ class TestReplay(unittest.TestCase):
     ray = replay.moved(ahead, aside, turned, height) @ np.array([c * dx + s * dy, -s * dx + c * dy, height])
     np.testing.assert_allclose(ray / ray[2] * height, [x, y, height], atol=1e-6)
     np.testing.assert_allclose(replay.moved(0, 0, 0, height), np.eye(3))
+
+  @unittest.skipUnless(sys.platform == "linux", "named pipes")
+  def test_a_video_that_is_not_there_is_an_error(self):
+    """It waited for the first picture forever, and the whole night's trial with it."""
+    folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+    frames = replay.Frames(folder, "d", "fcamera", 64, 32)
+    found = []
+
+    def look():
+      try:
+        frames.get(3, 0)
+      except EOFError as e:
+        found.append(str(e))
+
+    thread = threading.Thread(target=look, daemon=True)
+    thread.start()
+    thread.join(20)
+    self.assertEqual(found, ["fcamera 3 ends after 0 frames"])
+    frames.close()
 
   def test_a_picture_of_its_own_size(self):
     w, h = 64, 32

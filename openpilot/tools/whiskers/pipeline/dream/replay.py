@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections import defaultdict, deque
 from pathlib import Path
@@ -82,8 +83,21 @@ class Frames:
     os.mkfifo(self.fifo)
     command = [exe, "-y", "-v", "error", "-threads", "2", "-f", "hevc", "-i", str(path), "-f", "rawvideo", "-pix_fmt", "yuv420p", "file:" + self.fifo]
     self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL)
+    opened = threading.Event()
+    threading.Thread(target=self.let_go, args=(self.process, self.fifo, opened), daemon=True).start()
     self.file = open(self.fifo, "rb", buffering=0)
+    opened.set()
     self.minute, self.at = minute, -1
+
+  @staticmethod
+  def let_go(process: subprocess.Popen, fifo: str, opened: threading.Event) -> None:
+    """A pipe opens once both ends are there. If the program ends before, as without the video, this is the other end: then the pipe is empty, an error."""
+    process.wait()
+    while not opened.wait(0.05):
+      try:
+        os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+      except OSError:  # this side isn't waiting yet
+        continue
 
   def get(self, minute: int, index: int) -> np.ndarray:
     if (minute, index) in self.kept:
