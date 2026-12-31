@@ -410,8 +410,7 @@ def formats():
 def format_of_the_build(drive):
   """The formats of the build that drove, from its commit, unless they are here. A review with older ones breaks off at the first name they don't know: from
   home13 on "mergeRoom" is one."""
-  read = ("import sys; from openpilot.tools.whiskers.audit import logs; m = [m for _, m in logs.only(sys.argv[1], ('initData',))][0].initData; "
-          "print(m.gitCommit, m.gitCommitDate)")
+  read = "import sys; from openpilot.tools.whiskers.audit import logs; print(logs.only(sys.argv[1], ('initData',))[0][1].initData.gitCommit)"
   here = formats()
   env = {**os.environ, "AUDIT_SCHEMA": here[-1]}  # in a process of its own: one can load only one set of formats
   said = subprocess.run([sys.executable, "-c", read, next(iter(minutes(drive).values()))], env=env, capture_output=True, text=True).stdout.split()
