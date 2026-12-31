@@ -22,7 +22,8 @@ and speed is a reason not to wait for that. Five rules, all only for the nearest
            stands. If it does so together with an object for 0.6 s, that object is the car.
            In the dark the model first puts a standing car 35 to 45% too far away and takes it for one that drives (simulated, 50 and 55 mph). But
            a car that drives there would be among the radar's objects. If none in our lane drives, and something stands in the path nearer than the
-           model says, that is the car (alone). HardBrake takes it at 50% once the model's distance falls faster than we drive: it is on its way to the radar's, see Rushes.
+           model says, that is the car (alone). HardBrake takes it at 50% once the model's distance falls faster than we drive: then the model is
+           correcting itself, see Rushes.
 
 None acts on a sensor alone. Radars report bridges, signs and parked cars in the path, 74 an hour on public Sonata drives, and in Bryan's drives a
 car that was turning off lay in the path for two seconds while the model rightly saw nobody. The first two lead to ordinary braking only: a lead taken
