@@ -41,7 +41,7 @@ class TestTripGoesOn(OpenpilotTestCase):
 
   def test_how_to_end_it(self):
     self.params.put_bool(GOES_ON, True, block=True)
-    for on, text in ((True, "Hold Cancel for 5 seconds to end it"), (False, "You can end it on the map")):
+    for on, text in ((True, "Hold Cancel for 5 seconds to end it"), (False, "End Route in Settings ends it")):
       with patch.object(trip_goes_on.features, "on", lambda params, name, on=on: on):
         self.source.read_settings(self.params)
       assert self.source.update(None, None, False, "", False).alert_text_2 == text

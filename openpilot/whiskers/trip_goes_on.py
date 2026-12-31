@@ -30,7 +30,7 @@ class TripGoesOn:
       return None
     if shown == ALERT_TYPE:
       self.shown += DT_CTRL
-    alert = Alert("Continuing Your Trip", "Hold Cancel for 5 seconds to end it" if self.button else "You can end it on the map", AlertStatus.normal,
+    alert = Alert("Continuing Your Trip", "Hold Cancel for 5 seconds to end it" if self.button else "End Route in Settings ends it", AlertStatus.normal,
                   AlertSize.mid, Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2)
     alert.alert_type = ALERT_TYPE
     return alert
