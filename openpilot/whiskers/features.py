@@ -71,7 +71,7 @@ FEATURES: tuple[Feature, ...] = (
     default=True, next_drive=True, untried=False),
   Feature("WhiskersLimitPress", Place.DRIVING, tr_noop("New Speed Limit with One Press"), tr_noop(
     "When the speed limit on the map changes, the limit sign offers the new set speed for 20 seconds. One short press of + or - on the steering wheel takes " +
-    "it, instead of several. Without that press nothing changes. The map can be wrong: look at the number first."),
+    "it, instead of several. Only counts while Set Speed Follows the Limit is off, which needs no press. The map can be wrong: look at the number first."),
     default=1, choices=((0, tr_noop("Off")), (1, tr_noop("The limit")), (2, tr_noop("5 over"))), next_drive=True),
   Feature("WhiskersAutoSetSpeed", Place.DRIVING, tr_noop("Set Speed Follows the Limit"), tr_noop(
     "When the speed limit on the map changes, the set speed becomes the new limit plus the number below. What you set with + and - stays until the next " +
