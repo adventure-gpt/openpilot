@@ -245,14 +245,19 @@ class TestProgress(unittest.TestCase):
     got = self.seen(self.on_it(self.car, 1798600000.0))
     self.assertEqual((got["car"]["commit"], got["car"]["trial"], got["next"]["commit"]), (self.car[:9], False, home[:9]))
 
-  def test_many_tests_in_a_row_are_not_for_driving(self):
-    """2026-12-31: after five installations for a test in a day, the page named the first of them as the version for driving."""
-    self.git("checkout", "-q", "-b", "whiskerspilot-steer-test", self.car)
-    tried = [self.commit(f"Steering test {n}") for n in range(6)]
-    self.log(*(f"- 2026-12-29 {20 + n // 6}:{n % 6}5Z INSTALLED {c[:9]} (every file verified)" for n, c in enumerate([self.car, *tried])))
+  def test_what_is_in_the_car_is_not_the_next_one(self):
+    """2026-12-31: the order named a version, it was installed, and because it counted as a test it was still shown as the next one."""
+    self.git("checkout", "-q", "-b", "whiskerspilot-some-build", self.car)
+    put_on = self.commit("Build after a drive")
+    self.log(f"- 2026-12-29 20:00Z INSTALLED {self.car[:9]}", f"- 21:00Z INSTALL ORDER: 1. {put_on[:9]}", f"- 22:00Z INSTALLED {put_on[:9]}")
     self.items()
-    got = self.seen(self.on_it(tried[-1], 1798600000.0))
-    self.assertEqual((got["car"]["trial"], got["car"]["road"]), (True, self.car[:9]))
+    self.recorded((self.car, 43.2))
+    got = self.look()
+    self.assertEqual((got["car"]["commit"], got["car"]["driven"]), (put_on[:9], False))
+    self.assertNotIn(put_on[:9], [b["commit"] for b in got["builds"]])
+    self.assertNotEqual((got["next"] or {}).get("commit"), put_on[:9])
+    self.recorded((put_on, 2.0))
+    self.assertTrue(self.look()["car"]["driven"])
 
   def test_the_builds_of_2026_12_31_are_for_driving(self):
     """home17 with angle steering, and the build after drive 0x3a: Bryan's usual versions, without a home of their own."""

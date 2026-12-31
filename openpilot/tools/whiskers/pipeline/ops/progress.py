@@ -401,12 +401,9 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
     if n >= 4 and not all(trial.values()):
       break
     trial[v["commit"]] = only_for_a_test(v["commit"], git_)
-  for v in reversed(installed):      # back to the last one for driving, however many tests came after it. The oldest ones are on no branch that would say so
-    if not trial.setdefault(v["commit"], only_for_a_test(v["commit"], git_)):
-      break
   road = car if car and not trial[car] else next((v["commit"] for v in reversed(installed) if not trial.get(v["commit"])), "")
   never = refused(log, known)
-  waiting = in_order(log, road, never, git_) if road else []
+  waiting = [w for w in in_order(log, road, never, git_) if w[1] != car] if road else []  # a test version can be the one that the order names
   # the log also names work that is only offered for a next version. That is none yet
   if not waiting and road and (one := following(road, [c for c in named if c not in never and not only_for_a_test(c, git_)], has)):
     waiting = [("", one)]
@@ -470,7 +467,7 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
   mended = lambda commits: place(commits, steps, holds)[0]  # noqa: E731
   value = {
     "at": now,
-    "car": {"commit": car[:9], "at": when or now, "tests": runs.get(car), "trial": trial.get(car, False), "road": road[:9],
+    "car": {"commit": car[:9], "at": when or now, "tests": runs.get(car), "trial": trial.get(car, False), "road": road[:9], "driven": car in drove,
             "asked": answer.get("at"), "silent": answer.get("silent")} if car else None,
     "next": {"commit": after[:9], "tests": runs.get(after)} if after else None,
     "builds": builds, "comes": comes, "mismatch": wrong, "undescribed": here, "overtaken": overtaken,
