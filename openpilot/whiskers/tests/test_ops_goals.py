@@ -31,7 +31,7 @@ class TestGoals(unittest.TestCase):
     self.assertEqual((stages(got)["Turns when you press the gas"], got["counts"]["car"] + got["counts"]["driven"]), ("off", 0))
 
   def test_the_version_for_the_lot_is_no_measurement(self):
-    text = "Empty-lot test of the full strength"
+    text = "Test of the full strength, standing still"
     self.assertEqual(stages(look({"lot-test": "car"})["steering"])[text], "next")
     self.assertEqual(stages(look({"lot-test": "car"}, ["lot-test"])["steering"])[text], "driven")
 

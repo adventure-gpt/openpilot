@@ -34,7 +34,7 @@ GOALS = [
     ("Stops where you always stop", "learned-stops"), ("Traffic lights at night", "night-lights"), ("The camera also with a destination", "signs-on-route")]},
   {"id": "steering", "title": "Steering, up to lock to lock", "topic": "turns", "pieces": [
     ("More power at low speed", "power"), ("Quicker steering", "quicker-steering"), ("Keeps steering after you brake", "steer-after-brake"),
-    ("Keeps right without lines", "keep-right"), ("Empty-lot test of the full strength", "lot-test"), ("Full strength for tight turns", "full-steering")]},
+    ("Keeps right without lines", "keep-right"), ("Test of the full strength, standing still", "lot-test"), ("Full strength for tight turns", "full-steering")]},
   {"id": "radar", "title": "Radar and emergency braking", "topic": "", "pieces": [
     ("Uses the Sonata's radar", "radar"), ("Standing cars on a fast road", "standing-fast"), ("A car ahead that brakes hard", "hard-braking"),
     ("A car behind the one that leaves", "cut-out"), ("Merging cars, sooner", "merging-car"), ("Ignores the next lane", "other-lane"),
@@ -63,7 +63,7 @@ def stage(names: tuple[str, ...], status: dict[str, str], driven: set[str], part
       return got
     if name in off:
       return OFF
-    # only the version for the lot has it, which is no version for driving
+    # only the version for the test has it, which is no version for driving
     return DRIVEN if name in driven else NEXT if name == "lot-test" else CAR
 
   return max(map(one, names), key=STAGES.index)
