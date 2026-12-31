@@ -14,7 +14,8 @@ more (every try of 2026-12-31). So while the car stands, engaged, or in the firs
 steering lets it. After the driver's hand it begins again at the next stop.
 
 It has the strength for turns that torque can't make. So it begins only with the wheel near the middle, and goes past TURN_ANGLE only after the driver has
-held the gas for GO_SECONDS, as Try Tight Turns does (route_turn.py): the gas says that the way is clear. Without it torque steers on, as it always did.
+held the gas for GO_SECONDS, as Try Tight Turns does (route_turn.py), not long ago and with the turn signal on toward that side: that says that the way is
+clear, and that the turn is meant. Without it torque steers on, as it always did. Pause Steering on Signal ends it below its speed, as it does torque.
 
 No speed is ever faked. panda checks by itself: hyundai_spas_tx_allowed in opendbc's safety/modes/hyundai.h. What happened, by speed: WhiskersSpasResult.
 """
@@ -61,6 +62,8 @@ ASK_BELOW = 3.5                      # m/s, whatever 0x366 says
 HEARD_AGE = round(0.1 / DT_CTRL)     # 0x366 comes every 10 ms
 TURN_ANGLE = 90.0                    # degrees at the wheel. Faster than some 20 mph no bend needs more
 GO = round(GO_SECONDS / DT_CTRL)
+GO_LASTS = round(10.0 / DT_CTRL)     # until the turn begins
+GO_BELOW = 9.0                       # m/s, 20 mph: gas given above it was for the road
 HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doesn't take it
 TELL = round(2.0 / DT_CTRL)
@@ -106,7 +109,8 @@ class SpasSteering:
     self.command = 0.0
     self.hands_off = 0
     self.gas = 0                     # steps that the driver has held it
-    self.may_turn = False            # it was held long enough, until the next stop or brake
+    self.go_left = 0                 # steps for which that, held long enough, still counts
+    self.turning = 0                 # the side of a tight turn that may be driven: 1 left, -1 right
     self.refused = self.wait = 0
     self.max_speed = math.inf        # m/s, lower after the power steering said no or left by itself while rolling
     self.used = False
@@ -273,10 +277,11 @@ class SpasSteering:
     self.hands_off = 0 if CS.steeringPressed else self.hands_off + 1
     self.tried_here = self.tried_here and self.heard == 0
     self.gas = self.gas + 1 if CS.gasPressed and not CS.brakePressed else 0
-    if self.gas >= GO:
-      self.may_turn = True
-    elif CS.brakePressed or (CS.vEgo < 0.3 and not self.gas):
-      self.may_turn = False
+    self.go_left = GO_LASTS if self.gas >= GO else max(0, self.go_left - 1)
+    if CS.brakePressed or (CS.vEgo < 0.3 and not self.gas):
+      self.go_left = self.turning = 0
+    elif CS.vEgo > GO_BELOW:
+      self.go_left = self.gas = 0
     slow = CS.vEgo < HOLD_BELOW  # it begins, and holds the wheel, while the car stands, where openpilot's steering is off
     healthy = CS.canValid and vp is not None and self.silence < SILENT and not (self.lamp or CS.steerFaultTemporary or CS.steerFaultPermanent)
     may_steer = (CC.latActive or slow) and CC.enabled and self.not_paused >= AFTER_PAUSE
@@ -286,11 +291,17 @@ class SpasSteering:
       target = self.path(CS, CC.actuators.curvature, vp)
     elif self.state != "steer":
       target = CS.steeringAngleDeg
-    if self.state == "steer" and want and not self.may_turn and abs(target) > TURN_ANGLE:
-      if self.gas:                   # not held for long enough yet
-        target = math.copysign(TURN_ANGLE, target)
+    side = 1 if target > 0 else -1
+    if self.turning * target < STRAIGHT_ANGLE:
+      self.turning = 0               # over
+    if self.state == "steer" and want and self.turning != side and abs(target) > TURN_ANGLE:
+      signal = CS.leftBlinker if side > 0 else CS.rightBlinker
+      if signal and self.go_left:
+        self.turning = side          # the signal may go out from here on
+      elif signal and self.gas:      # not held for long enough yet
+        target = side * TURN_ANGLE
       else:
-        self.note("turnWithoutGas", CS)
+        self.note("turnWithoutGo", CS)
         want = False
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
       want = want and not self.wait and not self.tried_here and self.refused < MAX_REFUSED and self.heard == 0 and self.heard_age < HEARD_AGE and \

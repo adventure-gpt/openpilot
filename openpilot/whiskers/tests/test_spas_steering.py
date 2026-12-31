@@ -44,9 +44,9 @@ class Car:
     self.hears = hears
     self.eps, self.saved, self.sent, self.refused = eps or Eps(), None, [], []
     self.angle, self.t, self.echo, self.hand, self.torque = 0.0, 0, [], 0.0, 0
-    self.paused = False
+    self.paused = self.always_go = False
     self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, brakePressed=False, gasPressed=False, steeringPressed=False, canValid=True,
-                              steerFaultTemporary=False, steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0)
+                              steerFaultTemporary=False, steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0, leftBlinker=False, rightBlinker=False)
     self.cc = SimpleNamespace(enabled=False, latActive=False, actuators=SimpleNamespace(curvature=0.0))
     self.vp = SimpleNamespace(stiffnessFactor=1.0, steerRatio=15.0, roll=0.0, angleOffsetDeg=0.0)
     self.panda = libsafety_py.libsafety
@@ -92,6 +92,8 @@ class Car:
     self.panda.set_controls_allowed(self.cc.enabled and not self.paused)
     taken = self.torque > 2 and (self.eps.stat == 1 or self.eps.torque)
     steers = False
+    if self.always_go:
+      self.spas.turning = 1 if self.spas.path(self.cs, self.cc.actuators.curvature, self.vp) > 0 else -1
     for m in self.spas.update(self.cs, self.cc, self.vp, can, taken, self.paused):
       passed = self.panda.safety_tx_hook(libsafety_py.make_CANPacket(m.address, m.src, m.dat))
       self.echo.append((m.address, m.dat, 128 if passed else 192))
@@ -151,7 +153,7 @@ class TestSpasSteering(OpenpilotTestCase):
     for mph in (2, 5, 10, 20, 35, 50, 70, 85):
       for sign in (-1, 1):
         car = Car().begin(mph * MPH).run(0.1)
-        car.spas.may_turn = True
+        car.always_go = True
         assert car.spas.state == "steer" and car.spas.owns
         curvature = sign * min(0.12, 2.0 / max(car.cs.vEgo, 1) ** 2)
         for i in range(500):
@@ -163,7 +165,7 @@ class TestSpasSteering(OpenpilotTestCase):
   def test_path_that_jumps_is_never_refused_by_panda(self):
     for mph in (3, 8, 20, 45, 80):
       car = Car().begin(mph * MPH)
-      car.spas.may_turn = True
+      car.always_go = True
       for i in range(2000):
         car.cc.actuators.curvature = 0.2 * (1 if i // 150 % 2 else -1)
         car.cs.vEgo = max(car.cs.vEgo + 0.01 * (1 if i // 400 % 2 else -1), 0.5)
@@ -315,6 +317,7 @@ class TestSpasSteering(OpenpilotTestCase):
           car.run(2)
           car.cs.vEgo, car.cc.latActive, car.cc.actuators.curvature = v, True, sign * 0.12
           car.cs.gasPressed = held > 0
+          car.cs.leftBlinker, car.cs.rightBlinker = sign < 0, sign > 0  # curvature is positive to the right
           most = 0.0
           for i in range(500):
             car.cs.gasPressed = i < held * 100
@@ -325,7 +328,7 @@ class TestSpasSteering(OpenpilotTestCase):
           if held == 3:
             assert car.spas.state == "steer" and abs(car.angle) > 250, (v, car.angle)
           else:
-            assert car.spas.state == "off" and "turnWithoutGas" in car.happened() and abs(car.angle) < 91 and car.torque > 300, (v, held)
+            assert car.spas.state == "off" and "turnWithoutGo" in car.happened() and abs(car.angle) < 91 and car.torque > 300, (v, held)
 
   def test_the_go_ends_with_a_stop_or_the_brake(self):
     for change in ("stop", "brake"):
@@ -334,13 +337,57 @@ class TestSpasSteering(OpenpilotTestCase):
       car.run(2)
       car.cs.gasPressed = False
       car.run(1)
-      assert car.spas.may_turn
+      assert car.spas.go_left
       if change == "stop":
         car.cs.vEgo = 0.0
       else:
         car.cs.brakePressed = True
       car.run(0.1)
-      assert not car.spas.may_turn
+      assert not car.spas.go_left
+
+  def test_a_tight_turn_needs_the_signal_and_a_recent_gas(self):
+    for what in ("good", "old gas", "other side", "no signal", "goes out"):
+      car = Car(v=3.0).engage().run(1.5)
+      car.cs.gasPressed = True
+      car.run(2)
+      car.cs.gasPressed = False
+      car.run(12 if what == "old gas" else 5)
+      car.cs.leftBlinker, car.cs.rightBlinker = what == "other side", what in ("good", "old gas", "goes out")
+      car.cc.actuators.curvature = 0.12       # to the right
+      for i in range(600):
+        if what == "goes out" and abs(car.angle) > 120:
+          car.cs.rightBlinker = False
+        car.step()
+      if what in ("good", "goes out"):
+        assert car.spas.state == "steer" and car.angle < -250, (what, car.angle)
+        car.cc.actuators.curvature = 0.0
+        car.run(4)
+        car.cs.rightBlinker = False
+        car.run(3)
+        car.cc.actuators.curvature = 0.12     # the next one needs its own
+        car.run(3)
+      assert car.spas.state == "off" and "turnWithoutGo" in car.happened() and abs(car.angle) < 91 and not car.refused, (what, car.angle)
+
+  def test_gas_for_speeding_up_is_no_go_for_a_turn(self):
+    for hold in (2, 12):
+      car = Car(v=3.0).engage().run(1.5)
+      car.cs.rightBlinker = True
+      for i in range(4000):                   # gas, up to 40 mph, slowed by openpilot to 10 mph
+        car.cs.gasPressed = i < hold * 100
+        car.cs.vEgo = min(3.0 + i * 0.015, 40 * MPH, max(10 * MPH, 40 * MPH - (i - 1500) * 0.03))
+        car.step()
+        if i == (hold * 100 if hold == 12 else 700):
+          assert not car.spas.go_left
+      assert car.spas.state == "steer" and not car.spas.go_left
+      car.cc.actuators.curvature = 0.12
+      car.run(3)
+      assert car.spas.state == "off" and car.happened()[-2:] != ["ask", "steers"] and "turnWithoutGo" in car.happened() and abs(car.angle) < 91
+
+  def test_a_paused_signal_ends_it(self):
+    car = Car(v=3.0).engage().run(1.5)        # Pause Steering on Signal takes latActive away
+    car.cs.rightBlinker, car.cc.latActive = True, False
+    car.run(3)
+    assert car.spas.state == "off" and not car.refused
 
   def test_standing_it_needs_an_engaged_car_without_foot_or_hand(self):
     for change in ("off", "brake", "gas", "hand", "paused"):
@@ -448,7 +495,7 @@ class TestSpasSteering(OpenpilotTestCase):
       for curvature, told in ((0.0, False), (0.7 / v ** 2, True)):
         for eps_leaves in (True, False):
           car = Car().begin(v)
-          car.spas.may_turn = True
+          car.always_go = True
           car.cc.actuators.curvature = curvature
           car.run(1.5)
           assert car.spas.state == "steer" and not car.spas.dropped
