@@ -8,14 +8,14 @@ from opendbc.car.structs import CarParams
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.whiskers.spas_test import (ATTEMPTS, CHECKSUMS, HANDSHAKE, IDLE, MDPS11, PARAM,
-                                          SAS11, SPAS11, STEPS, SpasTest, allow, crc8, spas11)
+from openpilot.whiskers.spas_test import (ALL, ATTEMPTS, CHECKSUMS, HANDSHAKE, IDLE, LARGE_PARAM, MDPS11, PARAM,
+                                          SAS11, SMALL, SPAS11, SpasTest, allow, crc8, spas11)
 
 SONATA = 44036  # what the car had on 2026-12-30
 
 
 class Car:
-  def __init__(self, eps=lambda state: 1, param=SONATA | HyundaiSafetyFlags.SPAS_TEST):
+  def __init__(self, eps=lambda state: 1, param=SONATA | HyundaiSafetyFlags.SPAS_TEST, large=False):
     self.eps, self.saved, self.sent, self.refused = eps, None, [], 0
     self.stat, self.angle, self.gear, self.panda_brake = 1, -6.0, 0, True
     self.lamp, self.t, self.echo = 0, 0, []
@@ -28,7 +28,7 @@ class Car:
     self.panda = libsafety_py.libsafety
     self.panda.set_safety_hooks(CarParams.SafetyModel.hyundai, param)
     self.panda.init_tests()
-    self.test = SpasTest(self.save)
+    self.test = SpasTest(self.save, large)
 
   def save(self, result):
     self.saved = result
@@ -72,7 +72,7 @@ FOLLOWS = {0: 2, 1: 2, 2: 2, 3: 3, 4: 4, 5: 5, 7: 7}.get
 UNTIL_STEPS = 5 + sum(s for _, s in (*IDLE, *HANDSHAKE))
 
 
-def cancelled(car, n):
+def canceled(car, n):
   after = car.sent[n:]
   return 48 <= len(after) <= 51 and all(m.dat[0] & 0xF == 7 for m in after)
 
@@ -97,7 +97,7 @@ def trouble(what, value, end):
   car.run(1)
   setattr(car.cs, what, type(value)(0))
   car.run(20)
-  assert car.saved["end"] == end and cancelled(car, n)
+  assert car.saved["end"] == end and canceled(car, n)
 
 
 def condition(change):
@@ -153,12 +153,12 @@ class TestSpasTest(OpenpilotTestCase):
 
   def test_wheel_follows_all_steps(self):
     for tuples in (True, False):  # 2026-12-30: the first car run crashed because read() took card's tuples for objects
-      car = Car(FOLLOWS)
+      car = Car(FOLLOWS, large=True)
       car.tuples, car.follow = tuples, 0.3
       car.run(120)
       assert car.saved["end"] == "done" and car.refused == 0, (car.saved["end"], car.refused)
-      assert states(car) == [0, 3, 4, 5] + [5] * len(STEPS)
-      assert [p["target"] for p in car.saved["phases"][4:]] == [s[0] for s in STEPS]
+      assert states(car) == [0, 3, 4, 5] + [5] * len(ALL)
+      assert [p["target"] for p in car.saved["phases"][4:]] == [s[0] for s in ALL]
       assert all(p["reached"] is not None and abs(p["last"] + 6.0 - p["target"]) < 1 for p in car.saved["phases"][4:])
       asked = [int.from_bytes(m.dat[1:3], "little", signed=True) / 10 for m in car.sent]
       assert (min(asked), max(asked)) == (-426.0, 414.0)
@@ -167,6 +167,15 @@ class TestSpasTest(OpenpilotTestCase):
       n = len(car.sent)
       car.run(20)
       assert len(car.sent) == n
+
+  def test_only_small_steps_without_the_second_param(self):
+    assert not Params().get_bool(LARGE_PARAM)
+    car = Car(FOLLOWS)
+    car.follow = 0.3
+    car.run(60)
+    assert car.saved["end"] == "done" and car.refused == 0 and [p["target"] for p in car.saved["phases"][4:]] == [s[0] for s in SMALL]
+    asked = [int.from_bytes(m.dat[1:3], "little", signed=True) / 10 for m in car.sent]
+    assert (min(asked), max(asked)) == (-16.0, 4.0) and abs(car.angle + 6.0) < 1
 
   def test_wheel_that_stays_ends_it_at_the_first_step(self):
     car = Car(FOLLOWS).run(40)
@@ -184,7 +193,7 @@ class TestSpasTest(OpenpilotTestCase):
       car.run(2)
       vars(car.cs).update(before)
       car.run(20)
-      assert car.saved["end"] == end and cancelled(car, n), (change, car.saved["end"])
+      assert car.saved["end"] == end and canceled(car, n), (change, car.saved["end"])
     car = turning()
     car.cs.steeringTorqueEps = 79.0
     assert car.run(1).test.end is None
@@ -230,7 +239,7 @@ class TestSpasTest(OpenpilotTestCase):
       n = len(car.sent)
       vars(car).update(change)
       car.run(20)
-      assert car.saved["end"] == end and cancelled(car, n)
+      assert car.saved["end"] == end and canceled(car, n)
 
   def test_conditions(self):
     for change in ({"gearShifter": "reverse"}, {"standstill": False}, {"brakePressed": False}, {"parkingBrake": False}, {"seatbeltUnlatched": True},

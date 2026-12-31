@@ -157,6 +157,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersTurnSignals", {PERSISTENT, BOOL, "0"}},  // turn signals for the route, or a reminder on cars that don't allow it
     {"WhiskersTightTurnAngle", {PERSISTENT, INT, "135"}},  // degrees at the steering wheel; tighter turns on the route are announced. 0: off
     {"WhiskersSpasTest", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},  // TEST VERSION ONLY: whiskers/spas_test.py
+    {"WhiskersSpasTestLarge", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"WhiskersSpasTestResult", {PERSISTENT, JSON}},
     {"WhiskersStrongBraking", {PERSISTENT, BOOL, "1"}},  // on by default (untested on the car); up to 6 m/s^2 instead of 3.5 when nothing less avoids the car ahead
     {"WhiskersOsDownload", {PERSISTENT, BOOL, "0"}},  // updates may download AGNOS from comma's file server

@@ -1,11 +1,12 @@
 """Does the 2020 Sonata's power steering turn the wheel to an angle given in parking steering messages (SPAS11)? One test of a parked car (WhiskersPilot),
-in a TEST VERSION ONLY, never merged into a version for driving. THE WHEEL TURNS BY ITSELF, almost to both ends.
+in a TEST VERSION ONLY, never merged into a version for driving. THE WHEEL TURNS BY ITSELF.
 
 The param WhiskersSpasTest is set over SSH while the car is off, and goes away when it is switched off again. Then, with the engine on: wheel straight,
 lever in Park, parking brake on, doors closed, foot on the brake, hands off the wheel, seat belt on last. After five seconds of that it goes by itself.
 
 It sends the states 0 to 5 with the angle that the wheel already has (the power steering followed that on 2026-12-31), and in state 5 moves the angle
-gradually: 10 degrees to each side and back, then up to 420 to one side, back, and the same to the other side. Each step has to be reached before the
+gradually: 10 degrees to each side and back. Only with the param WhiskersSpasTestLarge, set the same way, it goes on up to 420 to one side, back,
+and the same to the other side. Each step has to be reached before the
 next, larger one. It ends with state 7 (cancel) and the wheel's own angle.
 A fault, a warning light, too much motor output or speed, a wheel that doesn't follow, a hand on the wheel or any other lost condition ends it for good.
 Then it also sends state 7: the power steering keeps its last state when the messages just stop.
@@ -19,6 +20,7 @@ from openpilot.common.realtime import DT_CTRL
 from openpilot.common.swaglog import cloudlog
 
 PARAM = "WhiskersSpasTest"
+LARGE_PARAM = "WhiskersSpasTestLarge"  # without it only the 10 degree steps
 RESULT = "WhiskersSpasTestResult"
 
 SPAS11, MDPS11, SAS11 = 0x390, 0x381, 0x2B0
@@ -43,7 +45,7 @@ CANCEL = round(1.0 / DT_CTRL)
 # degrees from the start angle, degrees per second, seconds to hold it
 SMALL = ((10, 30, 2.0), (0, 30, 1.0), (-10, 30, 2.0), (0, 30, 1.0))
 LARGE = ((30, 30, 1.0), (90, 90, 1.0), (180, 90, 1.0), (360, 90, 1.0), (420, 90, 1.0), (0, 90, 1.0))
-STEPS = (*SMALL, *LARGE, *((-angle, rate, hold) for angle, rate, hold in LARGE))
+ALL = (*SMALL, *LARGE, *((-angle, rate, hold) for angle, rate, hold in LARGE))
 REACHED = 3.0                        # degrees
 MAX_WAIT = round(3.0 / DT_CTRL)      # for the wheel, after the angle asked for has arrived
 
@@ -80,8 +82,9 @@ def allow(CP, params) -> bool:
 
 
 class SpasTest:
-  def __init__(self, save=lambda result: None):
+  def __init__(self, save=lambda result: None, large: bool = False):
     self.save = save
+    self.all_steps = ALL if large else SMALL
     self.end: str | None = None
     self.missing: list[str] = []
     self.attempts = 0
@@ -168,7 +171,7 @@ class SpasTest:
       self.handshake = True
       checksum = self.phases[-1]["checksum"]
       self.plan = [(checksum, state, round(seconds / DT_CTRL)) for state, seconds in HANDSHAKE]
-      self.steps = list(STEPS)
+      self.steps = list(self.all_steps)
     if not self.plan and self.handshake and self.steps:
       self.step = self.steps.pop(0)
       self.waited = self.held = 0

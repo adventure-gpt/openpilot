@@ -136,7 +136,7 @@ class Car:
     self.spas_test: spas_test.SpasTest | None = None  # WhiskersPilot: this test version only
     self.can_list: list = []
     if spas_test.allow(self.CP, self.params):
-      self.spas_test = spas_test.SpasTest(lambda result: self.params.put(spas_test.RESULT, result))
+      self.spas_test = spas_test.SpasTest(lambda result: self.params.put(spas_test.RESULT, result), self.params.get_bool(spas_test.LARGE_PARAM))
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
