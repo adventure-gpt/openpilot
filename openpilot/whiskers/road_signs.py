@@ -844,7 +844,10 @@ class Stops:
       # it will be red before the car is there. seen_stops.py doesn't begin a stop that would take hard braking: then the car is through in time
       clear = Stops._clear_lights(stop, [t for t in group if time - t.turned_yellow >= YELLOW_SECONDS])
       if clear and stop.place - at <= REACH:
+        nearest = stop.place
         Stops._stop_for(stop, clear, line)
+        if line is not None:  # whether the car can still stop is decided now, once: with the middle of both it stood in the junction
+          stop.place = min(stop.place, nearest)
         stop.why = "turned yellow, map and camera" if stop.on_map else "turned yellow, camera"
     else:
       stop.why = "color not clear"
