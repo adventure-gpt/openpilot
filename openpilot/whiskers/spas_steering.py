@@ -143,7 +143,7 @@ class SpasSteering:
       self.max_speed = min(self.max_speed, 0.8 * CS.vEgo)
       self.dropped_times += self.state == "steer"
       self.faster = TRY_FASTER
-    elif what != "pandaRefused":
+    else:
       self.refused += 1
     self.note(what, CS)
     self.wait = WAIT_AFTER_REFUSED
@@ -245,8 +245,8 @@ class SpasSteering:
     target = self.command
     if vp is not None and not slow:
       target = self.path(CS, CC.actuators.curvature, vp)
-    if self.state == "off":          # nothing steers during the handshake: only where it is straight
-      want = want and not slow and not self.wait and self.refused < MAX_REFUSED and abs(CS.steeringAngleDeg - target) < 5.0 and \
+    if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
+      want = want and not slow and not self.wait and self.refused < MAX_REFUSED and not CS.gasPressed and abs(CS.steeringAngleDeg - target) < 5.0 and \
              abs(CC.actuators.curvature) * CS.vEgo ** 2 < 0.5
     steered = self.state == "steer"
     sends = self.machine(want, target, CS)
