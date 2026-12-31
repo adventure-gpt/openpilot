@@ -468,8 +468,17 @@ plan, which takes the map's word for how tight they are. A badly drawn point had
 with 300 m both would still have slowed to about 55.
 
 Both allowed 1.9 to 2.0 m/s² sideways in every bend. That suits a corner. A ramp is built for more: it is banked. In nine of ten bends that day above 45 mph
-the bank took at least 0.5 m/s², and on this ramp 0.6 of 2.0. So from 120 m of radius on (35 mph) both allow more, and from 250 m on (55 mph) 0.5 more. Not with the wipers on
+the bank took at least 0.5 m/s², and on this ramp 0.6 of 2.0. So from 120 m of radius on (35 mph) both allow more, and most from 250 m on (55 mph). Not with the wipers on
 near freezing, nor for half an hour after.
+
+**How much more, mended on 2026-12-31.** At first it was 0.5 everywhere, and the bank came on top of it. On a flat ramp of 300 m in WhiskersSim that was too much. Now the map's
+rule, which can't know the bank, allows 0.25 more. The camera's rule allows 0.5 more for what is ahead, and where the car is only the bank that it measures.
+
+| Flat ramp of 300 m, set to 65 mph, three cars | Before 12-30 | 0.5 everywhere | Now, by constants |
+|---|---|---|---|
+| Enters it with | 54 mph | 58 to 61 | 57 to 58 |
+| Steering above 0.9 of its power | never | 4.0, 5.3 and 0.7 s | 0.7, 1.1 and 0.8 s |
+| Nearest to a line | 0.33 m | 0.19 m | 0.28 m |
 
 | Steering, that day's drives | Full power at, on flat road |
 |---|---|
@@ -477,9 +486,9 @@ near freezing, nor for half an hour after.
 | 30 to 40 mph | about 2.6 |
 | above 50 mph | about 2.8 |
 
-The recorded moments again, with the car's own speed: on the ramp neither rule brakes any more (1.5 and 1.2 before), nor at an interchange that it had slowed for from 67 to 59 mph (0000001d,
-13:37). The slowdown for a 16 mph corner at the end of a ramp (00000021, 22:34) is as before. **Not driven yet.** On a flat bend as wide as a ramp, 2.5 m/s² would take
-nine tenths of the steering's power: that hasn't been seen on the road.
+The recorded moments again, with the car's own speed: on the ramp it brakes with 0.8 m/s² for about a second, from 62 mph toward 58 (1.5 and 1.2 down to 52 before; the driver took it
+with 57 to 60), and not at all at an interchange that it had slowed for from 67 to 59 mph (0000001d,
+13:37). The slowdown for a 16 mph corner at the end of a ramp (00000021, 22:34) is as before. **Not driven yet.**
 
 ## A free road, far under the set speed (2026-12-30)
 

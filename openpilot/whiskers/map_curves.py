@@ -21,8 +21,10 @@ LATERAL = 2.0              # m/s^2 sideways in a curve. curve_speed.py steps in 
 # More in the wide ones. On 2026-12-30 it braked from 63 to 52 mph on the ramp of an interchange, and the driver held the gas for ten seconds, up to 68. The map
 # has that ramp with 300 m, the car turned with 390, and its bank of 3 to 4 degrees took 0.6 of the 2.0 m/s^2 that this gave at 63 mph: ramps and
 # highways are banked, and corners aren't. That day the bank took 0.5 and more in nine of ten bends above 45 mph, and the steering would be at full power
-# with 2.8 on flat road there. Below 30 mph it is with 2.2, so tighter bends stay as they were
-WIDE = ((120.0, 250.0), (0.0, 0.5))  # m of radius: 35 mph and 56 mph; m/s^2 more
+# with 2.8 on flat road there. Below 30 mph it is with 2.2, so tighter bends stay as they were.
+# But the bank isn't known ahead of time. With 0.5 more the car came to a flat ramp of 300 m with 61 mph, and the steering was above 0.9 of its power for up to
+# 5 s, 0.2 m from the line. With this it is 58, and about 1 s. The driver took the ramp above with 57 to 60
+WIDE = ((120.0, 250.0), (0.0, 0.25))  # m of radius: 35 mph and 56 mph; m/s^2 more
 MOST_LATERAL = 2.8         # m/s^2, also after the driver's gas
 SLIPPERY_FOR = 1800.0      # s that the wipers have been off
 SLIPPERY_COLD = 3.0        # degrees C

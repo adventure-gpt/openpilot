@@ -122,8 +122,11 @@ class TestCurve(unittest.TestCase):
       self.check_gentle(drive)
 
   def test_ramp_of_an_interchange(self):
-    """0x21, 10:24: 300 m on the map, 63 mph. It braked to 52, and the driver drove it with 64 and more"""
-    assert not Drive(radius=300.0, length=400.0, speed=63 * MPH).until(x=950).braked
+    """0x21, 10:24: 300 m on the map, 63 mph. It braked to 52, and the driver drove the bend with 57 to 60"""
+    assert not Drive(radius=300.0, length=400.0, speed=60 * MPH).until(x=950).braked
+    drive = Drive(radius=300.0, length=400.0, speed=63 * MPH).until(x=950)
+    assert min(v for x, v, *_ in drive.log if x <= 900) > 56 * MPH
+    self.check_gentle(drive)
     assert Drive(radius=300.0, length=400.0, speed=75 * MPH).until(x=950).speed_at(500) < 64 * MPH, "it still slows down for what is too fast"
 
   def test_more_in_wide_bends(self):
