@@ -16,9 +16,12 @@ import math
 import multiprocessing
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import time
+import urllib.request
 
 HOME = os.environ.get("AUDIT_HOME", os.path.expanduser("~/whiskers-lab/audit"))
 DRIVES = os.environ.get("AUDIT_DRIVES", os.path.expanduser("~/whiskers-lab/drives") + ";D:/WhiskersArchive").split(";")
@@ -399,6 +402,47 @@ def review(drive, strips=12, dream=None):
   return out
 
 
+def formats():
+  """The folders with the logs' formats, the newest build last: a folder has the time of its commit"""
+  return sorted(glob.glob(f"{HOME}/src_*"), key=os.path.getmtime)
+
+
+def format_of_the_build(drive):
+  """The formats of the build that drove, from its commit, unless they are here. A review with older ones breaks off at the first name they don't know: from
+  home13 on "mergeRoom" is one."""
+  read = ("import sys; from openpilot.tools.whiskers.audit import logs; m = [m for _, m in logs.only(sys.argv[1], ('initData',))][0].initData; "
+          "print(m.gitCommit, m.gitCommitDate)")
+  here = formats()
+  env = {**os.environ, "AUDIT_SCHEMA": here[-1]}  # in a process of its own: one can load only one set of formats
+  said = subprocess.run([sys.executable, "-c", read, next(iter(minutes(drive).values()))], env=env, capture_output=True, text=True).stdout.split()
+  commit = said[0] if said else ""
+  if not re.fullmatch("[0-9a-f]{40}", commit) or os.path.isdir(f"{HOME}/src_{commit[:9]}"):
+    return
+
+  def git(*args, **kwargs):
+    return subprocess.run(["git", "-C", os.path.dirname(os.path.abspath(__file__)), *args], check=True, stdout=subprocess.PIPE, **kwargs)
+
+  if subprocess.run(["git", "-C", os.path.dirname(os.path.abspath(__file__)), "cat-file", "-e", commit], stderr=subprocess.DEVNULL).returncode != 0:
+    git("fetch", "-q", "origin", commit)
+  at = int(git("show", "-s", "--format=%ct", commit).stdout)
+  if here and at <= os.path.getmtime(here[-1]):  # formats only grow, the newest reads all before it
+    return
+  making = f"{HOME}/making_{commit[:9]}"
+  shutil.rmtree(making, ignore_errors=True)
+  os.makedirs(f"{making}/car")
+  with subprocess.Popen(["git", "-C", git("rev-parse", "--show-toplevel", text=True).stdout.strip(), "archive", commit, "openpilot/cereal"],
+                        stdout=subprocess.PIPE) as p, tarfile.open(fileobj=p.stdout, mode="r|") as t:
+    t.extractall(making, filter="data")
+  opendbc = git("rev-parse", f"{commit}:opendbc_repo", text=True).stdout.strip()
+  with urllib.request.urlopen(f"https://raw.githubusercontent.com/adventure-gpt/opendbc/{opendbc}/opendbc/car/car.capnp", timeout=30) as r:
+    car = r.read()
+  with open(f"{making}/car/car.capnp", "wb") as f:
+    f.write(car)
+  os.rename(making, f"{HOME}/src_{commit[:9]}")
+  os.utime(f"{HOME}/src_{commit[:9]}", (at, at))
+  print(f"formats of {commit[:9]} fetched, the build of {drive}", flush=True)
+
+
 def main():
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   p.add_argument("drives", nargs="*")
@@ -407,9 +451,14 @@ def main():
   p.add_argument("--dream", metavar="FILE", help="also add the worst to Dream Drive's seeds/audit.json")
   p.add_argument("--print", action="store_true", help="show the two rankings here too")
   args = p.parse_args()
-  if "AUDIT_SCHEMA" not in os.environ and (sources := sorted(glob.glob(f"{HOME}/src_*"), key=os.path.getmtime)):
-    os.environ["AUDIT_SCHEMA"] = sources[-1]
   drives = args.drives + ([n for n in known() if not os.path.exists(f"{HOME}/reviews/{n}/score.json")] if args.new else [])
+  if "AUDIT_SCHEMA" not in os.environ and formats():
+    if drives:
+      try:
+        format_of_the_build(max(drives))
+      except Exception as e:  # without a network the newest formats that are here have to do
+        print(f"no formats of the build of {max(drives)}: {type(e).__name__}: {e}", flush=True)
+    os.environ["AUDIT_SCHEMA"] = formats()[-1]
   if args.new:
     for name, paths in short_only().items():
       print(f"{name}: {glance(paths)}", flush=True)
