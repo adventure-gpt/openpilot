@@ -200,18 +200,81 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertAlmostEqual(hardest[0.0, 12.0][1], hardest[seen_stops.UNSURE, 12.0][1], delta=0.15)  # an easy stop stays as it is
 
   def test_a_light_seen_late(self):
-    """45 mph, 115 m before the line: more than 2.2 m/s^2, and running a red light or a sign is worse than firm brakes. A yellow light stays as it was"""
+    """45 mph, 115 m before the line: more than 2.2 m/s^2, and running a red light or a sign is worse than firm brakes. Also a yellow one that will be red"""
     light, yellow, sign = Told(20.0), Told(20.0), Told(20.0)
     for told, kind, lamp in ((light, "signal", "red"), (yellow, "signal", "yellow"), (sign, "stopSign", "red")):
       for _ in range(100):
         # told too near from afar, as real lights are
         told.run(0.25, (115.0 - (10.0 if told.x < 50.0 else 0.0), {"kind": kind, "lamp": lamp, "onMap": False}))
-    for told, hardest in ((light, seen_stops.HARDEST_LIGHT), (sign, seen_stops.HARDEST_SIGN)):
+    for told, hardest in ((light, seen_stops.HARDEST_LIGHT), (yellow, seen_stops.HARDEST_LIGHT), (sign, seen_stops.HARDEST_SIGN)):
       self.assertLess(told.v, 0.1)
       self.assertLess(told.x, 115.5)
       self.assertLess(max(told.asked), hardest + 0.01)
       self.assertGreater(max(told.asked), HARDEST)
-    self.assertLess(max(yellow.asked), HARDEST + 0.01)
+
+  def test_a_light_turns_yellow(self):
+    """At 40 mph: near the line the car is through before it is red, and nothing brakes. Farther away it stands before the line. In between, where it can do
+    neither, it drives on, and is never slowed and then in the junction"""
+    ends = {}
+    for first in range(10, 130, 5):
+      told, passed = Told(17.9), None
+      while told.v > 0.1 and told.x < first + 10.0:
+        seconds = len(told.asked) * DT_MDL
+        lamp = "yellow" if seconds < 3.4 else "red"
+        told.run(0.25, (float(first), {"kind": "signal", "lamp": lamp, "action": "stop", "onMap": False}))
+        passed = told.v if passed is None and told.x > first + 1.0 else passed
+      ends[first] = passed
+      if passed is not None:
+        self.assertLess(max(told.asked), 0.1, first)
+      else:
+        self.assertLess(max(told.asked), seen_stops.HARDEST_LIGHT + 0.01, first)
+    self.assertEqual([first for first, passed in ends.items() if passed is not None], list(range(10, min(f for f, p in ends.items() if p is None), 5)))
+    self.assertTrue(60 <= max(first for first, passed in ends.items() if passed is not None) <= 80, ends)
+
+  def test_a_red_light_at_55_mph(self):
+    """Told 135 m ahead by map and camera, that takes 2.6 m/s^2 with the time until the brakes are on. It isn't put off until the last 60 m"""
+    told = Told(24.6)
+    while told.v > 0.1 and told.x < 150.0:
+      told.run(0.25, (135.0, {"kind": "signal", "lamp": "red", "onMap": True}))
+    self.assertLess(told.x, 135.5)
+    self.assertLess(max(told.asked), 3.0)
+
+  def test_yellow_turns_red_on_the_way(self):
+    """At 55 mph, still more than NEAR away: the brakes don't ease off just because it is red now"""
+    for first in (130.0, 140.0):
+      with self.subTest(first=first):
+        told = Told(24.6)
+        for lamp, seconds in (("yellow", 3.0), ("red", 0.0)):
+          while told.v > 0.1 and (lamp == "red" or len(told.asked) * DT_MDL < seconds):
+            told.run(0.25, (first, {"kind": "signal", "lamp": lamp, "onMap": True}))
+          if lamp == "yellow":
+            before, frames = told.asked[-1], len(told.asked)
+        self.assertGreater(min(told.asked[frames:frames + 12]), before - 0.15)
+        self.assertLess(told.x, first + 0.5)
+
+  def test_a_yellow_light_out_of_sight(self):
+    """The camera loses it for 4 s while the car brakes. It is red by then, so the stop goes on, also if nothing is told anymore. A green one ends it"""
+    for on_map, back in ((True, "red"), (False, "red"), (True, "green"), (False, "green")):
+      with self.subTest(on_map=on_map, back=back):
+        told = Told(24.6)
+        told.run(1.0, (140.0, {"kind": "signal", "lamp": "yellow", "onMap": on_map}))
+        told.run(3.0, *(((140.0, {"kind": "signal", "lamp": "other", "action": "nothing", "camera": False, "onMap": True}),) if on_map else ()))
+        self.assertGreater(min(told.asked[-40:]), 1.5)
+        speed = told.v
+        told.run(15.0, (140.0, {"id": 5 if on_map else 6, "kind": "signal", "lamp": back, "action": "stop" if back == "red" else "nothing", "onMap": on_map}))
+        if back == "red":
+          self.assertLess(told.v, 0.1)
+          self.assertLess(told.x, 141.0)
+        else:
+          self.assertGreater(told.v, speed - 2.0)
+
+  def test_a_green_light_looks_yellow(self):
+    """Twice in a row, which is when signsd tells it. The brakes hardly come on, and go at once"""
+    told = Told(17.9)
+    for lamp, seconds in (("green", 1.0), ("yellow", 0.25), ("green", 3.0)):
+      told.run(seconds, (90.0, {"kind": "signal", "lamp": lamp, "action": "nothing" if lamp == "green" else "stop"}))
+    self.assertLess(max(told.asked), 0.9)
+    self.assertGreater(told.v, 17.5)
 
   def test_a_hard_stop_ends_gently(self):
     """The line turns out to be 10 m nearer at the last moment. The car brakes hard, but not down to standing: with 3 m/s^2 there everybody is thrown back"""
@@ -315,9 +378,9 @@ class TestSeenStops(OpenpilotTestCase):
           self.assertFalse(any(drive.asked) or drive.source.hold, (kind, farther, tap))
 
   def test_a_tap_on_the_way_only_moves_it_up(self):
-    """Where map and camera agree, or close to the line. A longer press ends the stop, and so does a tap farther away for what only the camera sees"""
+    """Where map and camera agree, or close to the line. A longer press ends the stop, and so does a tap farther away for a sign that only the camera sees"""
     for kind in ("stopSign", "signal"):
-      for on_map, near, press, stops in ((True, False, 0.4, True), (True, False, 1.5, False), (False, False, 0.4, False),
+      for on_map, near, press, stops in ((True, False, 0.4, True), (True, False, 1.5, False), (False, False, 0.4, kind == "signal"),
                                          (True, True, 0.4, True), (False, True, 0.4, True), (False, True, 1.5, False)):
         with self.subTest(kind=kind, on_map=on_map, near=near, press=press):
           drive, there = Told(11.0), (60.0, {"kind": kind, "lamp": "red", "onMap": on_map})
@@ -332,6 +395,15 @@ class TestSeenStops(OpenpilotTestCase):
             self.assertLess(max(drive.asked), HARDEST + 0.5)
           else:
             self.assertFalse(any(drive.asked))
+
+  def test_a_tap_ends_a_stop_for_what_was_just_seen(self):
+    """A light that only the camera has, and only for a moment: that may be a mistake, and a tap ends it. A yellow one is like a red one"""
+    for lamp, seen, stops in (("red", 2.0, True), ("red", 0.7, False), ("yellow", 2.0, True), ("yellow", 0.7, False)):
+      drive, there = Told(13.0), (55.0, {"lamp": lamp})
+      drive.run(seen, there)
+      self.assertIsNotNone(drive.source.active, (lamp, seen))
+      drive.gas(0.3)
+      self.assertEqual(drive.source.active is not None, stops, (lamp, seen))
 
   def test_a_tap_over_the_line_drives_on(self):
     drive, there = Told(11.0), (60.0, {"kind": "stopSign", "onMap": True})
@@ -427,6 +499,56 @@ class TestSeenStops(OpenpilotTestCase):
     never = drive_on(Told(15.6), 16.0, 128.0)  # approach.py means to stop and doesn't brake: too late for the line, but slow over it
     self.assertTrue(0.0 < max(never.asked) < seen_stops.HARDEST_SIGN + 0.01)
     self.assertLess(never.v, 3.0)
+
+  def _stands_by_approach(self, kind="stopSign", car=None):
+    """approach.py has stopped the car 4 m before the line, and this source had nothing to do"""
+    drive, there = Told(0.0), (4.0, {"onMap": True, "kind": kind, **({"lamp": "red"} if kind == "signal" else {})})
+    drive.source.planned_stops = (0.0,)
+    if car is not None:
+      self._lead(drive, car)
+    drive.run(2.0, there)
+    return drive, there
+
+  def test_driving_on_from_a_stop_that_approach_made(self):
+    """Gas for 0.4 to 2 s, and let go before the line, where the car stopped again and was held (simulated, 2 of 6)"""
+    for kind in ("stopSign", "signal"):
+      for seconds in (0.4, 1.0, 2.0):
+        with self.subTest(kind=kind, seconds=seconds):
+          drive, there = self._stands_by_approach(kind)
+          drive.source.hold = False
+          drive.gas(seconds, 1.2)
+          drive.source.planned_stops = ()
+          drive.asked.clear()
+          drive.run(6.0, there, (there[0] + 3.0, {**there[1], "id": 9}), planned=0.5)  # the camera has it a second time
+          self.assertFalse(any(drive.asked) or drive.source.hold)
+          drive.run(20.0, (drive.x + 50.0, {**there[1], "id": 11}))
+          self.assertTrue(drive.source.hold, "the next one counts")
+
+  def test_driving_on_while_approach_brakes(self):
+    """A long press on the way ends that stop as well, a tap doesn't"""
+    for seconds, stops in ((0.4, True), (1.5, False)):
+      drive, there = Told(9.0), (45.0, {"onMap": True, "kind": "stopSign"})
+      drive.source.planned_stops = (43.0,)
+      drive.run(0.5, there)
+      self.assertIsNone(drive.source.active)
+      drive.gas(seconds, 0.5)
+      drive.source.planned_stops = ()
+      drive.run(20.0, there, planned=0.0)
+      self.assertEqual(drive.source.hold, stops, (seconds, drive.x))
+
+  def test_gas_behind_a_car_is_not_for_the_sign(self):
+    """Second in the row: he sets off with the car ahead, and has yet to stop at the line himself"""
+    drive, there = Told(0.0), (14.0, {"onMap": True, "kind": "stopSign"})
+    drive.source.planned_stops = (0.0, 12.0)
+    self._lead(drive, 6.0)
+    drive.run(2.0, there)
+    self.assertTrue(drive.source.behind_car)
+    self._lead(drive, 14.0, 3.0)
+    drive.gas(1.2, 1.2)
+    self._lead(drive)
+    drive.source.planned_stops = ()
+    drive.run(20.0, there, planned=0.5)
+    self.assertTrue(drive.source.hold and drive.x < 16.0, drive.x)
 
   @staticmethod
   def _lead(drive, distance=None, speed=0.0):

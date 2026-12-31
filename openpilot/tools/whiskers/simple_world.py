@@ -286,6 +286,10 @@ class SimpleWorld(World):
       # a driver takes a moment to react, then taps the stalk
       if self.asked_at is not None and 1.0 < now - self.asked_at < 4.0:
         return self.asked_side
+    if "signal" in (self.map_info or {}):  # m after engaging, or after the beginning of the exit, instead of seconds
+      begins, ends = self.map_info["signal"]
+      exit_ = self.map_info.get("exit", {"at": self.engaged_s})
+      return ("left" if "left" in exit_ else "right") if begins <= self.s - exit_["at"] < ends else ""
     return next((side for start, end, side in self.signals if start <= t < end), "")
 
   def _send_route(self, distance: float) -> None:
@@ -306,7 +310,21 @@ class SimpleWorld(World):
     self.map_sent = time.monotonic()
     message = messaging.new_message('whiskersMapInfo', valid=True)
     info = message.whiskersMapInfo
-    info.onRoute = True
+    info.onRoute = not {"branches", "exit"} & set(self.map_info)
+    if "branches" in self.map_info:  # (m after engaging, degrees to the right, a driveway)
+      info.branches = [{"distance": at - (self.s - self.engaged_s), "heading": heading, "service": service}
+                       for at, heading, service in self.map_info["branches"] if 0 < at - (self.s - self.engaged_s) < 300]
+    if "exit" in self.map_info:
+      # an exit, "at" m on this road, whose curve begins "curve" m later with that "radius". The map sees 100 m late that the car took it
+      exit_ = self.map_info["exit"]
+      fork = exit_["at"] - self.s
+      curve = {"start": fork + exit_["curve"], "end": fork + exit_["curve"] + 150, "radius": exit_["radius"], "heading": 66.}
+      info.motorway = not (exit_["taken"] and fork < -100)
+      info.onRamp = not info.motorway
+      if 0 < fork < 400:
+        info.exits = [{"distance": fork, "right": "left" not in exit_, "curves": [curve]}]
+      elif info.onRamp and curve["end"] > 0:
+        info.curves = [curve]
     info.reach = self.map_info.get("reach", 0.0)
     if "stop" in self.map_info:
       info.stops = [{"distance": self.map_info["stop"] - (self.s - self.engaged_s), "kind": "stopSign", "facesUs": True}]

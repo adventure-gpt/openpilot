@@ -34,7 +34,9 @@ yellow "stop ahead" sign, one on a truck, one for the side road. Then it is join
 
 "Nothing" means that the driving model decides, as without this, or another setting: Complete Stop and Stop Where You Always Stop go on stopping
 where the car has always stopped. Green, red and green at once, or a lamp it can't make out do nothing. Yellow counts as red if the light was
-green just before; one that only flashes yellow does nothing. A light that was red stays so for up to two seconds while its color can't be made out.
+green just before, and the car would get to the line after it is red (it lasts 3 s, or 1 s and the speed over 6.1 m/s²);
+one that only flashes yellow does nothing. What can't stop with 3.0 m/s² in time, or is through before red, drives on. A stop begun for yellow goes on for up to 6 s in which the camera
+loses the light, until it is seen green: after yellow it can only be red. A light that was red stays so for up to two seconds while its color can't be made out.
 
 **A lit green light over our way that is at least as tall in the picture as every red one of a junction overrules them.** Lights are about the same size, so
 the red ones can't hang nearer, whatever their place seems to be: they are the same junction's, for another road or lane. On the first night drive
@@ -56,7 +58,7 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
 ## What keeps a wrong one harmless
 
 - It only ever makes the plan slower. At most 2.2 m/s² for what the camera sees, 1.7 for what only the map says, and never at once: the brakes take a
-  second and a half to get there. In the last 60 to 40 m before a light that is red, not yellow, it may be 3.4 and
+  second and a half to get there. In the last 60 to 40 m before a light that is red, and at any distance before one that turned yellow, it may be 3.4 and
   come on twice as fast if the stop needs it: running it is worse, and so is a stop that ends in the junction. For a stop sign that the camera sees it is 3.0.
   Below 9 mph the brakes ease off again, to 0.9 at standing: hard stops ended with a jolt before (WhiskersSim). Never driven.
 - A stop that would take more than that isn't begun. Only if it is nearly enough, and camera and map agree, or the camera sees a red light or a stop sign, the car brakes all the same

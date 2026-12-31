@@ -898,8 +898,8 @@ class Archive(App):
     self.shot(page, "archive_status", "/#/status", "Then the oldest full-size videos make room")
     archive_files.write(disk / "room.json", {"full": "video", "deleted": {"files": 1234, "bytes": 1, "last": store.now()}})
     self.shot(page, "archive_status_full", "/#/status", "1,234 went so far")
-    said = page.run("[...document.querySelectorAll('.bar')].map((b) => b.textContent)")
-    self.expect(any(s.startswith("Archive on your PC: ") for s in said), f"Status doesn't say at the top that the archive is full: {said}")
+    self.until(page, "[...document.querySelectorAll('.bar')].some((b) => b.textContent.startsWith('Archive on your PC: '))",
+               "Status doesn't say at the top that the archive is full", 10)
 
 
 class ArchiveAway(Archive):

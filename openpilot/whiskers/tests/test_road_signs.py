@@ -388,6 +388,44 @@ class TestLights(unittest.TestCase):
     self.assertEqual(road.drive(145).told[-1][1][0].action, "stop")
     self.assertEqual(Road([self.light(YELLOW), self.light(YELLOW, side=4.0)]).drive(175).actions(), {"nothing"})
 
+  def test_not_a_giant_behind_the_maps_light(self):
+    """m to the map's light, and the height of the box in pixels, as simulated at 55 mph. They are too high from afar and grow too slowly, so that the light
+    seemed to be 2.8 m high and to hang 130 m farther on. It turned yellow 166 m ahead, and nothing braked"""
+    looks = [
+      (243, 19), (237, 17), (231, 18), (225, 18), (219, 18), (212, 23), (206, 22), (200, 20), (194, 22), (188, 24), (182, 24), (175, 25),
+      (169, 21), (163, 24), (157, 21), (151, 22), (145, 24), (138, 25), (132, 28), (126, 25), (120, 24), (114, 27), (107, 25), (101, 29),
+      (95, 33), (89, 30), (83, 31), (77, 32), (70, 37), (64, 36),
+    ]
+    stops, told = Stops(Eye()), []
+    for n, (ahead, height) in enumerate(looks):
+      at, time = 300.0 - ahead, 100.0 + 0.25 * n
+      stops.map([MapStop(ahead, "signal", True)], at)
+      box = (960.0 - 0.27 * height, 540.0 - height / 2, 960.0 + 0.27 * height, 540.0 + height / 2)
+      stops.look([Seen("signal", 0.75, box, GREEN if ahead > 166 else YELLOW)], at, time, 24.6)
+      told.append((ahead, stops.update(at, time)[0]))
+    self.assertEqual({s.action for ahead, s in told if ahead > 166}, {"nothing"})
+    self.assertEqual({(s.action, s.on_map) for ahead, s in told if ahead < 140}, {("stop", True)})
+
+  def test_the_next_junctions_light_stays_there(self):
+    """The map has ours, which is dark, and not the next one, 120 m farther on, which is red: that isn't ours"""
+    road = Road([self.light(RED, place=340.0), self.light(RED, side=4.0, place=340.0)], [(200.0, "signal", True)]).drive(180)
+    for at, stops in road.told:
+      for stop in stops:
+        if stop.action == "stop":
+          self.assertGreater(stop.place, 270.0, at)
+
+  def test_yellow_where_the_map_says_otherwise(self):
+    """The camera has the light 40 m behind the map's place. Whether the car can stop is decided as it turns yellow, so the nearer place has to count"""
+    lights = [self.light(GREEN, place=240.0), self.light(GREEN, side=4.0, place=240.0)]
+    road = Road(lights, [(200.0, "signal", True)]).drive(100)
+    for light in lights:
+      light.lamps = YELLOW
+    road.drive(115)
+    for at, stops in road.told:
+      if at > 60:
+        self.assertAlmostEqual(stops[0].place, 200.0 - rs.MAP_LIGHT_TO_LINE, delta=0.1, msg=at)
+    self.assertEqual([(s.action, s.on_map) for s in road.told[-1][1]], [("stop", True)])
+
   def test_red_arrow_on_the_same_arm(self):
     """Its size makes it seem 40 m nearer than the green ones beside it, but one arm is one junction"""
     lights = [Thing("signal", 220.0, side=side, up=5.5, height=height, lamps=lamps) for side, height, lamps in

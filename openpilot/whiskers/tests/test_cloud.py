@@ -102,6 +102,14 @@ class CloudTest(OpenpilotTestCase):
     assert order[6:] == [(drive, f"0/{name}") for drive in (NEW, OLD) for name in ("rlog.zst", "fcamera.hevc", "ecamera.hevc")]
     assert all(item.rel.endswith(("json", "qlog.zst", "qcamera.ts")) for item in cloud.plan(False, {}))
 
+  def test_full_files_of_a_recording_standing_still_go_last(self):
+    self.record(OLD, 1)
+    self.record(NEW, 1)
+    for summary, newest in (({"meters": 0}, OLD), ({"meters": 132315}, NEW), ({"meters": None}, NEW), ("spoiled", NEW), (None, NEW)):
+      drive_records.write(NEW, {"format": 1, "drive": NEW, "started": "2026-07-04T12:00:00+00:00", "marks": [], "summary": summary})
+      order = [item.drive for item in cloud.plan(True, {})]
+      assert order == [NEW] * 3 + [OLD] * 3 + [newest] * 3 + [OLD if newest == NEW else NEW] * 3, summary  # the small ones stay as they are
+
   def test_keeping_goes_both_ways_but_only_when_it_is_chosen(self):
     self.record(OLD, 1)
     self.record(NEW, 1)
