@@ -682,7 +682,7 @@ class TestByItself(OpenpilotTestCase):
       self.assertEqual((d.speed, d.offer), (limit + 5, 0), f"{limit} {v}")
 
   def test_set_again_doesnt_bring_an_older_speed_back(self):
-    for v, speed in ((21, 25), (42, 42)):  # the lowest one there is, and a little below the limit
+    for v, speed in ((5, 25), (42, 42)):  # the lowest one there is, for a car that is starting, and a little below the limit
       d = self.on_the_road(50, v=26 * MPH)
       d.set_to(26 if v > 25 else 15)
       d.go(3.0)
