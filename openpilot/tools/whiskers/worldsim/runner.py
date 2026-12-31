@@ -14,6 +14,8 @@ from typing import Any
 
 import numpy as np
 
+from openpilot.selfdrive.navigation.map_details import METERS_PER_DEGREE
+from openpilot.selfdrive.navigation.road_ahead import find_curves
 from openpilot.tools.whiskers.worldsim import judge as j
 from openpilot.tools.whiskers.worldsim import shapes, signs
 from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
@@ -469,11 +471,14 @@ def _red(c: Cast, end: float) -> list[tuple[float, float]]:
   return [(a, b) for (a, state), (b, _) in pairwise(times) if state == "red"]
 
 
-def bends(track, sharp: float = 1 / 500) -> list[tuple[float, float, float, float]]:
-  """(start, end, radius, degrees to the right) of the curves that a map would have."""
-  mask = np.abs(track.curvature) > sharp
-  return [(float(track.s[a]), float(track.s[b - 1]), float(1 / np.abs(track.curvature[a:b]).max()), float(np.degrees(track.yaw[b - 1] - track.yaw[a])))
-          for a, b in j._runs(mask)]
+def bends(track, every: float = 20.0) -> list[tuple[float, float, float, float]]:
+  """(start, end, radius, degrees to the right) of the curves that a map would have: the map's points, and what the car's own code makes of them. One curve
+  with the tightest radius of the whole bend had the car creep through 250 m of a gentle ramp, because the ramp got tighter behind that."""
+  at = np.append(np.arange(track.s[0], track.s[-1], every), track.s[-1])
+  forward, right = track.at(at).T
+  middle = 42.0  # degrees of latitude, any will do
+  points = np.column_stack([right / (METERS_PER_DEGREE * math.cos(math.radians(middle))), middle + forward / METERS_PER_DEGREE])
+  return [(c.start, c.end, c.radius, c.heading) for c in find_curves(points, at)]
 
 
 def _row(t, s, d, ego: Ego, stack, thought, scene: Scene, pose: Pose, near: tuple[float, float, str], frame: int) -> j.Row:

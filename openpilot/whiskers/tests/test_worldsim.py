@@ -469,6 +469,17 @@ class TestRoute(unittest.TestCase):
     self.assertEqual(int(picture[20, 128]), 128)
     self.assertEqual(int(picture[20, 134]), 255)
 
+  def test_the_map_has_a_ramp_that_gets_tighter_as_two_curves(self):
+    """As the car's own code does. The simulator had one with the tightest radius of both"""
+    gentle, tight = runner.bends(made(sc.road_pieces("400:0,250:300,170:120")))
+    self.assertAlmostEqual(gentle[2], 300.0, delta=15.0)
+    self.assertAlmostEqual(tight[2], 120.0, delta=8.0)
+    self.assertAlmostEqual(gentle[1], tight[0], delta=1.0)
+    self.assertAlmostEqual(tight[0], 650.0, delta=40.0)
+    self.assertGreater(min(gentle[3], tight[3]), 30.0, "to the right")
+    (_, _, _, left), = runner.bends(made(sc.road_pieces("400:0,170:-120")))
+    self.assertLess(left, -60.0)
+
   def test_the_road_bends_to_the_side_it_goes(self):
     track = made([(300, 0), (200, 100), (1000, 0)])
     route = RouteMap(track, {"nav_distance_mode": "log1p"}, 0.0)
