@@ -567,7 +567,7 @@ On 0x3a he was 2 to 4 mph under the set speed on hills. The car finds the gas fo
 the change of the slope per second (fitted on three of them), and next to nothing on a steady slope. **Steady Speed on Hills** (`hill_speed.py`, on by default) asks for that much while the slope changes,
 0.5 m/s² at most, 80 % of what was measured, and never makes firm braking weaker.
 
-More than 0.25 m/s² off the request, worked out from the recordings: 0x3a 20 → 6 % of the time, 0f 20 → 5, 0c 13 → 4, 07 10 → 3, 0e 9 → 4, the highway drives 1 or less before and after.
+More than 0.25 m/s² off the request, worked out from the recordings: 0x3a 20 → 8 % of the time, 0f 20 → 7, 0c 13 → 4, 07 10 → 4, 0e 9 → 5, the highway drives 1 or less before and after.
 In the closed loop with the measured lateness, the most above the set speed: 0c 10:00 2.7 → 0.5 mph, 0x3a 8:20 1.4 → 0.4. How far it is below it on a climb changes less: there the driving model asks for little.
 
 **Not driven yet.** The closed loop takes the car's lateness from the same measurement that the rule is made for, so it can't show that this is right for a slope or a speed that wasn't recorded.
