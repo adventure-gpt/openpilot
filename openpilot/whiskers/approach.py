@@ -575,7 +575,7 @@ class Approach:
     return "stopSign" in near or "signal" in near
 
   def _roll_on(self, w: World) -> float | None:
-    """m to where the car stands at a stop sign that the map has farther on than the model's place: at most ROLL_ON past that place, SIGN_SHORT before the line"""
+    """m to where the car stands at a stop sign that the map has farther on than the model's place: at most ROLL_ON past it, SIGN_SHORT before the line"""
     near = [line for line in self._ahead(w) if abs(line.distance - (self.stop_at or 0.0)) < MAP_NEAR]
     if self.stop_at is None or self.holding or w.leads or w.v > ROLL_ON_BELOW or not near or any(line.kind != "stopSign" for line in near):
       self.stands_at = None
