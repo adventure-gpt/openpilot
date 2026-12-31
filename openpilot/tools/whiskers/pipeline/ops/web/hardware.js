@@ -218,7 +218,7 @@ const LISTS = {
     short: [["Big model", answer], ["Cold and heat", (o) => o.heat || "Not known"], ["Cameras", (o) => o.cameras || "Not known"], ["1 TB disk", (o) => o.nvme || "Not known"]],
   },
   sensors: {
-    items: () => gear.sensors.sensors, groups: () => [...new Set(gear.sensors.sensors.map((o) => o.kind))].map((k) => [k, KINDS[k] || k, ""]), group: (o) => o.kind,
+    items: () => gear.sensors.sensors, groups: () => [...new Set(gear.sensors.sensors.map((o) => o.kind))].map((k) => [k, SENSOR_KINDS[k] || k, ""]), group: (o) => o.kind,
     wants: {"Can be bought now": (o) => o.available === "in stock", "Under $500": (o) => amount(o) < 500},
     sorts: {Price: (o) => amount(o) ?? Infinity},
     facts: [["Price", (o) => o.price ? `${dollars(o.price[1])} (${span(cash(o.price))})` : "No price found"], ["What that includes", (o) => o.priceNote], ["What it adds", (o) => o.buys], ["What else it needs", (o) => o.needs], ["Range", (o) => o.range], ["View", (o) => o.view], ["Connection", (o) => o.interface],
@@ -226,8 +226,8 @@ const LISTS = {
     short: [["Range", (o) => o.range || "Not known"], ["Connection", (o) => o.interface || "Not known"], ["Power", (o) => typeof o.watts === "number" ? `${o.watts} W` : "Not known"]],
   },
 };
-const KINDS = {lidar: "LiDAR", "radar long": "Long-range radar", "radar 4D": "4D radar", "radar corner": "Corner radar", ultrasonic: "Ultrasonic", thermal: "Thermal camera", camera: "Cameras", position: "Exact GPS"};
-const every_ = (o) => Object.values(o).flatMap((v) => typeof v === "string" ? v : v instanceof Array ? v.filter((x) => typeof x === "string") : []).join(" ").concat(" ", o.model?.text || "", " ", KINDS[o.kind] || "");
+const SENSOR_KINDS = {lidar: "LiDAR", "radar long": "Long-range radar", "radar 4D": "4D radar", "radar corner": "Corner radar", ultrasonic: "Ultrasonic", thermal: "Thermal camera", camera: "Cameras", position: "Exact GPS"};
+const every_ = (o) => Object.values(o).flatMap((v) => typeof v === "string" ? v : v instanceof Array ? v.filter((x) => typeof x === "string") : []).join(" ").concat(" ", o.model?.text || "", " ", SENSOR_KINDS[o.kind] || "");
 const viewLink = (view, ...text) => el("a", {href: `#/hardware${view ? `/${view}` : ""}`}, ...text);
 
 // How long the big model takes against the time there is
