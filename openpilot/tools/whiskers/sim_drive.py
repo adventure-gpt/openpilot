@@ -553,6 +553,8 @@ def main() -> int:
     blocked, share = {} if sum(blocked.values()) < 40 else blocked, 0.8
   by_angle = panda.get("steered_by_angle_s", 0.0)
   as_expected = {"no": by_angle == 0.0, "drops": 2.0 < by_angle < 10.0, "yes": by_angle > 0.6 * end.get("seconds", 0.0)}[args.angles]
+  if args.angles == "yes" and name == "ramp":  # onto a highway: by angle up to 41 mph, by torque after that
+    as_expected = 5.0 < by_angle < end.get("seconds", 0.0) - 8.0
   false_speeds = panda.get("false_speeds") or {}  # for the power steering, spas_steering.py
   in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
   held_right = name in HOLDS or not result["approach_s"].get("held")
