@@ -1170,7 +1170,9 @@ class TestHunt(Temporary):
     names = [b["name"] for b in hunt.batches()]
     self.assertEqual(len(names), len(set(names)))
     for batch in hunt.batches():
-      words = shlex.split(batch["sim"])
+      words, options = shlex.split(batch["sim"]), []
+      if start := next((i for i, w in enumerate(words) if w.startswith("--")), 0):
+        words, options = words[:start], words[start:]
       self.assertIn(words[0], ("suite", "sweep"), batch)
       if words[0] == "suite" and len(words) > 1 and words[1].endswith(".toml"):
         self.assertTrue(simulator.suites([Path(hosts.REPO) / words[1]]), batch)
@@ -1179,7 +1181,8 @@ class TestHunt(Temporary):
         combos = simulator.combinations([w for w in words[1:] if "=" in w])
         made = [s.with_values(c) for s in simulator.pick(scenes, simulator.suites()) for c in combos]
         self.assertEqual(len({m.name for m in made}), len(scenes) * len(combos))
-        self.assertLessEqual(len(made), 30, "more takes GitHub too long")
+        cars = int(options[options.index("--seeds") + 1]) if "--seeds" in options else 1
+        self.assertLessEqual(len(made) * cars, 30, "more takes GitHub too long")
 
   def test_two_at_once_and_nothing_twice(self):
     todo = [{"name": "a", "sim": "suite"}, {"name": "b", "sim": 'sweep "x y" speed=1'}]
@@ -1224,7 +1227,7 @@ class TestHunt(Temporary):
     self.assertIn(f"a: {'c' * 9} against {'d' * 9}", " ".join(self.said))
 
   def test_the_report_never_mixes_two_simulators(self):
-    ledger = [{"batch": "a", "sim": "suite", "commit": c * 40, "run": i, "state": "done", "simulator": sim} for i, (c, sim) in enumerate((("c", "old"), ("d", "new")))]
+    ledger = [{"batch": "a", "sim": "suite", "commit": c * 40, "state": "done", "simulator": sim} for c, sim in (("c", "old"), ("d", "new"))]
     hunt.write(hunt.LEDGER, ledger)
     hunt.report(self.said.append)
     self.assertIn("a: ddddddddd alone", " ".join(self.said))
