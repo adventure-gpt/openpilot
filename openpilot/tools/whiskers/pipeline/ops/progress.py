@@ -399,7 +399,8 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
   road = car if car and not trial[car] else next((v["commit"] for v in reversed(installed) if not trial.get(v["commit"])), "")
   never = refused(log, known)
   waiting = in_order(log, road, never, git_) if road else []
-  if not waiting and road and (one := following(road, [c for c in named if c not in never], has)):
+  # the log also names work that is only offered for a next version. That is none yet
+  if not waiting and road and (one := following(road, [c for c in named if c not in never and not only_for_a_test(c, git_)], has)):
     waiting = [("", one)]
   # a version whose tests failed is passed over for the one after it. When there is none it stays, and says so: they are often only run again
   good = [c for _, c in waiting if (runs.get(c) or {}).get("state") != "failed"] or [c for _, c in waiting]

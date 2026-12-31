@@ -201,6 +201,21 @@ class TestProgress(unittest.TestCase):
     self.assertIn("drives.db", got["problems"])
     self.assertFalse((self.tmp / "drives.db").exists())
 
+  def test_work_that_the_log_names_is_no_next_version(self):
+    """2026-12-31: right after home16 went in, a branch that was only offered for home17 stood there as the next version."""
+    self.git("checkout", "-q", "-b", "whiskerspilot-longfix-signal-exit16", self.next)
+    offered = self.commit("Slows down for the exit once the signal is on")
+    self.items()
+    self.log(f"- 23:55Z INSTALLED {self.next[:9]}", f"- 23:57Z longfix: signal-exit16 {offered[:9]} on home16, NOT READY")
+    got = self.look()
+    self.assertEqual((got["car"]["commit"], got["next"], got["builds"]), (self.next[:9], None, []))
+    # once it is part of a version, that one is next
+    self.git("checkout", "-q", "-b", "whiskerspilot-home17", self.next)
+    self.git("merge", "-q", "--no-ff", "-m", "Merge signal-exit16", offered)
+    home = self.git("rev-parse", "HEAD")
+    self.git("update-ref", "refs/remotes/origin/whiskerspilot-home17", home)
+    self.assertEqual([(b["name"], b["commit"]) for b in self.look()["builds"]], [("home17", home[:9])])
+
   def test_a_branch_tried_in_the_car_is_not_for_driving(self):
     """2026-12-30: the sign camera's branch was on the 3X for one start of the engine. Nothing in its name said so, and the next version went blank."""
     self.git("checkout", "-q", "-b", "whiskerspilot-signsroute", self.car)
