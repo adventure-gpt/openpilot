@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from openpilot.tools.whiskers.pipeline import gate, hosts
+from openpilot.tools.whiskers.pipeline import archive, gate, hosts
 from openpilot.tools.whiskers.pipeline.ops import hardware, improvements, progress
 from openpilot.tools.whiskers.pipeline.ops.sources import REPO, Sources, excerpt, read_json
 
@@ -44,7 +44,8 @@ HEADERS = {
   "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
   "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin",
 }  # fmt: skip
-LOW_DISK = 20e9
+LOW_DISK = 40e9  # on 2026-12-30 it lost 44 GB in 6.5 hours
+QUIET = 2 * 3600.0  # s without a new file in the archive
 LOG_END = 200_000
 RUNS = 60
 FIRST, MOMENT, STALE = 8.0, 1.0, 10.0  # seconds: for the first answer of all, and for one that is late by more than STALE
@@ -178,6 +179,23 @@ def log_file(run: str, check: str) -> Path | None:
   return next((p for p in gate.EVIDENCE.glob("*/*/*.log") if f"{p.parent.parent.name}/{p.parent.name}" == run and p.stem == check), None)
 
 
+def archive_trouble(now: float | None = None, where: Path | None = None, ran: Path | None = None) -> str:
+  """Whether the archive has stood still for QUIET though recordings wait, or nobody has looked for new ones. A parked car with everything saved is fine."""
+  now = time.time() if now is None else now  # noqa: TID251
+  try:
+    where = where or archive.root()
+    copied = max((p.stat().st_mtime for p in where.glob("0*--*/files/*")), default=0.0)
+  except (archive.NotReady, OSError):
+    return "The archive's disk isn't connected."
+  waits, looked = (read_json(p) for p in (where / "room.json", ran or hosts.HOME / "collected.json"))
+  waits, looked = (x if isinstance(x, int | float) else 0.0 for x in (waits.get("waits"), looked.get("at")))
+  if now - max(copied, looked) > QUIET:
+    return f"The PC hasn't looked for new recordings for {(now - max(copied, looked)) / 3600:.0f} hours." if looked else ""
+  if waits >= 1e8 and now - copied > QUIET:
+    return f"Nothing was copied to the archive for {(now - copied) / 3600:.0f} hours, and {waits / 1e9:.1f} GB are only on the 3X."
+  return ""
+
+
 class Ops:
   def __init__(self, sources: Sources | None = None, port: int = PORT):
     self.sources = sources or Sources(notes=hosts.HOME / "ops-looked-through.json")
@@ -190,6 +208,7 @@ class Ops:
     self.runs = Kept(progress.tests, 240)
     self.threex = Kept(progress.device, 200)
     self.progress = Kept(self.versions, 120)  # for the Improvements page. It reads the file, nobody waits for this
+    self.archive = Kept(archive_trouble, 60)
     self.program = program_version()
     self.changed = Kept(lambda: program_version() != self.program, 10)
 
@@ -220,6 +239,8 @@ class Ops:
     ]
     if (free := shutil.disk_usage(Path.home()).free) < LOW_DISK:
       out.append({"kind": "failed", "text": f"Only {free / 1e9:.0f} GB left on this computer's disk.", "page": ""})
+    if trouble := self.archive():
+      out.append({"kind": "failed", "text": trouble, "page": ""})
     if self.changed():
       out.append({"kind": "limit", "text": "This page's program was updated. Stop it and start it again: pipeline ops", "page": ""})
     return out

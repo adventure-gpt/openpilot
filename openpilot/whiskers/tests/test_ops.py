@@ -628,5 +628,25 @@ class TestWatched(unittest.TestCase):
     self.assertLess(time.monotonic() - start, 10)
 
 
+class TestArchiveTrouble(unittest.TestCase):
+  def trouble(self, copied: float, looked: float, waits: float) -> str:
+    """copied, looked: hours ago"""
+    with tempfile.TemporaryDirectory() as folder:
+      where, now = Path(folder), 1_800_000_000.0
+      part = where / "00000001--0123456789" / "files" / "0"
+      part.mkdir(parents=True)
+      os.utime(part, (now - copied * 3600,) * 2)
+      (where / "room.json").write_text(json.dumps({"waits": waits}))
+      (where / "ran.json").write_text(json.dumps({"at": now - looked * 3600}))
+      return server.archive_trouble(now, where, where / "ran.json")
+
+  def test_when_it_warns(self):
+    self.assertEqual(self.trouble(0.1, 0.1, 5e9), "", "it copies")
+    self.assertEqual(self.trouble(30, 0.4, 0), "", "parked, and everything is saved")
+    self.assertEqual(self.trouble(0.1, 5, 5e9), "", "one long run")
+    self.assertEqual(self.trouble(3, 0.4, 5e9), "Nothing was copied to the archive for 3 hours, and 5.0 GB are only on the 3X.")
+    self.assertEqual(self.trouble(9, 4, 0), "The PC hasn't looked for new recordings for 4 hours.")
+
+
 if __name__ == "__main__":
   unittest.main()
