@@ -31,7 +31,7 @@ from openpilot.common.swaglog import cloudlog
 
 MODE, MAX_MPH, RESULT, PASSED = "WhiskersSpasMode", "WhiskersSpasMaxMph", "WhiskersSpasResult", "WhiskersSpasPassed"
 PARKED, ROLLING, PATH, PARKED_SILENCE = 1, 2, 3, 4
-SPEED_TESTS = (5, 6, 7)              # whiskers/spas_speed.py
+SPEED_TESTS = (5, 6, 7, 8)           # whiskers/spas_speed.py
 
 SPAS11, MDPS11 = 0x390, 0x381
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
@@ -76,8 +76,10 @@ def spas11(state: int, angle: float, alive: int) -> CanData:
 
 def locked(mode: int, cap: int, passed: dict) -> list[str]:
   """What has to be shown before this step"""
+  if mode == 8:                      # 30 mph with a false speed: only where 10 mph has shown that it does something
+    return [] if cap == 45 and passed.get("lowSpeedAt10") in ("holds", "takesItAndDrops") else ["10 mph first"]
   if mode in (PARKED, PARKED_SILENCE, *SPEED_TESTS):
-    return []
+    return [] if cap == 12 or mode != 7 else ["cap"]
   parked, clean = passed.get("parked", {}), passed.get("cleanMph", 0)
   checks = {
     "handWins": parked.get("hand", {}).get("won", False) and parked.get("letGoAfter", 1.0) <= 0.3,
@@ -136,7 +138,7 @@ def create(CP, params, say=lambda one, two: None):
   results = params.get(RESULT) or {}  # the last one of each mode
   if mode in SPEED_TESTS:
     from openpilot.whiskers.spas_speed import LowSpeedTest, SpeedTest
-    Test = LowSpeedTest if mode == 7 else SpeedTest
+    Test = LowSpeedTest if mode in (7, 8) else SpeedTest
   else:
     Test = SpasDrive
   return Test(CP, mode, cap, lambda result: params.put(RESULT, {**results, str(mode): result}), say, passed, lambda p: params.put(PASSED, p))

@@ -2,10 +2,13 @@
 from types import SimpleNamespace
 
 from opendbc.can import CANPacker, CANParser
+from opendbc.car.hyundai.values import SPAS_CAPS, HyundaiSafetyFlags
+from opendbc.car.structs import CarParams
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.whiskers.spas_drive import locked
 from openpilot.whiskers.spas_speed import EMS_366, WHL_SPD11, LowSpeedTest, SpeedTest, false_speed
-from openpilot.whiskers.tests.test_spas_drive import Car, Eps
+from openpilot.whiskers.tests.test_spas_drive import SONATA, Car, Eps
 
 REAL = bytes.fromhex("11a60c110e0001")  # Sonata, 2026-12-31, engine on in Park
 
@@ -175,9 +178,12 @@ class RollingEps(SpeedEps):
 
 
 class RollingCar(SpeedCar):
-  def __init__(self, eps, v=4.5):
+  def __init__(self, eps, v=4.5, mode=7):
     super().__init__(7, eps)
-    self.test = LowSpeedTest(self.CP, 7, 12, self.save, lambda one, two: self.said.append(one), {}, self.save_passed)
+    cap = {7: 12, 8: 45}[mode]
+    self.panda.set_safety_hooks(CarParams.SafetyModel.hyundai, SONATA | HyundaiSafetyFlags.SPAS_TEST | SPAS_CAPS[cap])
+    self.panda.init_tests()
+    self.test = LowSpeedTest(self.CP, mode, cap, self.save, lambda one, two: self.said.append(one), {}, self.save_passed)
     self.cs.gearShifter, self.cs.brakePressed, self.cs.parkingBrake = "drive", False, False
     self.cs.vEgo = v
     self.false_now, self.fakes = -100, []
@@ -227,6 +233,38 @@ class TestLowSpeed(OpenpilotTestCase):
       car.engage(engaged)
       car.run(10)
       assert not car.sent and not car.fakes and car.test.owns and "You Steer. Test Waits For" in car.said
+
+  def test_30_mph(self):
+    for latest, answer in ((True, "holds"), (False, "realSpeedWins")):
+      car = RollingCar(RollingEps(latest), 13.4, mode=8)
+      car.engage()
+      car.run(30)
+      assert car.result["lowSpeed"] == answer and car.saved["end"] == "done" and not car.refused and 0 < len(car.fakes) < 200, car.result
+      assert all(ok and kph == 2 for ok, _, kph in car.fakes) and "lowSpeedAt10" not in car.test.passed
+    for v in (4.5, 12.1, 14.8, 20.0):
+      car = RollingCar(RollingEps(True), v, mode=8)
+      car.engage()
+      car.run(10)
+      assert not car.sent and not car.fakes
+
+  def test_30_mph_waits_for_10(self):
+    car = self.go(True)
+    assert car.test.passed["lowSpeedAt10"] == "holds"
+    for passed, free in (({}, False), ({"lowSpeedAt10": "realSpeedWins"}, False), ({"lowSpeedAt10": "unclear"}, False),
+                         ({"lowSpeedAt10": "tooSlowToTell"}, False), ({"lowSpeedAt10": "takesItAndDrops"}, True), (car.test.passed, True)):
+      assert (not locked(8, 45, passed)) == free, passed
+      assert locked(8, 12, passed) and locked(8, 90, passed)
+
+  def test_a_wheel_that_moves_ends_the_try(self):
+    for mode, v in ((7, 4.5), (8, 13.4)):
+      car = RollingCar(RollingEps(True), v, mode=mode)
+      car.engage()
+      while car.eps.stat != 5:
+        car.step()
+      car.angle = 2.5
+      n = len(car.fakes)
+      car.run(1)
+      assert len(car.fakes) <= n + 12 and car.eps.stat in (6, 7) and car.test.parked["low1"]["moved"] == 2.5
 
   def test_the_driver_ends_it(self):
     def hand(c, on):

@@ -8,11 +8,12 @@ WhiskersSpasMode 5  the engine computer's 0x366. If the power steering takes the
 Refused with the false speed, and taken without it right after: that is the message. Taken with it says less, as the real sender goes on with 0 in between.
 panda lets a false speed through only in Park, standing, with a foot on the brake, right after the real message, and 2 s of it per start: see
 hyundai_false_speed_allowed. It all ends at once with a new bus error, a lamp or fault that wasn't there before, or anything that `lost` looks at.
-The result is in WhiskersSpasResult under "5", "6" or "7".
+The result is in WhiskersSpasResult under its number.
 
 5, 2026-12-31: 0x366 is it. Asked for 4 with false speeds in between, the power steering went to 4 only in a gap of 20 ms without one, and left it at the next.
 So it looks at the speed all the time, and the real one comes 100 times a second.
 WhiskersSpasMode 7  rolling at 10 mph on an empty lot: 2 km/h in 0x366. Does it take the handshake then, and does it stay in state 5 between the real messages?
+WhiskersSpasMode 8  the same at 30 mph, with the 45 mph cap. Locked until 7 has shown that the power steering takes the false speed.
 The wheel is only asked to stay where it is, for half a second. The driver steers, openpilot only keeps the speed, and the brake ends it.
 """
 from opendbc.car import DT_CTRL
@@ -31,7 +32,9 @@ TRIES = 2                                                # panda has 2 s, a try 
 
 
 LOW_KPH = 2                                             # it took angle steering at that speed
-SLOWEST, FASTEST = 3.0, 6.0                              # m/s. panda: 2.0 and 6.3
+BETWEEN = {7: (3.0, 6.0), 8: (12.3, 14.7)}               # m/s. panda: 2.0 to 6.3, and 12.0 to 15.0
+MOST_ANGLE = {7: 15.0, 8: 5.0}                           # degrees. Straight on
+MOVED = 2.0                                              # degrees that the wheel may move by itself or by hand in a try
 HOLD = 0.5                                               # s
 
 
@@ -177,7 +180,8 @@ class LowSpeedTest(SpeedTest):
 
   def __init__(self, *args, **kwargs):
     super().__init__(*args, **kwargs)
-    self.start_kph, self.max_set_kph = 16, 19
+    self.start_kph, self.max_set_kph = (16, 19) if self.mode == 7 else (48, 50)
+    self.slowest, self.fastest = BETWEEN[self.mode]
     self.steady = 0
     self.names = ["real1", "low1", "real2", "low2"]
 
@@ -186,8 +190,10 @@ class LowSpeedTest(SpeedTest):
     return True                      # the driver steers all the time, no usual torque
 
   def driver_or_speed(self, CS, CC) -> list[str]:
-    checks = {"Set at 10 mph": CC.enabled and CC.latActive, "foot off the brake": not CS.brakePressed, "Drive": str(CS.gearShifter) == "drive",
-              "8 to 13 mph": SLOWEST < CS.vEgo < FASTEST, "a straight line": abs(CS.steeringAngleDeg) < 15.0, "light hands": not CS.steeringPressed}
+    checks = {f"Set at {10 if self.mode == 7 else 30} mph": CC.enabled and CC.latActive, "foot off the brake": not CS.brakePressed,
+              "Drive": str(CS.gearShifter) == "drive",
+              "8 to 13 mph" if self.mode == 7 else "28 to 32 mph": self.slowest < CS.vEgo < self.fastest,
+              "a straight line": abs(CS.steeringAngleDeg) < MOST_ANGLE[self.mode], "light hands": not CS.steeringPressed}
     return [name for name, good in checks.items() if not good]
 
   def broken(self, CS) -> list[str]:
@@ -208,20 +214,21 @@ class LowSpeedTest(SpeedTest):
       yield True, where
       if not stats or stats[-1] != self.stat:
         stats.append(self.stat)
-      if self.state != "ask":
+      if self.state != "ask" or abs(self.CS.steeringAngleDeg - where) > MOVED:
         break
     accepted = self.state == "steer"
     for _ in self.seconds(HOLD if accepted and fake else 0.0):
       yield True, where
-      if self.state != "steer":
+      if self.state != "steer" or abs(self.CS.steeringAngleDeg - where) > MOVED:
         break
       held += 1
-    how = self.events[-1]["what"]
+    how, moved = self.events[-1]["what"], round(self.CS.steeringAngleDeg - where, 1)
     for _ in self.seconds(0.1):      # let go first, while it still hears the false speed
       yield False, 0.0
     self.fake = None
     n, no = self.passed_fakes - passed, self.blocked_fakes - blocked
-    self.parked[name] = {"accepted": accepted, "how": how, "stats": stats, "mph": round(self.CS.vEgo * 2.23694, 1), "heldFor": round(held * DT_CTRL, 2)} | \
+    self.parked[name] = {"accepted": accepted, "how": how, "stats": stats, "mph": round(self.CS.vEgo * 2.23694, 1), "heldFor": round(held * DT_CTRL, 2),
+                         "moved": moved} | \
                         ({"falseSpeeds": n, "blocked": no, "share": round(n / max(n + no, 1), 2)} if fake else {})
     yield from self.let_go()
 
@@ -269,6 +276,8 @@ class LowSpeedTest(SpeedTest):
         return self.machine(False, 0.0, CS)
       if not self.names:
         self.parked["lowSpeed"] = self.verdict()
+        if self.mode == 7:
+          self.passed["lowSpeedAt10"] = self.parked["lowSpeed"]
         self.finish("done", CS)
         return self.machine(False, 0.0, CS)
       self.script = self.one_try(self.names.pop(0))
