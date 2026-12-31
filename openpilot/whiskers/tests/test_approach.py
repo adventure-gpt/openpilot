@@ -212,6 +212,23 @@ class TestStop(unittest.TestCase):
       assert car.t > 25.0 or not car.rule.hold, car.t
     assert stood and car.v == 0.0 and car.rule.hold and 18.0 < car.x < 25.0, car.x
 
+  def test_it_moves_up_late(self):
+    """The model stays for another 20 s after the car ahead has gone. The line is the same then"""
+    car = Car(5.0, ONLY["stop"])
+    while car.t < 50.0:
+      goes = car.t > 32.0
+      gap = 20.3 - car.x + max(car.t - 12.0, 0.0) ** 2
+      x, speeds = (car.v * T + T ** 2 / 2, car.v + T) if goes else plan_to_stop(car.v, 14.3 - car.x)
+      planned = 2.0 if goes else 0.2 if car.t > 12.0 else -car.v ** 2 / (2 * max(14.3 - car.x, 0.5))
+      stays = 12.0 < car.t < 32.0
+      if stays:  # openpilot's own "stand still"
+        car.v = car.a = 0.0
+      leads = ((gap, 2 * max(car.t - 12.0, 0.0)),) if gap < 60.0 else ()
+      car.step(world(car.v, x=x, speeds=speeds, leads=leads, lead_accels=(0.0,) * len(leads), lines=(Line(25.0 - car.x),), reach=1000.0), planned)
+      assert not (stays and car.rule.hold)
+    assert car.v == 0.0 and car.rule.hold and 19.0 < car.x < 25.0, car.x
+    assert min(car.asked[int(33 / DT_MDL):]) > -1.7
+
   def test_far_behind_a_car_at_a_light(self):
     """The model stops 20 m behind the car ahead. That is a queue if the map's light is past that car, and a stop of our own if it is before it, or nowhere"""
     for lines, held in (((Line(66.0, "signal"),), False), ((Line(46.0, "signal"),), True), ((), True)):

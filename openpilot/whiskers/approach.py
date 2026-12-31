@@ -152,7 +152,6 @@ UP_GAS = 1.0             # m/s^2
 UP_BRAKE = 1.0           # m/s^2
 UP_GAIN = 1.5            # 1/s
 UP_LAG = 0.4             # s until the car does what it is asked
-UP_WAITS = 6.0           # s of standing after that car has gone: then it is a stop like any other
 STANDING = 0.3           # m/s, as openpilot's own should_stop: held only from here on, or the brakes would clamp
 STOOD = 0.5              # s of standing without anybody ahead that is a stop as well
 TAP = 1.0                # s, a shorter press of the gas pedal while moving only moves the car up: the stop stays (0000000e, 17:11)...
@@ -467,7 +466,6 @@ class Approach:
     self.known_for = 0.0               # the same, with jumps as large as the camera makes far away
     self.pulling = 0.0                 # s left of setting off behind it
     self.up_to: float | None = None    # on the odometer, where the car stands next: it moves up to a stop sign's line
-    self.up_waits = 0.0                # s that it has stood meanwhile
     self.out: float | None = None      # what cap() asks for, also while it eases off
     self.reason = "nothing"
     self.curve_speed = 0.0
@@ -781,14 +779,9 @@ class Approach:
       sign = min((line.distance for line in self._ahead(w) if line.kind == "stopSign" and line.sure), default=math.inf)
       place = min(sign - SIGN_SHORT, lead[0] + UP_PAST_LEAD)
       self.up_to = self.odometer + place if lead[0] - UP_OVER < sign < UP_WITHIN and place > UP_LEAST else None
-      self.up_waits = 0.0
     if self.up_to is None:
       return None
     left = self.up_to - self.odometer
-    self.up_waits = self.up_waits + self.dt if w.v < STANDING else 0.0
-    if self.up_waits > UP_WAITS:
-      self.up_to = None
-      return None
     if w.v < STANDING and left < 1.0:  # there. With a car still close ahead that isn't the first row yet: it stands again, and ours moves up once more
       if lead is None or lead[0] > LEAD_NEAR_STOP:
         self.up_to, self.holding = None, True
