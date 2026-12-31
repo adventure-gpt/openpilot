@@ -19,7 +19,7 @@ from openpilot.tools.whiskers.lead_scenarios import MPH, Camera, Messages, Scena
 from openpilot.tools.whiskers.sonata_car import FactoryCameraList
 from openpilot.whiskers import second_witness
 from openpilot.whiskers.hard_brake import CONFIRM_FRAMES, HardBrake
-from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, STANDS_FRAMES, witnessed
+from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, STANDS_FRAMES, Rushes, witnessed
 
 V = 20.0
 Point = tuple[float, float, float]  # distance, side (left positive), speed over ground
@@ -309,10 +309,32 @@ class TestAlone(unittest.TestCase):
       drive.step(0.6, (1.45 * gap, 0.0, 21.0), {1: (gap, 0.0, 0.0)}, v=self.V)
     self.assertFalse(witnessed(drive.sm)[0])
 
+  def test_unsure_for_a_moment(self):
+    drive, there = Drive(), []
+    for i, prob in enumerate([0.45] * 16 + [0.3] * 4 + [0.45] * 4 + [0.2]):
+      gap = 100.0 - self.V * DT_MDL * i
+      there.append(drive.step(prob, (1.45 * gap, 0.0, 21.0), {1: (gap, 0.0, 0.0)}, v=self.V).radar)
+    self.assertTrue(all(there[STANDS_FRAMES + 1:-1]))
+    self.assertFalse(there[-1])
+
+  def test_the_models_distance_rushes_to_it(self):
+    """Then it is about that car, and HardBrake needs no 80%"""
+    for name, corrects, expected in (("112 to 80 m in half a second", 45.0, True), ("as fast as we drive", 0.0, False)):
+      with self.subTest(name):
+        drive, rushes = Drive(), Rushes()
+        for i in range(26):
+          gap = 100.0 - self.V * DT_MDL * i
+          drive.step(0.6, (gap + 40.0 - corrects * DT_MDL * max(i - 14, 0), 0.0, 20.0), {1: (gap, 0.0, 0.0)}, v=self.V)
+          rushing = rushes.update(drive.sm)
+        self.assertEqual(rushing, expected)
+        self.assertEqual(witnessed(drive.sm, rushing)[0], expected)
+
   def test_when_it_does_not_count(self):
-    for name, how in (("the radar has the car that the model sees", {"others": {9: (118.0, 0.3, 21.0)}}), ("the model isn't sure", {"prob": 0.45}),
-                      ("as fast as us", {"says": 24.0}), ("far nearer than the model's car", {"further": 2.2}), ("beside the path", {"side": 2.0}),
-                      ("it moves", {"still": 2.5}), ("slowly", {"v": 12.0, "says": 9.0})):
+    for name, how in (("the radar has the car that the model sees", {"others": {9: (118.0, 0.3, 21.0)}}),
+                      ("one drives beyond it, so it is a bridge", {"others": {9: (160.0, 1.0, 25.0)}}),
+                      ("one leaves our lane", {"others": {9: (30.0, 2.0, 24.0)}}), ("the model isn't sure", {"prob": 0.35}), ("as fast as us", {"says": 24.6}),
+                      ("far nearer than the model's car", {"further": 2.2}), ("beside the path", {"side": 2.0}), ("it moves", {"still": 2.5}),
+                      ("slowly", {"v": 12.0, "says": 9.0})):
       with self.subTest(name):
         self.approach(**how)
         self.assertIsNone(self.since)
