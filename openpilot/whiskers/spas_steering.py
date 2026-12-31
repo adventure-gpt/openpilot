@@ -57,6 +57,8 @@ NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doe
 TELL = round(2.0 / DT_CTRL)
 WARN = round(1.0 / DT_CTRL)
 WARN_ABOVE = 2.0                     # m/s
+STRAIGHT_ACCEL = 0.5                 # m/s^2 sideways. Where it is straight, angle steering may begin, and end without a word
+STRAIGHT_ANGLE = 25.0                # degrees of the wheel, a bend of 90 m: for walking pace, where even a tight turn takes little sideways
 
 
 def crc8(data: bytes) -> int:
@@ -135,6 +137,11 @@ class SpasSteering:
 
   # *** the handshake, steering, and the cancel ***
 
+  def may_be_behind(self, CS) -> float:
+    """Degrees that the wheel may be away from the angle asked for"""
+    v = max(CS.vEgoRaw, 1.0)
+    return max(MIN_BEHIND, min(MAX_BEHIND, math.degrees(self.VM_limits.get_steer_from_curvature(BEHIND_ACCEL / v ** 2, v, 0.0))))
+
   def go(self, state: str) -> None:
     self.state, self.since, self.step, self.left, self.behind = state, 0, 0, 0, 0
     if state == "ask":
@@ -165,8 +172,7 @@ class SpasSteering:
     elif self.state in ("ask", "steer") and self.blocked >= MAX_BLOCKED:
       self.said_no("pandaRefused", CS)
 
-    v = max(CS.vEgoRaw, 1.0)
-    may_be_behind = max(MIN_BEHIND, min(MAX_BEHIND, math.degrees(self.VM_limits.get_steer_from_curvature(BEHIND_ACCEL / v ** 2, v, 0.0))))
+    may_be_behind = self.may_be_behind(CS)
     if self.state == "ask":
       self.command = CS.steeringAngleDeg
       self.asked += 1
@@ -211,7 +217,7 @@ class SpasSteering:
 
   @property
   def dropped(self) -> bool:
-    """Angle steering has just ended by itself while rolling. Torque takes over from nothing: the driver is told"""
+    """Angle steering has just ended by itself while rolling, and not on a straight road. Torque takes over from nothing: the driver is told"""
     return self.warn > 0
 
   def lost_control(self, CS) -> list[CanData]:
@@ -251,10 +257,14 @@ class SpasSteering:
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
       want = want and not slow and not self.wait and self.refused < MAX_REFUSED and \
              not CS.gasPressed and CS.vEgo < ASK_BELOW and abs(CS.steeringAngleDeg - target) < 5.0 and \
-             abs(CC.actuators.curvature) * CS.vEgo ** 2 < 0.5
+             abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT_ACCEL
     steered = self.state == "steer"
     sends = self.machine(want, target, CS)
-    if steered and self.state != "steer" and may_steer and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE:
+    # with the wheel near the middle and staying there, torque takes over unnoticed. After a stop that is nearly always so, and "Take Control" at every start
+    # would be a false alarm
+    straight = vp is not None and abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT_ACCEL and abs(target) < STRAIGHT_ANGLE and \
+               abs(target - CS.steeringAngleDeg) < self.may_be_behind(CS)
+    if steered and self.state != "steer" and may_steer and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE and not straight:
       self.warn = WARN               # any end but the driver's
     if self.state == "steer":
       self.by_speed(CS)
