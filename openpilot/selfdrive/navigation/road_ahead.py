@@ -50,7 +50,7 @@ CORNER = 60.0           # degrees at one point of the line: that is one whatever
 CURVE_GAP = 30.0        # meters of straight that still belong to one curve
 TIGHT_SHARE = 0.4       # of a curve's curvature: what bends less, before or behind, allows 1.6 times the speed and is a curve of its own...
 # ...and more of a wide curve's, by its radius: a ramp of 300 m that ends in 150 m was one curve, 39 mph from its beginning instead of 58. A corner's line is
-# too rough for that. On 718 ramps of the map: 3 % take over 2 s less, up to 8 s, and as many as before are above 2.8 m/s2 to the side
+# too rough for that. On 718 ramps of the map: 2.5 % take over 2 s less, up to 8 s, and as many as before are above 2.8 m/s2 to the side
 TIGHT_SHARE_WIDE = ((30.0, 60.0), (TIGHT_SHARE, 0.7))
 LEAD_IN = 15.0          # ...from this many meters on...
 PAST = 10.0             # ...and the tight part goes on for this long: corners are off by some meters, and the car would speed up in them
@@ -518,12 +518,17 @@ def by_radius(curve: Curve, turning_at: np.ndarray, turned: np.ndarray) -> list[
   rough, tight = at[curvature >= TIGHT_SHARE / curve.radius], at[curvature >= share / curve.radius]
   if len(tight) == 0:
     return [curve]
-  start, end = max(float(tight[0]) - STEP - into, curve.start), min(float(tight[-1]) + max(PAST, into), curve.end)
-  # what bends too little for a curve of its own is left out: only what is gentle beside the tight part may be
-  if turn(curve.start, start) * side < PART_HEADING + PART_MARGIN:
-    start = min(start, max(float(rough[0]) - STEP, curve.start))
-  if turn(end, curve.end) * side < PART_HEADING + PART_MARGIN:
-    end = max(end, min(float(rough[-1]) + PAST, curve.end))
+  start, end = max(float(rough[0]) - STEP, curve.start), min(float(rough[-1]) + PAST, curve.end)
+  # The higher share only where the other finds nothing to part, or the easement into the tight bend would count as the gentle one's. And only for enough
+  # of a bend beside the tight part: what bends too little for a curve of its own is left out, and here that isn't gentle
+  if turn(curve.start, start) * side < CURVE_HEADING:
+    later = float(tight[0]) - STEP - into
+    if turn(curve.start, max(later, curve.start)) * side >= PART_HEADING + PART_MARGIN:
+      start = later
+  if turn(end, curve.end) * side < CURVE_HEADING:
+    sooner = float(tight[-1]) + max(PAST, into)
+    if turn(min(sooner, curve.end), curve.end) * side >= PART_HEADING + PART_MARGIN:
+      end = sooner
   before, behind = start - curve.start >= LEAD_IN, curve.end - end >= LEAD_IN
   start, end = start if before else curve.start, end if behind else curve.end
   if not (before or behind) or abs(turn(start, end)) < PART_HEADING + (PART_MARGIN if share > TIGHT_SHARE else 0.0):
