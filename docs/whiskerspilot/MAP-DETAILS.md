@@ -45,6 +45,10 @@ stops and signals, 3,115 addresses, built in 3 s on the desktop. Six smaller sta
 - **How far the map answers** (`reach`): no curve within it means a straight road, beyond it the map says nothing.
 - **Curves** are worked out from the road's line: radius, where it starts and ends, how far it turns. Gentler than a 600 m radius or less than 15° in all is not
   listed. The estimate is from a line of straight pieces: exact for evenly spaced points on a circle, rougher where the map has few points.
+  What bends less than 0.4 times as much before or behind the tight part is a curve of its own. Until 2026-12-31 a road that drifts to the left before its left
+  corner was one curve with the corner's radius, and the car would have been at 16 mph up to 95 m before the corner. On 152 recorded miles the curves cost
+  116 s against the driver instead of 180, on 28,000 km of made-up ways over the map a fifth less. A corner of 60° at one point of the line is one, whatever is
+  drawn beside it: one in sixty was taken for a bend of 40 m and more.
 
 Nothing is sent (the message is not valid) without a details file for the place, a GPS fix within 20 m, a course, and a road under the car.
 
