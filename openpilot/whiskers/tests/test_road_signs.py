@@ -1016,6 +1016,30 @@ class TestStopLine(unittest.TestCase):
       with self.subTest(name):
         self.assertIsNone(self.find(paint))
 
+  def test_a_seam_is_no_line(self):
+    """0000003d 1:21: a bright edge between new asphalt in the sun and old in the shade, as bright as paint"""
+    eye = Eye(cx=964)
+
+    def seam(x, y):
+      return np.where(x < 11.0, 0.45, 0.0) + 0.45 * ((x > 10.6) & (x < 11.0))
+
+    road = stop_line.from_above(self.picture(eye, seam), self.FIRST, eye, np.zeros_like)
+    self.assertIsNone(stop_line.find(road))
+    self.assertAlmostEqual(stop_line.find(road, sure=False), 10.6, delta=0.35)
+
+  def test_shown(self):
+    eye = Eye(cx=964)
+
+    def above(picture):
+      return stop_line.shown(stop_line.from_above(picture, self.FIRST, eye, np.zeros_like))
+
+    plain = self.picture(eye, lambda x, y: 0 * x)
+    near, far = above(plain)
+    self.assertLess(near, 7.7)
+    self.assertGreater(far, 14.0)
+    self.assertEqual(above(plain // 4), (0.0, 0.0), "night")
+    self.assertEqual(above(self.picture(eye, lambda x, y: 1.0 * (np.sin(9 * y) > 0))), (0.0, 0.0), "shadows")
+
   def test_only_nearer(self):
     """The line moves a stop nearer, never farther, and makes none"""
     for paint, place in ((None, 198.0), (194.0, 194.0 - rs.BUMPER), (204.0, 198.0), (170.0, 198.0)):
@@ -1032,6 +1056,10 @@ class TestStopLine(unittest.TestCase):
     self.assertEqual({s.action for s in road.stops.update(road.at, road.time)}, {"nothing"})
 
   def test_two_looks(self):
+    line = stop_line.StopLine()
+    for at, sure in ((100.0, True), (101.0, False), (102.0, True), (103.0, False), (104.0, False)):  # 0000003d 1:21, a seam
+      line.look(112.0 - at, at, sure)
+    self.assertIsNone(line.place)
     line = stop_line.StopLine()
     line.look(12.0, 100.0)
     self.assertIsNone(line.place)
