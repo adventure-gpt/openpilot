@@ -89,6 +89,9 @@ FEATURES: tuple[Feature, ...] = (
     "On the highway the car speeds up toward the average speed of the car ahead, instead of following every little change with the gas and then the " +
     "brake. It only ever gives less gas, and never brakes less. It lets go when that car really drives off, and when you signal."),
     default=True, next_drive=True),
+  Feature("WhiskersHillSpeed", Place.DRIVING, tr_noop("Steady Speed on Hills"), tr_noop(
+    "Gives gas as soon as a rise begins, and takes it back as it ends. The car does that by itself, but about a second late, and loses or gains a few " +
+    "mph on hilly roads. It never makes firm braking weaker. Needs WhiskersPilot's gas and brake."), default=True, next_drive=True),
   Feature("WhiskersCalmModel", Place.DRIVING, tr_noop("Fewer False Slowdowns"), tr_noop(
     "When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only " +
     "lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on " +

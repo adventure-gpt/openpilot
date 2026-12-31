@@ -560,3 +560,14 @@ The 60 recorded cars ahead, followed by the real planner in `lead_scenarios.simu
 | From 60 to 64 mph | 6 s, 2.0 s | 14 s, 2.4 s |
 
 **Not driven yet.** The driving model's own wish isn't in that simulation. A little more room behind cars may bring a few more cut-ins.
+
+## Steady speed on hills (2026-12-31)
+
+On 0x3a he was 2 to 4 mph under the set speed on hills. The car finds the gas for a slope by itself, but about 1.2 s late: over twelve drives, what it did besides the request was 1.2 s times
+the change of the slope per second (fitted on three of them), and next to nothing on a steady slope. **Steady Speed on Hills** (`hill_speed.py`, on by default) asks for that much while the slope changes,
+0.5 m/s² at most, 80 % of what was measured, and never makes firm braking weaker.
+
+More than 0.25 m/s² off the request, worked out from the recordings: 0x3a 20 → 6 % of the time, 0f 20 → 5, 0c 13 → 4, 07 10 → 3, 0e 9 → 4, the highway drives 1 or less before and after.
+In the closed loop with the measured lateness, the most above the set speed: 0c 10:00 2.7 → 0.5 mph, 0x3a 8:20 1.4 → 0.4. How far it is below it on a climb changes less: there the driving model asks for little.
+
+**Not driven yet.** The closed loop takes the car's lateness from the same measurement that the rule is made for, so it can't show that this is right for a slope or a speed that wasn't recorded.
