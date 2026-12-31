@@ -56,7 +56,7 @@ Why not all by itself: measured with the route model on recorded pictures of fiv
 | Told to turn (Try Tight Turns) | **0 of 9** | runs wide, or cuts the corner |
 | Told only once it rolls with 6 mph | 0 of 9 | the same |
 | He does the first 35 degrees and lets go, with the real code | 4 of 8 | three turned 35 degrees too far |
-| **He does the first 50 degrees and lets go, with the real code** | **6 of 6** | 0.2 to 2.7 m |
+| **He does the first 50 degrees and lets go, with the real code** | **6 of 6**, and 9 of 9 with the 0.2 seconds | 0.2 to 2.7 m, and 0.2 to 1.3 m |
 
 Why half of it and not a third: after he lets go nobody steers for a moment, the wheel goes back, the car runs wide, and the model then makes too much of it. In a simulation without
 that moment a third looked like enough (8 of 9). Why 0.2 seconds: in the corners that he drove himself his longest gap between two grips was 0.16 seconds.
