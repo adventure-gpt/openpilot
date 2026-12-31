@@ -78,7 +78,7 @@ why = "whether a result was luck: three cars that brake and steer a little diffe
 [[batch]]
 name = "goes-on"
 sim = "suite openpilot/tools/whiskers/worldsim/goes_on.toml"
-why = "sets off at a stop sign with a short press of the gas: it must not stop again past the line. Read whether it stands at the end, the verdict says pass"
+why = "sets off at a stop sign with a short press of the gas: it must not stop again past the line"
 
 [[batch]]
 name = "second-sign-snow"

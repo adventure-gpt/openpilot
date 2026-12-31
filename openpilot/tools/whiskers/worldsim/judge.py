@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 import numpy as np
 
@@ -36,6 +37,7 @@ TURNED_OFF = 35.0     # degrees within 20 m after a recorded stop, or around a p
 TURNED_AWAY = "the driver turned off"
 MISSED = ("ran", "rolled", "ran red")
 LINE_BEFORE, LINE_PAST = 8.0, 1.0  # m around the line where a stop counts
+SAME_JUNCTION = 15.0  # m past the line
 FAR_OFF = (1.5, 2.5)  # m beside the recorded path: from here the picture is doubtful, and from here worthless
 HARD, GENTLE = 3.5, 2.5
 SCARE = 1.5           # s to a collision
@@ -195,6 +197,10 @@ def judge(scenario: Scenario, rows: list[Row], events: list[Event], lines: list[
     drawn = line.get("only_drawn", False)
     missed: list[str] = []
     stops.append(_stop(line, t, v, s + FRONT, missed, float(t[-1]) + dt))
+    if line["kind"] == "stop-sign" and stops[-1]["result"] == "stopped":
+      again = _stands_again(line["s"] - s - FRONT, v, gap, dt)
+      if again is not None:
+        why.append(f"stopped again {again:.1f} m past the stop sign it had stopped at")
     if turned and missed:
       doubts.append(f"{missed[0]}, but the driver turned off there")
     elif drawn and stops[-1]["result"] in MISSED:
@@ -354,6 +360,15 @@ def _stop(line: dict, t: np.ndarray, v: np.ndarray, front: np.ndarray, why: list
       if v[-1] < STOOD and waited > 6:
         why.append(f"still stands {waited:.0f} s after the light turned green")
   return out
+
+
+def _stands_again(to_line: np.ndarray, v: np.ndarray, gap: np.ndarray, dt: float) -> float | None:
+  """How far past the line it stands a second time, for nothing. Creeping up to the line in two steps is fine, and so is a car right ahead."""
+  stands = [(x, y) for x, y in _runs(v < STOOD) if (y - x) * dt > 1.0]
+  for (first, _), (x, _) in pairwise(stands):
+    if -SAME_JUNCTION < to_line[x] < -0.1 and to_line[first] - to_line[x] > 1.0 and not gap[x] < 10.0:
+      return -float(to_line[x])
+  return None
 
 
 def _seen(rows: list[Row]) -> dict | None:

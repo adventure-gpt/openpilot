@@ -325,6 +325,20 @@ class TestVerdicts(unittest.TestCase):
     self.assertEqual((ran["verdict"], ran["metrics"]["stops"][0]["result"]), ("fail", "ran"))
     self.assertTrue(j.incident(ran))
 
+  def test_a_second_stop_past_the_sign(self):
+    """home16, 2026-12-31: a short press of the gas, and it stood again in the junction. The verdict said pass."""
+    def drives(second: float, stays: float):  # stands 4 m before the line from 5 s on, sets off at 10 s and stands again `second` m farther
+      way = np.interp(np.arange(500) * DT, [0, 5, 10, 14, 14 + stays, 25 + stays], [0, 50, 50, 50 + second, 50 + second, 110 + second])
+      speed = np.gradient(way, DT)
+      return {"v": lambda t: float(speed[min(round(t / DT), 499)]), "s": lambda t: float(way[min(round(t / DT), 499)])}
+    sign = self.sign(54.0 + j.FRONT)
+    r = verdict(drive(500, **drives(6.0, 99.0)), lines=[sign])
+    self.assertEqual((r["verdict"], r["metrics"]["stops"][0]["result"]), ("fail", "stopped"))
+    self.assertIn("stopped again 2.0 m past", r["why"][0])
+    self.assertEqual(verdict(drive(500, **drives(3.0, 5.0)), lines=[sign])["verdict"], "pass", "it creeps up to the line")
+    self.assertEqual(verdict(drive(500, **drives(40.0, 99.0)), lines=[sign])["verdict"], "pass", "that is another place")
+    self.assertEqual(verdict(drive(500, gap=lambda t: 4.0, gap_name="car", **drives(6.0, 99.0)), lines=[sign])["verdict"], "pass", "a car ahead")
+
   def test_a_run_that_ends_on_the_way_to_the_sign_proves_nothing(self):
     r = verdict(drive(), lines=[self.sign(230.0)])  # until 2026-12-31 this passed, and a batch of stop signs looked good that was never driven to its end
     self.assertEqual((r["verdict"], r["metrics"]["stops"][0]["result"]), ("doubtful", "not reached"))
