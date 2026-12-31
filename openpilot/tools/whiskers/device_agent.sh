@@ -126,7 +126,36 @@ begin() {  # <command> [arguments], called over SSH
 
 # *** WhiskersPilot itself ***
 
-parked() { [ "$(get IsOffroad)" != 0 ]; }
+car_off() { [ "$(get IsOffroad)" != 0 ]; }
+
+# The engine may run, so that the battery lasts: the car itself says for 3 s that it is in Park, stands, and has no cruise control on.
+# No word from the car, or too little, is a no
+idling_in_park() {
+  ( environment; timeout 20 python - ) <<'EOF'
+import sys
+import time
+
+import openpilot.cereal.messaging as messaging
+
+LOOK, ENOUGH, STANDS = 3, 50, 0.1  # s, messages of about 300, m/s
+sm = messaging.SubMaster(["carState"])
+seen, end = 0, time.monotonic() + LOOK
+while time.monotonic() < end:
+  sm.update(200)
+  if sm.updated["carState"]:
+    CS, seen = sm["carState"], seen + 1
+    if not CS.canValid or str(CS.gearShifter) != "park" or not abs(CS.vEgo) < STANDS or CS.cruiseState.enabled:
+      sys.exit(f"gear {CS.gearShifter}, {CS.vEgo:.1f} m/s, cruise control {'on' if CS.cruiseState.enabled else 'off'}" +
+               ("" if CS.canValid else ", and the car's messages aren't valid"))
+if seen < ENOUGH:
+  sys.exit(f"only {seen} messages from the car in {LOOK} s")
+print("the car is on, stands in Park")
+EOF
+}
+
+parked() { car_off || idling_in_park; }
+
+must_be_parked() { parked || die "the car is on, and doesn't stand in Park"; }
 
 radar_safe() {  # <version>. With its object reports on, the radar must not meet a version that can't ignore them: it would follow and brake on them
   [ "$(get WhiskersIgnoreRadarPoints)" != 1 ] || grep -qs WhiskersIgnoreRadarPoints "$1/openpilot/common/params_keys.h" ||
@@ -141,8 +170,9 @@ route_lanes_safe() {  # for the version in $INSTALL, before it starts
   say "lane changes for the route are off now: this version does them without the driver's nudge"
 }
 
-# the car is on and WhiskersPilot may be driving it. Without its manager nothing drives, and IsOffroad only says how it was when that ended
-in_use() { ! parked && pgrep -f 'manager\.py' > /dev/null; }
+# The car is on and WhiskersPilot may be driving it. Park doesn't count here: this is asked at a moment that nobody chose, and he may be about to drive.
+# Without its manager nothing drives, and IsOffroad only says how it was when that ended
+in_use() { ! car_off && pgrep -f 'manager\.py' > /dev/null; }
 
 stop_openpilot() {
   say "stopping WhiskersPilot"
@@ -314,7 +344,7 @@ place() {  # <version>
 }
 
 activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
-  parked || die "the car is on"
+  must_be_parked
   save_access
   rm -rf "$PREVIOUS" "$DEV/previous_params" "$FAILED"
   cp -aL "$PARAMS/d" "$DEV/previous_params"
@@ -323,6 +353,7 @@ activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
   if online; then touch "$DEV/was_online"; else rm -f "$DEV/was_online"; fi
   sync
 
+  must_be_parked  # again: the copies above take a while
   ACTIVATING=1
   stop_openpilot
   echo 0 > "$TRIAL"
@@ -503,7 +534,7 @@ watch() {
 # *** commands ***
 
 deploy() {  # <ref> <fresh> <reset> <keep settings> <erase recordings and maps> <reboot>
-  parked || die "the car is on"
+  must_be_parked
   [ "$(df --output=avail -k "$DATA" | tail -n 1)" -gt $(( 5 * 1024 * 1024 )) ] || die "less than 5 GB free"
   wait_for_clock
   fetch "$1" "$2"
@@ -512,7 +543,7 @@ deploy() {  # <ref> <fresh> <reset> <keep settings> <erase recordings and maps> 
 }
 
 rollback() {  # <with the settings from before>
-  parked || die "the car is on"
+  must_be_parked
   [ -d "$PREVIOUS" ] || die "there is no previous version"
   radar_safe "$PREVIOUS"
   save_access
@@ -545,7 +576,7 @@ rollback() {  # <with the settings from before>
 }
 
 restart() {
-  parked || die "the car is on"
+  must_be_parked
   say "restarting WhiskersPilot"
   git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
   sudo systemctl stop comma

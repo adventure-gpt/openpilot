@@ -27,8 +27,9 @@ STAND_INS = {
   "systemd-run": 'echo "systemd-run $*" >> "$WHISKERS_ROOT/calls"',
   # fails as mount does if one of the folders isn't there
   "unshare": '[ -d "$8" ] && [ -d "$9" ] || exit 32\necho build >> "$WHISKERS_ROOT/calls"\nexit "$(cat "$WHISKERS_ROOT/build_result")"',
-  # one line for each health check, the other scripts do nothing
-  "python": 'grep -q STEADY || exit 0; read -r result < "$WHISKERS_ROOT/health"; sed -i 1d "$WHISKERS_ROOT/health"; exit "$result"',
+  # one line for each health check and for each look at the car, the other scripts do nothing
+  "python": """case "$(cat)" in *STEADY*) of=health ;; *gearShifter*) of=in_park ;; *) exit 0 ;; esac
+read -r result < "$WHISKERS_ROOT/$of"; sed -i 1d "$WHISKERS_ROOT/$of"; exit "${result:-1}" """,
   "tmux": "echo the screen",
   "pgrep": '[ -e "$WHISKERS_ROOT/manager" ]',
   "ip": 'cat "$WHISKERS_ROOT/route" 2>/dev/null || true',  # the default route, if there is one
@@ -59,6 +60,7 @@ class Agent(unittest.TestCase):
     (self.root / "VERSION").write_text("20.8\n")
     self.build_result(0)
     self.health(0, 0, 0)
+    self.in_park()
 
     self.git("init", "-q", "-b", "whiskerspilot")
     self.first = self.commit("first")
@@ -90,6 +92,13 @@ class Agent(unittest.TestCase):
 
   def health(self, *codes):
     (self.root / "health").write_text("".join(f"{c}\n" for c in codes))
+
+  def in_park(self, *codes):
+    """What each look at the car says while it is on, 0 for standing in Park. After the last one, and without any: not in Park"""
+    (self.root / "in_park").write_text("".join(f"{c}\n" for c in codes))
+
+  def looks_left(self):
+    return len((self.root / "in_park").read_text().split())
 
   def agent(self, *args):
     env = {**os.environ, "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "WHISKERS_ROOT": str(self.root), "WHISKERS_URL": f"file://{self.origin}",
@@ -206,7 +215,36 @@ class TestDeploy(Agent):
     self.deploy(ok=False)
     self.job("rollback", "0", ok=False)
     self.job("restart", ok=False)
-    assert self.state() == "failed: the car is on" and "systemctl stop" not in self.calls() and self.runs() == self.first
+    assert self.state() == "failed: the car is on, and doesn't stand in Park" and "systemctl stop" not in self.calls() and self.runs() == self.first
+
+  def test_with_the_engine_running_in_park(self):
+    self.param("IsOffroad").write_text("0")
+    second = self.commit("second")
+    self.in_park(0, 0, 0)
+    self.deploy()
+    assert self.runs() == second and self.looks_left() == 0, "at the start, after the build, and right before the swap"
+    assert self.start() and self.watch() == 0 and self.state() == "ok"
+    self.in_park(0)
+    self.job("restart")
+    assert self.state() == "ok" and self.looks_left() == 0
+    self.in_park(0)
+    self.job("rollback", "0")
+    assert self.runs() == self.first and self.state() == "ok" and self.looks_left() == 0
+
+  def test_out_of_park_before_the_swap(self):
+    self.param("IsOffroad").write_text("0")
+    self.commit("second")
+    for looks in ((0, 1), (0, 0, 1)):
+      self.in_park(*looks)
+      self.deploy(ok=False)
+      assert "build" in self.calls() and "systemctl stop" not in self.calls() and self.runs() == self.first, looks
+      assert self.state() == "failed: the car is on, and doesn't stand in Park" and not (self.dev / "trial").exists()
+
+  def test_off_is_enough(self):
+    self.commit("second")
+    self.in_park(1, 1, 1)
+    self.deploy()
+    assert self.looks_left() == 3, "the car has nothing to say while it is off"
 
   def test_other_operating_system(self):
     """It would start the download from comma's server on the next start."""
@@ -300,6 +338,7 @@ class TestTrial(Agent):
     """The watch of a new version while the car is on. Returns the thread, once the watch has found something and waits"""
     (self.root / "calls").write_text("")
     self.param("IsOffroad").write_bytes(b"0")
+    self.in_park(*[0] * 50)  # standing in Park isn't enough here: he may be about to drive
     self.health(*health)
     watch = threading.Thread(target=self.watch)
     watch.start()
@@ -621,6 +660,69 @@ class TestHealthCheck(OpenpilotTestCase):
       env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"}
       p = subprocess.run([sys.executable, "-", "abc"], input=self.code, capture_output=True, text=True, timeout=30, env=env)
     assert p.returncode != 0 and "WhiskersPilot doesn't start" in p.stderr
+
+
+class TestInPark(OpenpilotTestCase):
+  """The real look at the car, against a pretend one."""
+
+  def setUp(self):
+    super().setUp()
+    code = re.search(r"^idling_in_park\(\).*?<<'EOF'\n(.*?)^EOF$", device.AGENT.read_text(), re.M | re.S)
+    assert code is not None
+    self.code = code[1]
+
+  def _look(self, then=None, silent=False, **values):
+    """then: values after half of the look. Returns whether it stands in Park, and what was said"""
+    pm = messaging.PubMaster(["carState"])
+    end, looking = threading.Event(), threading.Event()
+    code = self.code.replace("seen, end = 0,", "print('looking', flush=True)\nseen, end = 0,")
+    assert code != self.code
+
+    def car():
+      since = None
+      while not end.wait(0.01):
+        if looking.is_set():
+          since = since or time.monotonic()
+        now = values | then if then and since and time.monotonic() - since > 1.5 else values
+        msg = messaging.new_message("carState", valid=True)
+        CS = msg.carState
+        CS.gearShifter, CS.vEgo, CS.canValid = now.get("gear", "park"), now.get("speed", 0.), now.get("valid", True)
+        CS.cruiseState.enabled = now.get("cruise", False)
+        pm.send("carState", msg)
+    thread = threading.Thread(target=car)
+    if not silent:
+      thread.start()
+    try:
+      with subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as p:
+        assert p.stdout is not None
+        first = p.stdout.readline()
+        looking.set()
+        rest = p.stdout.read()
+      assert first == "looking\n", first + rest
+      return p.returncode == 0, rest
+    finally:
+      end.set()
+      if not silent:
+        thread.join()
+
+  def test_in_park(self):
+    for speed in (0., 0.05):  # it isn't always exactly 0
+      ok, said = self._look(speed=speed)
+      assert ok and "stands in Park" in said, said
+
+  def test_anything_else(self):
+    for values in ({"gear": "drive"}, {"gear": "reverse"}, {"gear": "neutral"}, {"gear": "unknown"}, {"speed": 0.2}, {"speed": -0.2},
+                   {"speed": float("nan")}, {"cruise": True}, {"valid": False}):
+      ok, said = self._look(**values)
+      assert not ok and "gear" in said, (values, said)
+
+  def test_shifts_while_it_looks(self):
+    ok, said = self._look(then={"gear": "drive"})
+    assert not ok and "gear drive" in said, said
+
+  def test_no_word_from_the_car(self):
+    ok, said = self._look(silent=True)
+    assert not ok and "only 0 messages" in said, said
 
 
 class TestPC(unittest.TestCase):

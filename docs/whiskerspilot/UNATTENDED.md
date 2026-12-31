@@ -43,9 +43,14 @@ the key `.ssh\whiskerspilot_3x` in the Windows user folder. Address and host key
    the old version and its settings **by itself**, also when the connection to the PC is gone, when the new version keeps restarting the device
    (after three starts), or after a power cut in the middle of the swap.
 
-Settings, recordings, maps, Wi-Fi and SSH stay as they are. It refuses to do anything while the car is on. It also refuses a version that needs
+Settings, recordings, maps, Wi-Fi and SSH stay as they are. It refuses a version that needs
 another version of the operating system (AGNOS), because that download exists only on comma's server and is the operator's decision:
 [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
+
+**The car has to be off, or stand in Park. The engine may run**, so that the battery lasts. With the car on, the 3X listens to it for 3 seconds: Park,
+standing still and no cruise control, or it refuses. `deploy` looks at the start, after the build, and once more right before it stops WhiskersPilot;
+`rollback` and `restart` look once. Stay in Park until it says `ok`: WhiskersPilot is gone for a moment. Going back by itself (step 4) still waits until
+the car is off.
 
 **Automatic updates.** After `deploy` of a branch, the 3X keeps following that branch as usual. After a rollback, or after deploying a single
 commit, they are held (the `DisableUpdates` setting), or the updater would bring back the version that was just left. The next `deploy` of a

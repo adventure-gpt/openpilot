@@ -11,6 +11,7 @@
   python openpilot/tools/whiskers/device.py reset                     clean reinstall with fresh settings, keeping Wi-Fi and SSH
   python openpilot/tools/whiskers/device.py provision                 install on a device that is still in setup, once it is on Wi-Fi
 
+The car has to be off, or stand in Park; the engine may run.
 A new version is built while the installed one keeps running, and goes back by itself if it doesn't run. docs/whiskerspilot/UNATTENDED.md has
 the details. Works from Windows and Linux and needs only Python and ssh.
 """
