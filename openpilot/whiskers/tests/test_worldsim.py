@@ -967,6 +967,22 @@ class TestPictures(unittest.TestCase):
     dazzled = shapes.draw(empty, NARROW, [shapes.Placed(shapes.car(), 40.0, 0.0, CAMERA_HEIGHT, math.pi, 0.0)], world.light)[0][0].max()
     self.assertGreater(dazzled, by_day)
 
+  def test_a_recorded_day_as_a_night(self):
+    """The road gets darker the farther it is, the sky black. A lit red lamp stays, and paint throws our light back."""
+    from openpilot.tools.whiskers.worldsim import recorded, shapes
+    from openpilot.tools.whiskers.worldsim.space import to_yuv
+    world = object.__new__(recorded.RecordedWorld)
+    world.rec, world.j, world.light, world.beams = SimpleNamespace(rows={"height": np.array([1.3])}), 0, shapes.Light(headlights=True), {}
+    day = np.full((NARROW.height, NARROW.width, 3), 130, dtype=np.uint8)
+    day[200:206, 250:262] = 230  # paint
+    day[60:72, 300:312] = (250, 40, 40)  # a lamp over the road
+    before = to_yuv(day)
+    y = world._night(before, NARROW)[0].astype(float)
+    self.assertLess(y[:40].mean(), 30)
+    self.assertGreater(y[-20:, 200:300].mean(), 1.5 * y[NARROW.horizon + 6:NARROW.horizon + 10, 200:300].mean())
+    self.assertGreater(y[202, 252:260].mean(), y[202, 280:300].mean() + 60)
+    self.assertAlmostEqual(y[64:68, 304:308].mean(), before[0][64:68, 304:308].mean(), delta=8)
+
   def test_snow(self):
     """Falling, the lines stay in sight. On a covered road there are none, only wheel tracks, and beside it all is as white."""
     from openpilot.tools.whiskers.worldsim.made import MadeWorld
