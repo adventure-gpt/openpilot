@@ -25,6 +25,8 @@ from openpilot.common.realtime import DT_CTRL
 V_SOFT = 2.0            # m/s, below this the last part of a stop begins
 CAP_BP = [0.0, 0.5, V_SOFT]
 CAP_V = [0.4, 0.5, 2.0]  # m/s^2 of braking allowed at these speeds
+BRAKES_LATE = 0.35      # s until the car does what was asked. So the letting off goes by the speed it will have then, or it always comes that much too late:
+# 0000003d 6:24, 2026-12-31, asked for 0.5 at 0.5 m/s and the car still slowed down with 1.1
 STOPPED = 0.05          # m/s
 MOVING = 3.0            # m/s, above this the stop is over and the next one starts from nothing
 FLICKER_SPEED = 0.35    # m/s. The plan's stop goes off and on again while the car comes to rest, in 4 of 5 stops: 0.05 to 0.6 s long, and the brakes let go
@@ -38,10 +40,13 @@ HARD = 2.0              # m/s^2 of braking from which on nothing is changed...
 HARD_TO_THE_END = 3.0
 BUILD = 2.0             # m/s^3, braking builds no faster than this below V_SOFT, and no faster than HOLD_BUILD once standing
 HOLD_BUILD = 1.5        # m/s^3
-RELEASE_BACK = 3.0      # m/s^3 to get back to the request once the softening has to end
+RELEASE_BACK = 3.0      # m/s^3, letting off goes no faster than this while it rolls in
+BACK = 1.0              # m/s^3 to get back to the request once the softening has to end. With 3 it bit just as the car stopped
 START_JERK = 1.5        # m/s^3, unless the driving mode's setting for pulling off says otherwise (driving_mode.py)
 START_SPEED = 5.0       # m/s
-MAX_EXTRA = 0.25        # m that the softening may add to the stop, by its own count
+MAX_EXTRA = 0.25        # m that the softening may add to the stop, by its own count. Then it lets off no further, but doesn't brake harder again either:
+# that came just as the car stopped, and was the jolt
+MOST_EXTRA = 0.5        # m, and from here on the request is passed through
 MAX_SOFT_TIME = 3.0     # s of softening in one stop
 ROLL_FROM = 0.6         # m/s, slower than this the car may roll in without being told to stop
 STANDS = 0.07           # m/s. The reading falls behind: 0.10 to 0.15 in most stops when the body had come to rest, 0.07 some 0.2 s later
@@ -69,6 +74,7 @@ class SmoothStops:
   def reset(self) -> None:
     self.out: float | None = None  # the last request; None: nothing to be smooth against yet
     self.extra_speed = self.extra = self.soft_time = 0.0  # what the softening has cost, m/s and m
+    self.enough = False  # lets off no further in this stop
     self.off = False    # for the rest of this stop
     self.urgent = False  # the same, for the limo stop
     self.held = False   # it has come to a stop
@@ -85,7 +91,7 @@ class SmoothStops:
 
   def _new_stop(self) -> None:
     self.extra_speed = self.extra = self.soft_time = 0.0
-    self.off = self.urgent = self.held = False
+    self.enough = self.off = self.urgent = self.held = False
 
   def _halts(self, v_ego: float, stopping: bool, planned: float, lead_goes: bool) -> bool:
     """Whether the car is coming to rest, over a flicker of the plan"""
@@ -109,17 +115,24 @@ class SmoothStops:
                 v_ego > self.slowest + ROLL_GAINS or uphill
     return not self.told
 
+  @staticmethod
+  def _cap(v_ego: float, last: float) -> float:
+    """The braking allowed now, m/s^2: that of the speed when the brakes have followed. last: the braking asked for until then, negative"""
+    return float(np.interp(v_ego + min(last, 0.0) * BRAKES_LATE, CAP_BP, CAP_V))
+
   def _softened(self, v_ego: float, wanted: float, last: float) -> float:
     """The braking to ask for in the last meters, never more braking than wanted and never more than the budget allows"""
     if self.off:
-      return max(wanted, last - RELEASE_BACK * self.dt)
-    out = max(wanted, -float(np.interp(v_ego, CAP_BP, CAP_V)), last - BUILD * self.dt)
+      return max(wanted, last - BACK * self.dt)
+    light = -self._cap(v_ego, last)
+    out = max(wanted, min(light, last) if self.enough else light, last - BUILD * self.dt)
     self.extra_speed += (out - wanted) * self.dt
     self.extra += self.extra_speed * self.dt
     self.soft_time += self.dt * (out > wanted)
     # what is owed already, plus what the extra speed still adds until the car stands
-    if self.extra + self.extra_speed * v_ego / max(-wanted, 0.3) >= MAX_EXTRA or self.soft_time >= MAX_SOFT_TIME:
-      self.off = True
+    extra = self.extra + self.extra_speed * v_ego / max(-wanted, 0.3)
+    self.enough |= extra >= MAX_EXTRA
+    self.off = extra >= MOST_EXTRA or self.soft_time >= MAX_SOFT_TIME
     return out
 
   def update(self, v_ego: float, wanted: float, planned: float, fcw: bool, close: bool, start_jerk: float = START_JERK,

@@ -13,6 +13,8 @@ a median of 0.6 m/s² of braking, and one in ten at 0.8 or more.
 With the setting on, three things change in the request that goes to the car (`openpilot/whiskers/smooth_stops.py`, run by controlsd):
 
 - **Below 2 m/s (4.5 mph)** the braking is let off toward 0.4 m/s² as the car comes to a stop.
+  Since 2026-12-31 it goes by the speed the car will have 0.35 s later, because the brakes follow that late: 0.15 s of delay and a lag of 0.35 s, fitted to 17 stops of seven
+  recorded drives (rms 0.17 m/s²; 0.29 without lateness). At 0000003d 6:24 it asked for 0.5 at 1 mph and the car still slowed down with 1.1.
 - **Braking builds gradually** in those last meters, so letting off isn't followed by a second lurch. Once standing, the brakes build up to what
   holds the car.
 - **Starting off** behind a car, the push builds at 2.5 m/s³ at most in Normal and 3.5 in Aggressive mode (1.5 before 2026-12-29, and with Pulling Off on Calm). This never brakes less, it only accelerates a little later.
@@ -40,8 +42,9 @@ as before. Never driven.
 
 ## What it costs
 
-Letting off lengthens the stop. The shaper counts what it adds, including what is still to come at the current speed, and stops softening at
-0.25 m. The test (`test_smooth_stops.py`) runs the real planner and control loop against the simulated car in 14 kinds of stop, with and without
+Letting off lengthens the stop. The shaper counts what it adds, including what is still to come at the current speed. At 0.25 m it lets off no further and holds the braking
+it has; at 0.5 m by its own count, or after 3 s, it goes back to the request, by 1 m/s³. Until 2026-12-31 it went back at 0.25 m, by 3 m/s³: the brakes came back just as the car
+stopped. Ten recorded stops replayed with the measured brakes: see the branch's report. The test (`test_smooth_stops.py`) runs the real planner and control loop against the simulated car in 14 kinds of stop, with and without
 radar reports, and requires under 0.5 m extra and no new or harder hit.
 
 The simulated car's brakes (0.1 s delay, 0.4 s lag) are close to the fit to public Sonata drives made on branch `whiskerspilot-simcar`
@@ -51,4 +54,4 @@ The simulated car's brakes (0.1 s delay, 0.4 s lag) are close to the fit to publ
 
 - Whether it feels better. That is taste: compare it with Settings, Blind Comparison, once that offers stops.
 - Whether it comes to rest gently without the stop message, and whether that message is still felt once it stands.
-- Stops on a slope. The softening ends by itself after 3 s or 0.25 m, so a car that doesn't stop downhill gets the full request again.
+- Stops on a slope. The softening ends by itself after 3 s or 0.5 m, so a car that doesn't stop downhill gets the full request again.
