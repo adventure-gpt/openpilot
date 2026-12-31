@@ -1,17 +1,16 @@
-"""Does the 2020 Sonata's power steering react to parking steering messages (SPAS11)? One test of a parked car (WhiskersPilot), in a TEST VERSION ONLY,
-never merged into a version for driving.
+"""Does the 2020 Sonata's power steering turn the wheel to an angle asked for with parking steering messages (SPAS11)? One test of a parked car
+(WhiskersPilot), in a TEST VERSION ONLY, never merged into a version for driving.
 
-The param WhiskersSpasTest is set over SSH while the car is off, and goes away when it is switched off again. Then, with the engine on: lever in Park,
-parking brake on, seat belt on, doors closed, foot on the brake, hands off the wheel. After three seconds of that it goes by itself and takes about
-half a minute.
+The param WhiskersSpasTest is set over SSH while the car is off, and goes away when it is switched off again. Then, with the engine on: wheel about
+straight, lever in Park, parking brake on, seat belt on, doors closed, foot on the brake, hands off the wheel. After three seconds of that it goes by itself
+and takes at most 17 seconds.
 
-For each way to compute the checksum it sends the idle states 0, 1 and 2 with the angle that the wheel already has. Only if the power steering answers with
-state 2 or higher does it go on through the handshake (3, 4, 5), still with that same angle, so the wheel has no reason to move, and then cancels (7).
-The first fault, warning light, movement or motor output ends the test for good. If a condition is lost, it stops sending, and starts over when all is there
-again.
+It goes through the handshake that worked on 2026-12-31 (0, 3, 4, 5) with the angle that the wheel already has, asks for 4 degrees more, slowly and never
+more than 1.5 degrees ahead of the wheel, then for the starting angle again, and cancels (7). A wheel 5 degrees from the start ends it.
+A fault, a warning light, too much motor output, a hand on the wheel or a foot off the brake ends it for good: it cancels, then is silent.
 
-panda checks the same by itself (HyundaiSafetyFlags.SPAS_TEST): Park, no wheel turning, foot on the brake, controls off, the angle within 2 degrees of the
-wheel's, and states 3 to 5 only after the power steering said it is ready.
+panda checks by itself (HyundaiSafetyFlags.SPAS_TEST): Park, no wheel turning, foot on the brake, controls off, the angle within 2 degrees of the
+wheel's, and states 3 to 5 only after the power steering said it is ready. The 5 degrees in all are checked only here.
 """
 from opendbc.car.can_definitions import CanData
 from opendbc.car.hyundai.values import allow_spas_test
@@ -24,16 +23,24 @@ RESULT = "WhiskersSpasTestResult"
 SPAS11, MDPS11, SAS11 = 0x390, 0x381, 0x2B0
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
 
-MAX_TURN = 1.0                       # degrees since the start
-MAX_OUTPUT = 2.0                     # of the motor, 0 at rest
+TARGET = 4.0                         # degrees from the start, to the left
+REACHED = 0.5                        # this close is there
+MAX_ANGLE = 5.0                      # degrees from the start, ends the test
+MAX_DRIFT = 1.0                      # the other way, or before anything was asked for
+MAX_LEAD = 1.5                       # degrees between what is asked for and the wheel; panda refuses more than 2
+RATE = 2.0                           # degrees per second
+STRAIGHT = 10.0                      # degrees, to begin
+MAX_OUTPUT_IDLE = 2.0                # of the motor, 0 at rest
+MAX_OUTPUT = 15.0                    # while turning. The strongest normal request (409) gave 15.1 to 15.3 on the parked car, 2026-12-30
 READY = round(3.0 / DT_CTRL)
 SILENT = round(0.5 / DT_CTRL)        # without MDPS11 or SAS11
-ATTEMPTS = 3
+CANCEL = round(0.5 / DT_CTRL)        # of state 7 after a stop
+ATTEMPTS = 3                         # only while nothing but state 0 was sent
 
-# seconds of each state
-IDLE = ((0, 2.0), (1, 2.0), (2, 4.0))
-HANDSHAKE = ((3, 2.0), (4, 2.0), (5, 2.0), (7, 1.0))
-READY_STATES = (2, 3, 4, 5)
+# name, state, seconds at most, what the power steering has to say at its end
+PLAN = (("idle", 0, 2.0, 2), ("ready", 3, 1.0, 3), ("handshake", 4, 1.0, 4), ("hold", 5, 1.0, 5), ("turn", 5, 5.0, 5), ("back", 5, 5.0, 5),
+        ("cancel", 7, 1.0, None))
+MOVES = ("turn", "back")
 
 
 def crc8(data: bytes, init: int, xor: int) -> int:
@@ -45,18 +52,11 @@ def crc8(data: bytes, init: int, xor: int) -> int:
   return crc ^ xor
 
 
-# on the message with a zero as its checksum (byte 5)
-CHECKSUMS = {
-  "crcFF": lambda d: crc8(d[:5] + d[6:], 0xFF, 0xFF),   # what this car's MDPS11 has, 3000 of 3000 messages
-  "crcFD": lambda d: crc8(d[:6], 0xFD, 0xDF),           # both from the old fork that steered this way
-  "sum": lambda d: sum(d[:6]) & 0xFF,
-}
-
-
-def spas11(state: int, angle: float, alive: int, checksum: str) -> CanData:
+def spas11(state: int, angle: float, alive: int) -> CanData:
   raw = round(angle * 10) & 0xFFFF
-  data = bytes([state & 0xF, raw & 0xFF, raw >> 8, 1 << 4, alive & 0xFF, 0, 0])  # the 1 is CF_Spas_Mode_Seq
-  return CanData(SPAS11, data[:5] + bytes([CHECKSUMS[checksum](data)]) + data[6:], 0)
+  data = bytes([state & 0xF, raw & 0xFF, raw >> 8, 1 << 4, alive & 0xFF, 0])  # the 1 is CF_Spas_Mode_Seq
+  # the checksum that this car's MDPS11 has, and that the power steering took on 2026-12-31. It leaves itself out
+  return CanData(SPAS11, data[:5] + bytes([crc8(data[:5] + data[5:], 0xFF, 0xFF)]) + data[5:], 0)
 
 
 def allow(CP, params) -> bool:
@@ -76,6 +76,8 @@ class SpasTest:
     self.ready = 0
     self.frame = 0
     self.alive = 0
+    self.cancel = 0
+    self.steered = False
     self.eps: dict[str, int] = {}
     self.angle: float | None = None
     self.silence = {MDPS11: SILENT, SAS11: SILENT}
@@ -84,8 +86,9 @@ class SpasTest:
   def reset(self) -> None:
     self.running = False
     self.start_angle = 0.0
-    self.plan: list[tuple[str, int, int]] = []
-    self.handshake = False
+    self.command = 0.0
+    self.reached = False
+    self.step = -1
     self.left = 0
     self.phases: list[dict] = []
 
@@ -112,7 +115,9 @@ class SpasTest:
   def lost(self, CS, enabled: bool) -> list[str]:
     checks = {"park": str(CS.gearShifter) == "park", "standing": CS.standstill and CS.vEgo < 0.1, "brakePedal": CS.brakePressed,
               "parkingBrake": CS.parkingBrake, "seatBelt": not CS.seatbeltUnlatched,
-              "doors": not CS.doorOpen, "handsOff": not CS.steeringPressed, "openpilotOff": not enabled,
+              "doors": not CS.doorOpen,
+              "straight": self.running or (self.angle is not None and abs(self.angle) < STRAIGHT),
+              "handsOff": not CS.steeringPressed, "openpilotOff": not enabled,
               "messages": CS.canValid and max(self.silence.values()) < SILENT}
     return [name for name, good in checks.items() if not good]
 
@@ -121,56 +126,84 @@ class SpasTest:
       return "fault"
     if self.eps.get("warningLight"):
       return "warningLight"
-    if self.running and self.angle is not None and abs(self.angle - self.start_angle) > MAX_TURN:
-      return "wheelMoved"
-    if self.running and abs(CS.steeringTorqueEps) > MAX_OUTPUT:
-      return "motorOutput"
+    if self.running and self.angle is not None:
+      moving = self.phases[-1]["name"] in (*MOVES, "cancel")
+      if not -MAX_DRIFT <= round(self.angle - self.start_angle, 1) <= (MAX_ANGLE if moving else MAX_DRIFT):
+        return "wheelMoved"
+      if abs(CS.steeringTorqueEps) > (MAX_OUTPUT if moving else MAX_OUTPUT_IDLE):
+        return "motorOutput"
     return None
 
   def finish(self, why: str) -> None:
+    if self.steered and why not in ("done", "notReached"):  # those have cancelled already
+      self.cancel = CANCEL
     self.end = why
     self.publish()
     self.running = False
 
   def publish(self) -> None:
     self.save({"end": self.end, "running": self.running, "missing": self.missing, "attempts": self.attempts, "startAngle": self.start_angle,
+               "reached": self.reached,
                "eps": self.eps, "angle": self.angle, "phases": self.phases})
 
   def next_phase(self) -> None:
-    reacted = self.eps.get("stat") in READY_STATES
-    if self.phases and reacted and not self.handshake:
-      self.handshake = True
-      checksum = self.phases[-1]["checksum"]
-      self.plan = [(checksum, state, round(seconds / DT_CTRL)) for state, seconds in HANDSHAKE]
-    if not self.plan:
-      self.finish("done")
+    if self.step >= 0 and PLAN[self.step][3] not in (None, self.eps["stat"]):
+      self.finish("noReaction" if self.step == 0 else "epsLeft")
       return
-    checksum, state, self.left = self.plan.pop(0)
-    self.phases.append({"checksum": checksum, "state": state, "sent": 0, "blocked": 0, "fromOthers": 0, "stat": [], "spasFunc": [], "lkasFunc": [],
+    self.step += 1
+    if self.step == len(PLAN):
+      self.finish("done" if self.reached else "notReached")
+      return
+    name, state, seconds, _ = PLAN[self.step]
+    self.left = round(seconds / DT_CTRL)
+    self.steered |= state != 0
+    self.phases.append({"name": name, "state": state, "sent": 0, "blocked": 0, "fromOthers": 0, "stat": [], "spasFunc": [], "lkasFunc": [],
                         "currMode": [], "angle": [self.angle, self.angle], "output": 0.0})
     self.publish()
+
+  def aim(self, name: str) -> None:
+    """The angle to ask for: slowly to the goal of this phase, never far from the wheel"""
+    if name in MOVES:
+      goal = self.start_angle + (TARGET if name == "turn" else 0.0)
+      step = RATE * DT_CTRL
+      self.command += min(max(goal - self.command, -step), step)
+      self.command = min(max(self.command, self.angle - MAX_LEAD), self.angle + MAX_LEAD)
+      self.command = min(max(self.command, self.start_angle), self.start_angle + TARGET)
+      if abs(self.angle - goal) <= REACHED:
+        self.reached |= name == "turn"
+        self.left = 0
+    elif name == "cancel":
+      self.command = self.angle
 
   def update(self, CS, can, enabled: bool) -> list[CanData]:
     """Every 10 ms. CS: carState. Returns what to send"""
     self.frame += 1
     self.read(can)
     if self.end is not None:
-      return []
+      if self.cancel <= 0:
+        return []
+      self.cancel -= 1
+      if self.cancel == 0:
+        self.publish()
+      if self.frame % 2 or max(self.silence.values()) >= SILENT:
+        return []
+      self.alive += 1
+      return [spas11(7, self.angle, self.alive)]
 
     trouble = self.trouble(CS)
-    if trouble is not None:
+    if self.running and trouble is not None:
       self.finish(trouble)
       return []
 
-    missing = self.lost(CS, enabled)
+    missing = self.lost(CS, enabled) + ([trouble] if trouble is not None else [])  # a fault while the engine starts only makes it wait
     if missing:
       changed = missing != self.missing
       self.missing, self.ready = missing, 0
       if self.running:
-        self.running = False
-        if self.attempts >= ATTEMPTS:
+        if self.steered or self.attempts >= ATTEMPTS:
           self.finish("interrupted")
           return []
+        self.running = False
       if changed or self.frame % round(5 / DT_CTRL) == 0:
         self.publish()
       return []
@@ -183,8 +216,7 @@ class SpasTest:
       self.reset()
       self.running = True
       self.attempts += 1
-      self.start_angle = self.angle
-      self.plan = [(checksum, state, round(seconds / DT_CTRL)) for checksum in CHECKSUMS for state, seconds in IDLE]
+      self.start_angle = self.command = self.angle
       self.next_phase()
 
     phase = self.phases[-1]
@@ -194,17 +226,19 @@ class SpasTest:
     phase["angle"] = [min(phase["angle"][0], self.angle), max(phase["angle"][1], self.angle)]
     phase["output"] = max(phase["output"], round(abs(CS.steeringTorqueEps), 2))
 
-    # the states that ask for steering end as soon as the power steering isn't ready any more
-    if phase["state"] in (3, 4, 5) and self.eps["stat"] not in READY_STATES:
+    # once it steers, the power steering has to keep saying so
+    if phase["name"] in MOVES and self.eps["stat"] != 5:
       self.finish("epsLeft")
       return []
 
+    self.aim(phase["name"])
     self.left -= 1
     if self.left <= 0:
       self.next_phase()
       if self.end is not None:
         return []
+      self.aim(self.phases[-1]["name"])
     if self.frame % 2:
       return []
     self.alive += 1
-    return [spas11(self.phases[-1]["state"], self.start_angle, self.alive, self.phases[-1]["checksum"])]
+    return [spas11(self.phases[-1]["state"], self.command, self.alive)]
