@@ -294,10 +294,16 @@ COAST = 0.15             # m/s^2 for each m/s too fast, up to the planner's 0.5
 
 # not dawdling
 FLOOR_PUSH = ((2.5, 4.5), (0.4, 0.7))  # m/s, m/s^2: at most this, by how much is missing. After a stop sign with 35 mph set, 0.4 took 16 s from 24 to 30 mph
+# where a lot is missing on a free road, up to this much more, by m/s that are missing and by speed: the car ahead has turned off, or he set 45 at 16 mph.
+# Bryan's own foot gives 1.0 m/s^2 in the middle from 18 to 35 mph, 0.8 to 50 and 0.7 above, on five drives; openpilot gave 0.3 from 18 to 25 mph
+FLOOR_MORE = ((5.0, 9.0), (0.0, 0.3))
+FLOOR_MORE_AT = ((13.0, 21.0), (1.0, 0.0))
 FLOOR_GAIN = 0.25        # 1/s
 FLOOR_ENOUGH = 0.7       # m/s under it is close enough
 FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slow it is off at once
-FLOOR_SPEED = 8.0        # m/s. From 5.5 on was tried on 50 recorded minutes: no faster, and it pushed just before braking for turns
+FLOOR_SPEED = 8.0        # m/s. From 5.5 on was tried on 50 recorded minutes: no faster, and it pushed just before braking for turns...
+# ...but from FLOOR_SLOW on where FLOOR_FAR is missing: with 45 mph set the model stayed at 17 mph on an empty road (simulated)
+FLOOR_SLOW, FLOOR_FAR = 6.5, 9.0  # m/s
 FLOOR_CLEAR = 1.5        # s without any reason
 FLOOR_MODEL = -0.6       # m/s^2, a model that brakes more than this has a reason
 FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the model objects, and none at the first. A plain limit would surge
@@ -987,8 +993,9 @@ class Approach:
     target = min(w.v_set, curve, w.limit + OVER_LIMIT if w.limit > 0.0 else math.inf)
     planned = np.maximum(w.speeds, 0.0)
     self.feels += (w.a_model - self.feels) * self.dt / 1.0
+    slowest = FLOOR_SLOW if min(target, from_here) - w.v >= FLOOR_FAR else FLOOR_SPEED
     reasons = (
-      w.v < FLOOR_SPEED, w.reach < FLOOR_REACH * w.v, w.busy, any(distance < FLOOR_LEAD * w.v or speed < w.v for distance, speed in w.leads),
+      w.v < slowest, w.reach < FLOOR_REACH * w.v, w.busy, any(distance < FLOOR_LEAD * w.v or speed < w.v for distance, speed in w.leads),
       w.hint > FLOOR_HINT and not w.leads,
       w.turn < FLOOR_TURN, from_here < w.v,
       self.out is not None, self.stop_at is not None, self.holding, w.a_model < FLOOR_MODEL, bool(planned.min() < FLOOR_PLAN * w.v),
@@ -998,7 +1005,8 @@ class Approach:
       return None
     self.clear_for += self.dt
     missing = min(target, from_here) - w.v
-    wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, np.interp(missing, *FLOOR_PUSH)) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
+    most = np.interp(missing, *FLOOR_PUSH) + np.interp(missing, *FLOOR_MORE) * np.interp(w.v, *FLOOR_MORE_AT)
+    wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, most) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
     if self.clear_for < FLOOR_CLEAR:
       return None
     self.push = float(np.clip(wanted, self.push - 2 * FLOOR_JERK * self.dt, self.push + FLOOR_JERK * self.dt))
