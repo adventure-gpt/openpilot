@@ -59,6 +59,46 @@ class TestSelector(unittest.TestCase):
     assert s.update(False, False, t0).active == KNAV
     assert s.update(False, False, t0 + ROUTE_OFF_SECONDS).active == STOCK
 
+  def test_a_route_that_was_ended_counts_at_once(self):
+    """2026-12-31, 0x3a: off since 4:16, the route ended at 4:43.3 with the cancel button, on again at 4:49.3 and until 7:56.7"""
+    s = ModelSelector("auto", True, True)
+    for t in np.arange(256.0, 283.3, 0.05):
+      assert s.update(True, False, t, lambda: False).active == KNAV
+    r = s.update(False, False, 283.35, lambda: True)
+    assert r.switched and r.active == STOCK and r.pending == ""
+    for t in np.arange(289.3, 476.7, 0.05):
+      r = s.update(False, True, t, lambda: True)
+      assert r.active == STOCK and not r.switched
+    assert s.switch_count == 1
+
+  def test_a_lost_route_or_a_new_destination_is_not_an_end(self):
+    s = ModelSelector("auto", True, True)
+    for t in np.arange(0.0, 10.0, 0.05):  # there is a destination all the time, but no position, or no route to it yet
+      assert s.update(False, False, t, lambda: False).active == KNAV
+    assert s.update(True, False, 10.0, lambda: False).active == KNAV and s.switch_count == 0
+
+  def test_an_ended_route_still_waits_while_the_model_drives(self):
+    s = ModelSelector("auto", True, True)
+    for t in np.arange(0.0, 60.0, 0.05):
+      assert s.update(False, True, t, lambda: True).active == KNAV
+    s = ModelSelector("auto", True, True)
+    assert s.update(False, True, 0.0, lambda: True).active == KNAV
+    assert s.update(False, False, 1.0, lambda: True).active == STOCK, "the first moment that it doesn't"
+
+  def test_only_asks_for_the_destination_when_it_matters(self):
+    def never():
+      raise AssertionError("asked")
+    ModelSelector("auto", True, True).update(True, False, 0.0, never)   # on a route
+    ModelSelector("auto", True, True).update(False, True, 0.0, never)   # driving
+    ModelSelector("auto", True, False).update(False, False, 0.0, never)  # already the standard one
+    for mode in (KNAV, STOCK):
+      s = ModelSelector(mode, True, True)
+      before = s.active
+      assert s.update(False, False, 0.0, never).active == before
+    s = ModelSelector("auto", True, True)
+    s.update(False, False, 0.0)
+    assert s.update(False, False, ROUTE_OFF_SECONDS, never).active == STOCK  # a dropout this long needs no question
+
   def test_route_must_settle(self):
     s = ModelSelector("auto", True)
     assert s.update(True, False, 0.).active == STOCK
