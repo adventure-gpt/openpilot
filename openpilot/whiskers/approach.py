@@ -37,6 +37,11 @@ JERK_ON, JERK_OFF = 1.5, 2.0  # m/s^3
 # braking evenly for what the model plans
 PLAN_FROM = 14           # index in the plan, 1.9 s on: nearer points say what the model does now, not what it is coming to
 EVEN_START = 0.6         # m/s^2, begin when an even slowdown takes this much...
+# with nobody ahead that is too early in town: in 297 recorded minutes it added braking 18 times on a free road, and the driver pressed the gas after 10 of
+# them, the brake after 2. Begun at 28 mph with 0.6 it also crept for 8 to 10 s below 10 mph at the end, where the driver takes 6. So there it begins later,
+# and is then as even as before. From faster speeds the model takes the stop for farther away than it is: begun with 0.8 there, a stop from 38 mph ended with
+# 3.5 m/s^2 instead of 2.5 (0000001a, 43:07)
+EVEN_START_FREE = ((13.0, 16.5), (1.1, EVEN_START))  # m/s, m/s^2
 EVEN_KEEP = 0.3          # ...and go on until it takes less than this
 AGREED = 6               # frames in a row that have to say so. The mildest of them counts
 WORTH = 2.0              # m/s, smaller slowdowns are left to the model
@@ -251,6 +256,11 @@ DISMISS_NEAR = 30.0      # m, it is that sign that the driver means
 LEAD_ROOM = 0.35         # s more behind the car ahead than openpilot keeps, here and in the lead planner
 LEAD_GAP = 5.0           # m, standing
 LEAD_START = 0.5         # m/s^2
+# a car that stands far ahead in town, as in front of a stop sign, is no reason to brake yet: at 20 mph it began 84 m and 9 s before it, and the driver pressed
+# the gas five times (00000035, 1:49). On 15 drives the rule began 7 times like this: 4 times he pressed the gas, never the brake
+LEAD_START_FAR = ((13.0, 16.5), (1.0, LEAD_START))  # m/s, m/s^2, for a car that...
+LEAD_FAR = 4.0           # s, ...is farther than this...
+LEAD_FAR_STANDS = 2.0    # m/s, ...and slower than this
 LEAD_KEEP = 0.2
 LEAD_HARDEST = 2.0
 LEAD_EASY = 0.7          # m/s^2, no more than this for the sake of the extra room...
@@ -1007,6 +1017,9 @@ class Approach:
     else:
       self.pull = self.gas = None
 
+    far = bool(w.leads) and all(distance > LEAD_FAR * w.v and speed < LEAD_FAR_STANDS for distance, speed in w.leads) and not w.slippery
+    self.demands["even"].start = float(np.interp(w.v, *EVEN_START_FREE)) if far or not (w.leads or w.slippery) else EVEN_START
+    self.demands["lead"].start = float(np.interp(w.v, *LEAD_START_FAR)) if far else LEAD_START
     self.asked["even"] = min(self.demands["even"].update(self._even(w) if self.on.even else 0.0), HARDEST)
     self.asked["curve"] = self.demands["curve"].update(self._curve(w) if self.on.curve else 0.0)
     self.asked["lead"] = self.demands["lead"].update(self._lead(w) if self.on.lead else 0.0)
