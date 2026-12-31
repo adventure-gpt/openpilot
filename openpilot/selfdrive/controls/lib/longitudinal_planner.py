@@ -18,6 +18,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import driving_mode, features
 from openpilot.whiskers.approach import PlannerApproach
+from openpilot.whiskers.dash_speed import DashSpeed
 from openpilot.whiskers.hard_brake import HardBrake, braking_limit
 from openpilot.whiskers.lead_braking import NOTHING
 from openpilot.whiskers.lead_ease import SURE_SOON, LeadEase
@@ -63,6 +64,7 @@ class LongitudinalPlanner:
     self.long_follow = features.on(params, "WhiskersLongFollow")
     self.second_witness = features.on(params, "WhiskersSecondWitness")
     self.ease_at_steering_limit = features.on(params, "WhiskersSteerLimitSlowdown")
+    self.dash_speed = DashSpeed(CP.openpilotLongitudinalControl and features.on(params, "WhiskersDashSpeed"), params.get_bool("IsMetric"), dt)
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -77,7 +79,7 @@ class LongitudinalPlanner:
     v_ego = sm['carState'].vEgo
     personality = sm['selfdriveState'].personality
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
-    v_cruise = v_cruise_kph * CV.KPH_TO_MS
+    v_cruise = self.dash_speed.update(sm['carState'], v_cruise_kph * CV.KPH_TO_MS)  # WhiskersPilot
     a_cruise_min = A_CRUISE_MIN
     if sm['controlsState'].forceDecel:
       v_cruise = 0.0
