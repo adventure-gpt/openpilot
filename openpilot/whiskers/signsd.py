@@ -43,6 +43,10 @@ LOOK_MOST = 0.160        # s for all pieces of a look
 MODEL_MOST = 0.042       # s for the driving model, of the 0.050 between two pictures
 # On the processor a look doesn't take the driving model's time, so the route model's 41 to 46 ms are no trouble. At 48 modeld gives a route model up
 MODEL_MOST_BESIDE = 0.048  # s for the driving model then
+# There a look only has to be done before the next one. Behind a standing car the planner takes 10 ms a picture instead of 6, on one of the look's cores, and a
+# look then takes 151 to 169 ms instead of 120 to 135: with the limit of 160 the camera went off for a minute just as he came to an intersection (2026-12-31,
+# 0x3f, 0:38). In 8090 looks of that day the driving model lost no picture. 0.2 and more was two threads on one core, see CORES
+LOOK_MOST_BESIDE = 0.200   # s for all pieces of a look then
 LATE = 0.075             # s from the end of a picture to the driving model's answer. 0.053 is usual, and 0x20 and 0x23 wandered up to 0.1
 CORES = (6, 7)           # the planner, the radar and the cameras are on the one, modeld on the other. All of them go before this
 DROPS = 4.0              # percent of the driving model's pictures lost, modelV2.frameDropPerc
@@ -69,8 +73,9 @@ SERVICES = ['modelV2', 'carState', 'whiskersMapInfo', 'extrinsicsCalibration', '
 class Pace:
   """Whether to look at all, so that the driving model never waits. Looking half as often is no way out: over 186 recorded minutes that braked for three
   wrong red lights, two of them a crossing's red hand, and late for real signs."""
-  def __init__(self, model_most: float | None = None):
+  def __init__(self, model_most: float | None = None, look_most: float | None = None):
     self.model_most = MODEL_MOST if model_most is None else model_most  # s
+    self.look_most = LOOK_MOST if look_most is None else look_most  # s
     self.trouble = 0.0
     self.pauses = 0
     self.until = 0.0
@@ -81,7 +86,7 @@ class Pace:
     stopping: the car is on its way to a sign or light that the camera sees, and would let go of the brakes without it,
     behind: s from a picture to the driving model's answer"""
     dt = min(dt, 2.0)
-    too_long = look > LOOK_MOST or model_seconds > self.model_most
+    too_long = look > self.look_most or model_seconds > self.model_most
     self.trouble = self.trouble + dt if too_long or drops > DROPS or behind > LATE else max(self.trouble - dt, 0.0)
     if self.trouble > (TROUBLE + PUT_OFF if stopping else TROUBLE):
       self.trouble = 0.0
@@ -373,7 +378,8 @@ def main():
   pm = messaging.PubMaster(['whiskersRoadSigns'])
   camera = features.on(Params(), "WhiskersSignCamera")
   on_processor = signs_cpu.available()
-  signs, pace, room, network, matrix, client = RoadSigns(), Pace(MODEL_MOST_BESIDE if on_processor else None), Room(), None, np.eye(3, dtype=np.float32), None
+  pace = Pace(MODEL_MOST_BESIDE, LOOK_MOST_BESIDE) if on_processor else Pace()
+  signs, room, network, matrix, client = RoadSigns(), Room(), None, np.eye(3, dtype=np.float32), None
   why = "" if camera else SWITCHED_OFF
   seen: list[Seen] = []
   frame, when, looked_at, sent_at = 0, 0.0, 0.0, 0.0

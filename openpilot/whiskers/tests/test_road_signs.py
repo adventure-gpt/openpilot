@@ -596,6 +596,12 @@ class TestPace(unittest.TestCase):
         self.pace = signsd.Pace(signsd.MODEL_MOST_BESIDE)
         self.assertEqual(self.looks(60.0, 0.1, **{"model": 0.0465} | how), why)
 
+  def test_behind_a_standing_car(self):
+    """0x3f, 2026-12-31: the planner has more to do there, on the same core, and the camera went off for a minute at the intersection"""
+    self.pace = signsd.Pace(signsd.MODEL_MOST_BESIDE, signsd.LOOK_MOST_BESIDE)
+    assert not self.looks(120.0, 0.169, model=0.031, behind=0.052)
+    self.assertEqual(self.looks(4.0, 0.205, model=0.031), "a look took too long", "both threads on one core")
+
   def test_one_slow_look_is_nothing(self):
     for _ in range(200):
       assert not self.looks(0.5, 0.400) and not self.looks(5.0)
@@ -762,6 +768,14 @@ class TestProcess(OpenpilotTestCase):
     said = self.run_it(200)
     self.assertGreater(len(said), 30)
     self.assertEqual(set(said), {(True, "")})
+
+  def test_the_processor_has_its_own_limits(self):
+    made = []
+    pace = signsd.Pace
+    with mock.patch.object(signsd, "Pace", lambda *limits: made.append(limits) or pace(*limits)):
+      self.run_it(5, processor=True)
+      self.run_it(5)
+    self.assertEqual(made, [(signsd.MODEL_MOST_BESIDE, signsd.LOOK_MOST_BESIDE), ()])
 
   def test_switched_off(self):
     said = self.run_it(200, setting=False, each=lambda n: time.sleep(0.002))
