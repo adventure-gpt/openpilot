@@ -983,6 +983,22 @@ class TestPictures(unittest.TestCase):
     self.assertLess(bright("snow", 12.0, wheels), bright("snow", 12.0, middle) - 40)
 
 
+class TestWeather(unittest.TestCase):
+  def test_the_car_says_that_it_is_cold(self):
+    """Without it every scene in the snow was driven as on a warm day: the rules for snow and ice were off."""
+    base = sc.Scenario("snow", look="snow")
+    cold = base.with_values({"cold": "-3", "wipers": "low"})
+    self.assertEqual((base.cold, base.wipers, cold.cold, cold.wipers), (None, "", -3.0, "low"))
+    self.assertRaises(ValueError, base.with_values, {"wipers": "fast"})
+    sent = {}
+    for s in (base, cold, base.with_values({"cold": "0"})):
+      fake = SimpleNamespace(mail=stack.Mail(), personality=1, CP=SimpleNamespace(steerRatio=13.0), delay=0.1, map_sent=0.0)
+      stack.Stack._surroundings(fake, stack.Senses(10.0, 0.0, 0.0, 10.0, cold=s.cold, wipers=s.wipers))
+      state = fake.mail["whiskersCarState"]
+      sent[s.name] = fake.mail.alive["whiskersCarState"], state.outsideTempValid, state.outsideTemp, str(state.wipers)
+    self.assertEqual(list(sent.values()), [(False, False, 0.0, "unknown"), (True, True, -3.0, "low"), (True, True, 0.0, "unknown")])
+
+
 class TestGrip(unittest.TestCase):
   def test_slippery(self):
     """The tires' share is for brakes and bends together, and what they can't give the car doesn't do."""

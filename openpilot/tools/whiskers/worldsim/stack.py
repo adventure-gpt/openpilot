@@ -121,6 +121,8 @@ class Senses:
   bank: float = 0.0
   points: list[tuple[int, float, float, float]] = field(default_factory=list)  # (id, ahead of the bumper, right, relative speed) a radar would report
   map: dict | None = None    # whiskersMapInfo's fields, for where the car is now
+  cold: float | None = None  # degrees C outside, and...
+  wipers: str = ""           # ...what they do, if the car says
   route: tuple[np.ndarray, np.ndarray] | None = None  # (nav_map, navigation) for the route model
 
 
@@ -270,6 +272,13 @@ class Stack:
     else:
       events = messaging.new_message("onroadEvents", 0, valid=True)
     mail.put(events)
+    if senses.cold is not None or senses.wipers:
+      message = messaging.new_message("whiskersCarState", valid=True)
+      weather = message.whiskersCarState
+      weather.outsideTempValid, weather.outsideTemp = senses.cold is not None, senses.cold or 0.0
+      if senses.wipers:
+        weather.wipers = senses.wipers
+      mail.put(message)
     if senses.map and mail.now * 1e-9 - self.map_sent >= 0.999:  # as mapinfod, once a second
       self.map_sent = mail.now * 1e-9
       message = messaging.new_message("whiskersMapInfo", valid=True)
