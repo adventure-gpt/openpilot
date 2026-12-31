@@ -18,11 +18,6 @@
     "compute"
    ],
    [
-    "One minute standing in the driveway",
-    "The steering strength test. Foot on the brake, about 3 feet clear around the front. The version is built, never tried in a car.",
-    "steering"
-   ],
-   [
     "A drive in the mode Factory AEB",
     "20 minutes or more. It comes before any radar part.",
     "radar"
@@ -870,7 +865,7 @@
   },
   "listen": {
    "title": "Steering sensor on a bench, listening only",
-   "note": "Only if the driveway test isn't enough. Never first in the car.",
+   "note": "The first step after the driveway test, when you say so. On a bench, never first in the car.",
    "project": "steering",
    "source": "interceptor",
    "lines": [
@@ -2118,25 +2113,66 @@
    "id": "steering",
    "topic": "steering",
    "title": "Full steering strength",
-   "status": "approved",
-   "parts": [],
-   "more": [
+   "status": "hold",
+   "parts": [
     "listen",
     "interceptor"
    ],
+   "more": [],
    "sources": [
     "steering",
     "lot",
     "interceptor"
    ],
-   "free": "$0",
    "need": "Unlock the steering motor's full strength first: lock to lock, or enough for most turns.",
-   "gist": "The motor is used to about a seventh. The next step is a minute in the driveway, not a part.",
+   "gist": "Tested in your driveway on December 30: 409 is the limit, and that is already in the car. More only works with a box of our own, on a bench first.",
    "text": [
-    "At its limit WhiskersPilot gets 14 to 15 from the motor. When you turn the wheel at parking speed, the same motor reports up to 100. The limit is the lane-keeping input of the power steering and the cap on it: 384, and 409 below 34 mph.",
-    "About 510 would hold most ordinary corners. Whether this car accepts that is unknown until the driveway test: 409, 432, 456, 480, 512, one step at a time, standing still. The wheel may hardly move, because the tires scrub on the spot. What counts is whether the motor puts out more without a fault."
+    "**Done.** You ran the test standing still, at 9:02 PM on December 30. 409 passed to both sides. As the request reached the next step, 432, the power steering reported a fault for 0.14 seconds, and the test ended by itself. No permanent fault was recorded. The normal version was back on the 3X right after.",
+    "**So nothing above 409 goes into a version for driving.** The motor isn't the limit: it gave 15 at 409, 17 at the fault, and up to 100 when you turn the wheel yourself. What refuses is very probably a check in the power steering's computer on how much the 3X may ask for.",
+    "More strength now needs a way around that input: a small box between the steering sensor and that computer. That is a design on paper. Nothing is built or ordered."
    ],
    "tables": [
+    {
+     "title": "What the test measured, standing in the driveway",
+     "head": [
+      "Step",
+      "Side",
+      "Motor output",
+      "Wheel turned",
+      "Result"
+     ],
+     "rows": [
+      [
+       "409",
+       "Left",
+       "15.3",
+       "9°",
+       "**Passed**"
+      ],
+      [
+       "409",
+       "Right",
+       "15.1",
+       "12.5°",
+       "**Passed**"
+      ],
+      [
+       "432",
+       "Left",
+       "About 17",
+       "11°",
+       "**Fault**, 0.07 s after the request passed 409"
+      ],
+      [
+       "432 right, 456, 480, 512",
+       "",
+       "",
+       "",
+       "Not tried"
+      ]
+     ],
+     "note": "From the recording of that session. One run, standing only. The full 432 was never held: the fault came as the request reached it. Where between 409 and 432 the limit lies can't be told from one fault."
+    },
     {
      "title": "The options, in the order to try them",
      "head": [
@@ -2150,19 +2186,19 @@
        "More Steering Power, 409",
        "About 5% measured",
        "$0",
-       "**Keep.** On since December 30"
+       "**Keep. This is the limit.** On since December 30"
       ],
       [
-       "**Find the real limit, standing in the driveway**",
-       "Up to 33% at 512, if the car accepts it",
+       "Asking for more than 409",
+       "None: a fault at 432",
        "$0",
-       "**Do first.** Approved, test version built"
+       "**No.** Tested on December 30. 456 to 512 were not tried"
       ],
       [
        "Quicker Steering Below 34 mph",
        "Full strength after 1.0 instead of 1.3 s",
        "$0",
-       "Built and ready to merge, not driven. Separate from the driveway test"
+       "On in the car since December 30, not driven yet. It stays within 409"
       ],
       [
        "Tire pressure and alignment",
@@ -2174,7 +2210,7 @@
        "Firmware of the power steering, on a used column on a bench",
        "Perhaps 1.5 to 3 times (estimate)",
        "$175, up to about $900 with bench gear",
-       "Only if the car refuses more than about 410. **Never in the car**"
+       "Now possible to look at, as the car refuses more than 409. Bench only, **never in the car**"
       ],
       [
        "Rack from the N Line",
@@ -2198,7 +2234,7 @@
        "Our own torque interceptor",
        "Two to three times below 12 mph",
        "About $790 for a bench",
-       "Only if the driveway test isn't enough. **Bench, not the car**"
+       "**The way to more.** Bench first, not the car, and only when you say so"
       ],
       [
        "Own motor controller",
@@ -2219,7 +2255,7 @@
        "No kit exists"
       ]
      ],
-     "pick": 1
+     "pick": 8
     },
     {
      "title": "How much a corner needs",
@@ -2283,21 +2319,52 @@
    ],
    "decided": [
     "First unlock the motor's strength. Other methods only if that isn't enough (you, December 30).",
-    "The strength test is approved, for one session of about a minute. Its version is never for ordinary driving and never merged.",
+    "409 stays. 432 is not adopted, and the test isn't repeated.",
     "There is no 180° limit on this car: the 3X steered with the wheel at up to 363°."
    ],
    "open": [
-    "**Does the power steering accept 512?** A hope, not a finding.",
-    "**Does the motor answer at 0 mph?** The test shows it in its first two seconds. If not, it goes on rolling at 1 mph.",
-    "If all steps pass, at most 480 to begin with. More for driving is a new decision of yours.",
+    "**Do you want to go on with the bench?** The first step only listens to the sensor of a used column, about $624. Until you say so, nothing happens.",
     "More torque doesn't make the driving model choose the corner.",
     "**How this car's steering sensor sends its signal** isn't known. That decides which interceptor is possible."
    ],
    "needs": [
-    "A level driveway or parking space with about 3 feet clear around the front of the car. About a minute, in Drive, foot on the brake. No hardware, no empty lot.",
-    "Only if the motor does nothing standing still: 20 feet of free room ahead, to roll at 1 mph.",
-    "The ordinary version goes back on before the next drive."
-   ]
+    "Your yes, before anything is bought.",
+    "A workbench and a used steering column. The car stays as it is."
+   ],
+   "conditions": {
+    "night": {
+     "grade": "none",
+     "text": "Doesn't matter"
+    },
+    "rain": {
+     "grade": "fair",
+     "text": "Less grip: more motor strength doesn't help"
+    },
+    "snow": {
+     "grade": "poor",
+     "text": "The tires are the limit, not the motor"
+    },
+    "fog": {
+     "grade": "none",
+     "text": "Doesn't matter"
+    },
+    "heat": {
+     "grade": "none",
+     "text": "Doesn't matter"
+    },
+    "power": {
+     "grade": "none",
+     "text": "Doesn't matter"
+    },
+    "space": {
+     "grade": "none",
+     "text": "Doesn't matter"
+    },
+    "order": {
+     "grade": "fair",
+     "text": "The free test is done: 409 is the limit. What comes next is a bench, and only when you say so"
+    }
+   }
   },
   {
    "id": "panda",
@@ -2312,7 +2379,7 @@
    ],
    "free": "$0",
    "need": "Find what else could be changed or pushed further at the panda, with the car as it is.",
-   "gist": "Two worth doing, one driveway test, two parked tests. All software.",
+   "gist": "Two are in the car, not driven yet. Two parked tests are worth doing. More than 409 is ruled out. All software.",
    "text": [
     "panda is the 3X's guard between the software and the car. Every option has a switch of its own and its own permission in panda. Without it, panda does what it did."
    ],
@@ -2330,19 +2397,19 @@
        "**Keep Steering After Braking**",
        "Steering comes back when you let go of the brake. Today it takes 6.6 s, in the middle",
        "Medium: you think it is off and it steers",
-       "**Approved.** Built, goes into a coming version once its checks are done"
+       "**On** in the car since December 30, not driven yet"
       ],
       [
        "**Quicker Steering Below 34 mph**",
        "Full strength in 1.0 instead of 1.3 s. Behind by a tenth to a sixth less",
        "Low to medium",
-       "**Do it.** Built, not driven yet"
+       "**On** in the car since December 30, not driven yet"
       ],
       [
        "More than 409 at very low speed",
-       "Perhaps holds ordinary corners",
-       "Medium: a steering fault in the turn",
-       "Driveway test, see Full steering strength"
+       "Nothing: the power steering refuses it",
+       "A steering fault, seen at 432",
+       "**No.** Tested on December 30"
       ],
       [
        "The car's own warnings on its dash",

@@ -175,7 +175,7 @@ function project(p, words, most) {
   const id = `hw-${p.id}`, s = p.parts.length ? sums(p.parts) : null, late = p.sources.filter((x) => gear.newer.includes(x));
   const box = el("details", {className: "better gear", id, tabIndex: -1, open: opened.has(id)}, el("summary", {}, el("span", {className: "gist"}, el("span", {className: `chip ${p.status}`}, GEAR_STATE[p.status]), el("h4", {}, p.title), el("span", {className: "short"}, p.gist)),
     el("span", {className: "cost"}, el("b", {}, s ? dollars(s.expected) : p.free || "$0"), el("span", {className: "meta"}, s ? span(s) : "nothing to buy"), s ? range(s, most) : "")));
-  const list = (title, some) => some.length ? el("div", {className: "note"}, el("h5", {}, title), el("ul", {}, ...some.map((t) => el("li", {}, ...words_(t))))) : "";
+  const list = (title, some) => some.length ? el("div", {className: "hw-note"}, el("h5", {}, title), el("ul", {}, ...some.map((t) => el("li", {}, ...words_(t))))) : "";
   const fill = () => {
     if (box.children.length > 1) return;
     box.append(el("div", {className: "inside"}, late.length ? el("p", {className: "beware"}, "Changed since this page was written: ", ...late.flatMap((x, i) => [i ? ", " : "", docLink(x)]), ". The document counts.") : "",
@@ -250,7 +250,7 @@ function option(o, view, words, recount) {
   const box = el("details", {className: "better option", id, tabIndex: -1, open: opened.has(id)}, el("summary", {}, el("span", {className: "gist"}, el("span", {className: `chip v-${o.verdict.split(" ")[0]}`}, VERDICT[o.verdict] || o.verdict), el("h4", {}, ...marked(o.name, words)), el("span", {className: "short"}, o.why)),
     el("span", {className: "cost"}, el("b", {}, priced(o)), typeof o.model?.ms === "number" ? speed(o, 120) : ""),
     el("dl", {className: "short-facts"}, ...L.short.map(([k, f]) => el("div", {}, el("dt", {}, k), el("dd", {}, f(o)))))));
-  const list = (title, some) => some?.length ? el("div", {className: "note"}, el("h5", {}, title), el("ul", {}, ...some.map((t) => el("li", {}, ...marked(t, words))))) : "";
+  const list = (title, some) => some?.length ? el("div", {className: "hw-note"}, el("h5", {}, title), el("ul", {}, ...some.map((t) => el("li", {}, ...marked(t, words))))) : "";
   const fill = () => {
     if (box.children.length > 1) return;
     box.append(el("div", {className: "inside"}, el("dl", {className: "sheet"}, ...L.facts.map(([k, f]) => [k, f(o)]).filter(([, v]) => v).map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, ...marked(String(v), words))))),
@@ -312,7 +312,7 @@ function grid(view, cols, rows, cell, kinds) {
   fill();
   return box;
 }
-const plain = (title, some) => some?.length ? el("div", {className: "note"}, el("h5", {}, title), el("ul", {}, ...some.map((t) => el("li", {}, ...words_(t))))) : "";
+const plain = (title, some) => some?.length ? el("div", {className: "hw-note"}, el("h5", {}, title), el("ul", {}, ...some.map((t) => el("li", {}, ...words_(t))))) : "";
 
 function weatherView(words) {
   const s = gear.sensors, cols = s.conditions.map((c) => [c.id, c.title]);

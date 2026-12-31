@@ -280,7 +280,7 @@ button.part-row[aria-pressed="true"] { color: var(--text); background: #10243a; 
 .cost { flex: none; width: 210px; } .cost b { display: block; font-size: 22px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; color: var(--text); }
 .gear .inside > p { margin-top: 8px; } .gear .wish { padding: 0; color: var(--soft); } .wish b { color: var(--text); margin-right: 4px; }
 .notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 28px; margin: 18px 0; padding: 16px 0; border: solid var(--line); border-width: 1px 0; }
-.note ul { margin: 0; padding-left: 17px; } .note li { margin-bottom: 7px; } .note li::marker { color: var(--muted); }
+.hw-note ul { margin: 0; padding-left: 17px; } .hw-note li { margin-bottom: 7px; } .hw-note li::marker { color: var(--muted); }
 .facts-of { margin: 20px 0 0; } .facts-of > button { margin-top: 4px; } .gears .table { margin: 0 0 4px; }
 .gears table { width: 100%; } .gears .broad td:first-child, .gears td:first-child { min-width: 0; } .gears td { color: var(--soft); } .gears td:first-child, .gears td strong { color: var(--text); } .gears .facts-of tr:not(.sum) > td:first-child { width: 28%; } .gears .bare tr > td:first-child { width: auto; min-width: 26px; }
 .gears .pick td { background: #10243a; } .gears .pick td:first-child { box-shadow: inset 3px 0 var(--cyan); padding-left: 12px; }

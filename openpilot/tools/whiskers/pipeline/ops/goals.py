@@ -41,7 +41,7 @@ GOALS = [
     ("A car behind the one that leaves", "cut-out"), ("Merging cars, sooner", "merging-car"), ("Ignores the next lane", "other-lane"),
     ("Room where your lane ends", "lane-ends"), ("The box at the radar", "part:radar"), ("Factory emergency braking stays on", "aeb")]},
   {"id": "hardware", "title": "Cameras and computer in the car", "topic": "", "done": "done", "pieces": [
-    ("One plan for all of it", "part:plan"), ("Computer under the seat", "part:compute"), ("2 TB disk", "part:storage"),
+    ("One plan for all of it", "part:plan"), ("Computer under the seat", "part:compute"), ("1 TB disk", "part:storage"),
     ("Side and rear cameras", "part:cameras"), ("Driving with those cameras", "camera-driving")]},
   {"id": "cloud", "title": "WhiskersCloud and your drives", "topic": "cloud", "done": "live", "pieces": [
     ("All of your drives, kept", "archive"), ("Makes room by itself", "archive-room"), ("Links to a drive", "share-links"), ("Video editor", "editor"),
