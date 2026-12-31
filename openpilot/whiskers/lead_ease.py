@@ -24,9 +24,12 @@ JUMP = 3.0                 # m from one frame to the next: another car
 RISES = 3.0                # m/s^3 that the relief may grow with
 
 
+SURE_SOON = 0.45           # the same for a car that the camera only expects to be ahead in 2 s
+
+
 class LeadEase:
-  def __init__(self, dt: float, delay: float):
-    self.dt, self.delay = dt, delay
+  def __init__(self, dt: float, delay: float, sure: float = SURE):
+    self.dt, self.delay, self.sure = dt, delay, sure
     self.reset()
 
   def reset(self) -> None:
@@ -34,7 +37,7 @@ class LeadEase:
 
   def update(self, v_ego: float, a_ego: float, lead, after: bool, t_follow: float, planned: float) -> float:
     """The lead planner's request, or less braking. after: that car is seen to brake hard, or was (lead_braking.py)"""
-    measured = lead.present and lead.radar and lead.modelProb > SURE and np.isfinite(lead.dRel + lead.vLead + lead.aLeadK)
+    measured = lead.present and lead.radar and lead.modelProb > self.sure and np.isfinite(lead.dRel + lead.vLead + lead.aLeadK)
     self.frames = self.frames + 1 if measured and (self.frames == 0 or abs(lead.dRel - self.at) < JUMP) else 0
     self.at = lead.dRel if measured else 0.0
     allowed = 0.0
