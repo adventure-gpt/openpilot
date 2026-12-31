@@ -333,8 +333,8 @@ FLOOR_PUSH = ((2.5, 4.5), (0.4, 0.7))  # m/s, m/s^2: at most this, by how much i
 # Bryan's own foot gives 1.0 m/s^2 in the middle from 18 to 35 mph, 0.8 to 50 and 0.7 above, on five drives; openpilot gave 0.3 from 18 to 25 mph
 FLOOR_MORE = ((5.0, 9.0), (0.0, 0.3))
 FLOOR_MORE_AT = ((13.0, 21.0), (1.0, 0.0))
-FLOOR_GAIN = 0.25        # 1/s
-FLOOR_ENOUGH = 0.7       # m/s under it is close enough
+FLOOR_GAIN = 0.5         # 1/s. With 0.25 from 0.7 on, it pushed 0.1 to 0.2 m/s^2 with 3 to 4 mph missing, which any rise ate up: 0x3a, 8:20 to 9:15
+FLOOR_ENOUGH = 0.3       # m/s under it is close enough
 FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slow it is off at once
 FLOOR_SPEED = 8.0        # m/s. From 5.5 on was tried on 50 recorded minutes: no faster, and it pushed just before braking for turns...
 # ...but from FLOOR_SLOW on where FLOOR_FAR is missing: with 45 mph set the model stayed at 17 mph on an empty road (simulated)
