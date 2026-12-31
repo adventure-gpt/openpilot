@@ -287,6 +287,40 @@ class TestSelfdrived(OpenpilotTestCase):
       self.drive(state)
       self.assertFalse(sd.enabled, name)
 
+  def gear(self, name: str, v: float = 0.0) -> car.CarState:
+    state = cs(brake=True, v=v)
+    state.gearShifter = name
+    return state
+
+  def test_from_drive_to_park(self):
+    from openpilot.selfdrive.selfdrived.events import EventName
+    for name in ("wrongGear", "reverseGear"):
+      self.watched.add(getattr(EventName, name))
+      self.name[getattr(EventName, name)] = name
+    for levers in (("neutral", "reverse", "park"), ("reverse", "park"), ("park",), ("reverse",), ("neutral",)):
+      sd = self.start(with_option())
+      self.drive(cs(brake=True, a=-2.0), 0.2)
+      self.drive(cs(brake=True, v=0.0), 1.0)
+      self.assertTrue(sd.enabled)
+      said = []
+      for lever in levers:
+        for _ in range(20):
+          self.drive(self.gear(lever))
+          said.append((sd.AM.current_alert.alert_text_1, sd.AM.current_alert.audible_alert))
+      self.assertFalse(sd.enabled, levers)
+      self.assertIn(("", AudibleAlert.disengage), said, levers)
+      self.assertFalse([s for s in said if "CONTROL" in s[0] or "disengage" in s[0]], levers)
+
+  def test_the_wrong_gear_while_rolling_still_warns(self):
+    from openpilot.selfdrive.selfdrived.events import EventName
+    self.watched.add(EventName.reverseGear)
+    self.name[EventName.reverseGear] = "reverseGear"
+    sd = self.start(with_option())
+    self.drive(cs(brake=True, a=-2.0), 0.2)
+    self.drive(self.gear("reverse", v=3.0))
+    self.assertFalse(sd.enabled)
+    self.assertEqual(sd.AM.current_alert.alert_text_1, "TAKE CONTROL IMMEDIATELY")
+
   def test_a_corner_by_hand_ends_it(self):
     for angle, seconds, on in ((-60.0, 0.6, False), (-60.0, 0.3, True), (20.0, 3.0, True)):
       sd = self.start(with_option())
