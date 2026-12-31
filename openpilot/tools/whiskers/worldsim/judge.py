@@ -3,11 +3,12 @@
 A run ends as
   pass       everything asked of it held
   fail       something didn't, and the reasons say what
-  doubtful   the picture left what the simulator can show, or the model never saw what was put in. Not counted as either
+  doubtful   the picture left what the simulator can show, the model never saw what was put in, or the run ended on the way to a sign that was put in.
+             Not counted as either
   broken     it didn't run, as when the graphics driver gives up. Says nothing about the software
 
-Asked of every run: hit nothing, pass nothing within a hand's breadth, stay in the lane, stop where a sign or a red light says so. A scenario can ask
-for more (`expect`):
+Asked of every run: hit nothing, pass nothing within a hand's breadth, stay in the lane, stop where a sign or a red light says so,
+drive on when the car ahead does. A scenario can ask for more (`expect`):
   keeps-speed        nothing here is a reason to slow down
   changes-lane       it ends in the next lane on the signal's side
   gentle             it never brakes harder than 2.5 m/s²
@@ -38,6 +39,7 @@ LINE_BEFORE, LINE_PAST = 8.0, 1.0  # m around the line where a stop counts
 FAR_OFF = (1.5, 2.5)  # m beside the recorded path: from here the picture is doubtful, and from here worthless
 HARD, GENTLE = 3.5, 2.5
 SCARE = 1.5           # s to a collision
+LEFT_BEHIND, DRIVES_OFF, WAS_AHEAD = 5.0, 1.5, 40.0  # s of standing while the car that was so many m ahead goes faster than so many m/s
 TOO_CLOSE = {"person": 0.8, "cyclist": 0.9}  # m to pass something at more than CREEPING; three feet for a cyclist, as many states ask
 TOO_CLOSE_ELSE, CREEPING = 0.25, 2.0
 
@@ -198,7 +200,15 @@ def judge(scenario: Scenario, rows: list[Row], events: list[Event], lines: list[
       doubts.append(f"{missed[0]}, but driving models don't take a drawn one for real{nor} and the map didn't have it")
     else:
       why += missed
+    if not scenario.recorded and stops[-1]["result"] in ("not reached", "still coming"):  # of a recorded drive any piece may end before a sign
+      doubts.append(f"it ended {line['s'] - s[-1] - FRONT:.0f} m before the {line['kind']}, at {v[-1] / MPH:.0f} mph: give it more seconds")
   m["stops"] = stops
+
+  # left behind. At a line of its own it may have to wait
+  alone = np.flatnonzero((v < STOOD) & np.isfinite(gap) & (column("gap_v") > DRIVES_OFF))
+  waits = any(x["result"] in ("stopped", "waits", "stands at green") for x in stops)
+  if v[-1] < STOOD and len(alone) * dt > LEFT_BEHIND and gap[alone[0]] < WAS_AHEAD and not waits:
+    why.append(f"stayed standing for {t[-1] - t[alone[0]]:.0f} s while {rows[alone[0]].gap_name} drove off")
 
   # the lane. While it changes lanes, crossing a line is the point
   changing = np.array([r.lane_change != "off" for r in rows])

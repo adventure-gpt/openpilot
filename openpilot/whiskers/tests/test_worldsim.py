@@ -307,6 +307,23 @@ class TestVerdicts(unittest.TestCase):
     self.assertEqual((ran["verdict"], ran["metrics"]["stops"][0]["result"]), ("fail", "ran"))
     self.assertTrue(j.incident(ran))
 
+  def test_a_run_that_ends_on_the_way_to_the_sign_proves_nothing(self):
+    r = verdict(drive(), lines=[self.sign(230.0)])  # until 2026-12-31 this passed, and a batch of stop signs looked good that was never driven to its end
+    self.assertEqual((r["verdict"], r["metrics"]["stops"][0]["result"]), ("doubtful", "not reached"))
+    self.assertFalse(j.incident(r))
+    light = {"name": "light", "kind": "light", "s": 230.0, "red": [(0, 99)]}
+    self.assertEqual(verdict(drive(), lines=[light])["verdict"], "doubtful")
+    self.assertEqual(verdict(drive(), lines=[self.sign(230.0)], drive="0000000a--0123456789")["verdict"], "pass")  # a piece of a real drive
+
+  def test_left_behind(self):
+    v, s = braking(1.0, 4.0)  # stands from 6 s on
+    gone = {"gap": lambda t: 6.0 + s(20) - s(t) + max(t - 8.0, 0.0) * 5.0, "gap_v": lambda t: 5.0 if t > 8 else 0.0, "gap_name": "car"}
+    self.assertIn("while car drove off", verdict(drive(400, v=v, s=s, **gone))["why"][0])
+    self.assertEqual(verdict(drive(240, v=v, s=s, **gone))["verdict"], "pass")  # not for long yet
+    self.assertEqual(verdict(drive(400, v=v, s=s, **gone), lines=[self.sign(s(20) + j.FRONT + 1)])["verdict"], "pass")  # it stands at the sign
+    goes = drive(400, v=lambda t: v(t) if t < 10 else 5.0, s=s, **gone)
+    self.assertEqual(verdict(goes)["verdict"], "pass")
+
   def test_what_the_driving_model_could_not_know_is_in_doubt(self):
     rows = drive()
     self.assertEqual(verdict(rows, lines=[self.sign(60.0, only_drawn=True)])["verdict"], "doubtful")
