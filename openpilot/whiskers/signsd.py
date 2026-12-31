@@ -49,6 +49,8 @@ FREE_FRAMES = 40         # ...until so many in a row didn't
 NO_PICTURE = 10.0        # s without a picture from the camera, or without a look being done, until that is said
 MAP_STALE = 3.0          # s
 TOO_OLD = 0.5            # s, a picture whose pieces took that long says nothing about now
+MOTORWAY = 16.0          # m/s, 36 mph. A motorway has no signs or lights to stop for but those of toll booths, and there the car is slower. On a recorded
+                         # drive the brake lights of a van that took an exit passed for a red light at 57 mph, and its radar echo was gone by then
 LINE_NEAR = 30.0         # m to a stop from where on a painted line is looked for
 SERVICES = ['modelV2', 'carState', 'whiskersMapInfo', 'extrinsicsCalibration', 'radarState']
 
@@ -166,6 +168,7 @@ class RoadSigns:
     self.last: float | None = None
     self.speed = 0.0
     self.map_at = -math.inf
+    self.motorway = False
     self.pose = Pose()
     self.history: list[tuple[float, float, Pose, Path]] = []  # time, odometer, pose and the model's path, for a picture that is some ms old
 
@@ -182,9 +185,11 @@ class RoadSigns:
       self.stops.eye.aim(list(sm['extrinsicsCalibration'].rpyCalib))
     if sm.updated['whiskersMapInfo'] and sm.valid['whiskersMapInfo']:
       self.map_at = now
+      self.motorway = sm['whiskersMapInfo'].motorway
       self.stops.map([map_stop(s) for s in sm['whiskersMapInfo'].stops], self.odometer)
     elif now - self.map_at > MAP_STALE:
       self.stops.forget_map()
+      self.motorway = False
 
   def at(self, when: float) -> float:
     """The odometer at that time"""
@@ -230,7 +235,12 @@ class RoadSigns:
     return Path(np.array(position.x), np.array(position.y)) if len(position.x) > 1 and len(position.x) == len(position.y) else Path()
 
   def decide(self, sm, now: float) -> list[Stop]:
-    return self.stops.update(self.odometer, now)
+    stops = self.stops.update(self.odometer, now)
+    if self.motorway and self.speed > MOTORWAY:
+      for stop in stops:
+        if stop.action != "nothing" and not stop.on_map:
+          stop.action, stop.why = "nothing", "not on a motorway"
+    return stops
 
   @property
   def has_map(self) -> bool:

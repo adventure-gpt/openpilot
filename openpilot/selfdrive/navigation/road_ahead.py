@@ -51,6 +51,7 @@ TIGHTEST = 5.0          # meters
 # the main lanes of a motorway are built for more than their limit, with this much to the side at most. The map has a point every 50 to 100 m there, and
 # where those aren't quite in the middle, find_curves sees bends of 300 m that would have taken the car from 75 to 57 mph on an interstate
 BUILT_FOR = 1.6         # m/s^2 at the limit
+MOTORWAY_AHEAD = 250.0  # m, farther than the camera's signs and lights count (REACH in road_signs.py)
 MOTORWAY_LIMIT = 24.6   # m/s, 55 mph, where the map has none
 # a ramp is drawn from the middle of the highway over to its own lane, such as 32 degrees to the right and within 30 m as much to the left, and at its end
 # back again. That is a lane change and no curve, and it would have had the car brake from 70 to 34 mph on the highway, 490 m before an exit
@@ -311,6 +312,13 @@ def speed_limits(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZO
     if limit and abs(limit - current) > 0.1 and distance <= horizon:
       return current, limit, max(distance, 0.0)
   return current, 0.0, 0.0
+
+
+def on_motorway(pieces: list[Piece], here: float = 0.0) -> bool:
+  """Whether the car is on the main lanes of a motorway and stays there for MOTORWAY_AHEAD. Other divided highways can have traffic lights"""
+  ahead = [p for p in pieces if p.end > here and p.start < here + MOTORWAY_AHEAD]
+  return bool(ahead) and ahead[0].start <= here and ahead[-1].end >= here + MOTORWAY_AHEAD and \
+         all(p.edge.rank == md.MOTORWAY and highway(p.edge) for p in ahead)
 
 
 def forks(details: md.MapDetails, edge: md.Edge, direction: int) -> bool:
