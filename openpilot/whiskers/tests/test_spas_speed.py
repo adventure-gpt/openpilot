@@ -98,19 +98,16 @@ class TestSpasSpeed(OpenpilotTestCase):
     assert {a for _, a in car.speeds} == {EMS_366} and len(car.speeds) < 100 and car.angle == 0
 
   def test_wheel_message_is_it(self):
-    car = SpeedCar(5, SpeedEps(WHL_SPD11)).run(40)
-    assert car.result["engine"]["listens"] == "probablyNot" and car.result["steersAgain"]["accepted"]
-    assert car.result["wheels"]["listens"] == "yes" and car.saved["end"] == "done", car.result
-
-  def test_after_a_cancel_it_stays_off(self):
-    car = SpeedCar(5, SpeedEps(WHL_SPD11, again=False)).run(40)
-    assert car.result["engine"]["listens"] == "probablyNot" and not car.result["steersAgain"]["accepted"] and "wheels" not in car.result
-    car = SpeedCar(6, SpeedEps(WHL_SPD11, again=False)).run(40)
-    assert car.result["wheels"]["listens"] == "yes" and {a for _, a in car.speeds} == {WHL_SPD11}
+    for again in (True, False):
+      car = SpeedCar(5, SpeedEps(WHL_SPD11, again=again)).run(40)
+      assert car.result["engine"]["listens"] == "probablyNot" and car.result["steersAgain"]["accepted"] == again and car.saved["end"] == "done", car.result
+      assert {a for _, a in car.speeds} == {EMS_366}  # the wheel speeds only in a start of their own
+      car = SpeedCar(6, SpeedEps(WHL_SPD11, again=again)).run(40)
+      assert car.result["wheels"]["listens"] == "yes" and {a for _, a in car.speeds} == {WHL_SPD11}
 
   def test_neither(self):
-    car = SpeedCar(5, SpeedEps()).run(40)
-    assert car.result["engine"]["listens"] == car.result["wheels"]["listens"] == "probablyNot"
+    for mode, name in ((5, "engine"), (6, "wheels")):
+      assert SpeedCar(mode, SpeedEps()).run(40).result[name]["listens"] == "probablyNot"
 
   def test_refusing_anyway_is_no_answer(self):
     car = SpeedCar(5, SpeedEps(never=True)).run(40)

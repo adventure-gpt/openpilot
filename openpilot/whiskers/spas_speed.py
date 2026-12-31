@@ -2,8 +2,9 @@
 
 On the road, 2026-12-31, the power steering refused angle steering at 19 and at 10 mph: it answered 0 and 3, and not 4. Standing it answers all of them. Here
 the car stands, and one message says 20 mph:
-WhiskersSpasMode 5  the engine computer's 0x366. If the power steering takes the angle all the same and can be woken up after the cancel, 6 follows by itself
-                 6  the wheel speeds, 0x386. The dash, the gearbox and others read these too
+WhiskersSpasMode 5  the engine computer's 0x366. If the power steering takes the angle all the same: does it steer again after the cancel?
+                 6  the wheel speeds, 0x386. The dash, the gearbox, the parking brake and others read these too:
+                    in a start of its own, after a look at the lamps and trouble codes
 Refused with the false speed, and taken without it right after: that is the message. Taken with it says less, as the real sender goes on with 0 in between.
 panda lets a false speed through only in Park, standing, with a foot on the brake, right after the real message, and 2 s of it per start: see
 hyundai_false_speed_allowed. It all ends at once with a new bus error, a lamp or fault that wasn't there before, or anything that `lost` looks at.
@@ -131,13 +132,10 @@ class SpeedTest(SpasDrive):
   def parked_script(self):
     self.lamps_before, self.errors_before = dict(self.lamps), self.errors
     self.say("Test Runs: Hands Off", "Foot stays on the brake. Watch the dash")
-    for fake in (EMS_366, WHL_SPD11) if self.mode == ENGINE else (WHL_SPD11,):
-      yield from self.try_with(fake)
-      if self.parked[NAMES[fake]]["listens"] != "probablyNot" or fake == WHL_SPD11:
-        break
+    fake = EMS_366 if self.mode == ENGINE else WHL_SPD11
+    yield from self.try_with(fake)
+    if self.parked[NAMES[fake]]["listens"] == "probablyNot":
       yield from self.handshake("steersAgain", None)  # from 7
-      if not self.parked["steersAgain"]["accepted"]:
-        break
     return "done"
 
   def finish(self, why: str, CS) -> None:
