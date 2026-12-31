@@ -13,7 +13,7 @@ The result is in WhiskersSpasResult under its number.
 5, 2026-12-31: 0x366 is it. Asked for 4 with false speeds in between, the power steering went to 4 only in a gap of 20 ms without one, and left it at the next.
 So it looks at the speed all the time, and the real one comes 100 times a second.
 WhiskersSpasMode 7  rolling at 10 mph on an empty lot: 2 km/h in 0x366. Does it take the handshake then, and does it stay in state 5 between the real messages?
-WhiskersSpasMode 8  the same at 30 mph, with the 45 mph cap. Locked until 7 has shown that the power steering takes the false speed.
+WhiskersSpasMode 8  the same at 30 mph, with the 45 mph cap. Locked until both tries of 7 with the false speed held.
 The wheel is only asked to stay where it is, for half a second. The driver steers, openpilot only keeps the speed, and the brake ends it.
 """
 from opendbc.car import DT_CTRL
@@ -237,8 +237,9 @@ class LowSpeedTest(SpeedTest):
     real = [r for n, r in self.parked.items() if n.startswith("real")]
     if any(r["accepted"] for r in real):
       return "tooSlowToTell"
-    if any(r["heldFor"] >= HOLD - 0.02 for r in low):
-      return "holds"
+    held = [r["heldFor"] >= HOLD - 0.02 and abs(r["moved"]) < 1.0 for r in low]
+    if any(held):
+      return "holds" if len(held) == 2 and all(held) else "heldOnce"
     if any(r["accepted"] for r in low):
       return "takesItAndDrops"
     return "realSpeedWins" if low and max(r["share"] for r in low) >= ENOUGH else "unclear"

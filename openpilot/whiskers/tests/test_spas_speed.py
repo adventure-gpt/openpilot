@@ -251,7 +251,8 @@ class TestLowSpeed(OpenpilotTestCase):
     car = self.go(True)
     assert car.test.passed["lowSpeedAt10"] == "holds"
     for passed, free in (({}, False), ({"lowSpeedAt10": "realSpeedWins"}, False), ({"lowSpeedAt10": "unclear"}, False),
-                         ({"lowSpeedAt10": "tooSlowToTell"}, False), ({"lowSpeedAt10": "takesItAndDrops"}, True), (car.test.passed, True)):
+                         ({"lowSpeedAt10": "tooSlowToTell"}, False),
+                         ({"lowSpeedAt10": "takesItAndDrops"}, False), ({"lowSpeedAt10": "heldOnce"}, False), (car.test.passed, True)):
       assert (not locked(8, 45, passed)) == free, passed
       assert locked(8, 12, passed) and locked(8, 90, passed)
 
@@ -289,7 +290,7 @@ class TestLowSpeed(OpenpilotTestCase):
       assert len(car.fakes) <= n + 1
       change(car, False)
       car.run(20)
-      assert car.saved["end"] == "done"
+      assert car.saved["end"] == "done" and car.result["lowSpeed"] == "heldOnce" and locked(8, 45, car.test.passed)
 
   def test_the_car_ends_it_for_good(self):
     def fault(c):

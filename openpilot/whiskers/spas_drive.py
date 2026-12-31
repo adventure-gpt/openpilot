@@ -76,8 +76,8 @@ def spas11(state: int, angle: float, alive: int) -> CanData:
 
 def locked(mode: int, cap: int, passed: dict) -> list[str]:
   """What has to be shown before this step"""
-  if mode == 8:                      # 30 mph with a false speed: only where 10 mph has shown that it does something
-    return [] if cap == 45 and passed.get("lowSpeedAt10") in ("holds", "takesItAndDrops") else ["10 mph first"]
+  if mode == 8:                      # 30 mph with a false speed: only where it held in both tries at 10 mph
+    return [] if cap == 45 and passed.get("lowSpeedAt10") == "holds" else ["10 mph first"]
   if mode in (PARKED, PARKED_SILENCE, *SPEED_TESTS):
     return [] if cap == 12 or mode != 7 else ["cap"]
   parked, clean = passed.get("parked", {}), passed.get("cleanMph", 0)
