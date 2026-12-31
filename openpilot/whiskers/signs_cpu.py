@@ -161,7 +161,8 @@ def read_onnx(paths: list[str]) -> tuple[list[dict], dict[str, np.ndarray], tupl
 
 class Look:
   """One network with its memory. cores: for a second thread, that shares the work of the one that calls run. Not for two threads at once, but the thread that runs it lets others go on"""
-  def __init__(self, path: Path = PLAN, library: Path = LIBRARY, cores: tuple[int, ...] = ()):
+  def __init__(self, path: Path | None = None, library: Path | None = None, cores: tuple[int, ...] = ()):
+    path, library = path or PLAN, library or LIBRARY
     raw = path.read_bytes()
     magic, count, *shape = np.frombuffer(raw, "<i4", 5)
     ops = np.frombuffer(raw, "<i4", 1, 20)[0]

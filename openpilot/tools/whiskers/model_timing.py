@@ -32,7 +32,7 @@ from openpilot.common.hardware import COMMA_HARDWARE, HARDWARE
 from openpilot.common.params import Params
 from openpilot.selfdrive.modeld.helpers import knav_path, model_path
 from openpilot.whiskers import signs_cpu
-from openpilot.whiskers.models import ROUTE_MODELS, SLOW_FRAME_SECONDS, STOCK
+from openpilot.whiskers.models import KNAV, ROUTE_MODELS, SLOW_FRAME_SECONDS, STOCK
 
 BIG_CORE = Path("/sys/devices/system/cpu/cpu4/online")
 CAMERAS = ((1928, 1208), (1344, 760))  # the 3X's two sensors; the larger is the slower
@@ -46,7 +46,7 @@ def installed_models() -> dict[str, Path]:
   """The compiled driving models that are really there: an optional one that didn't build is a short note instead."""
   paths = {STOCK: model_path('driving')} | {name: knav_path(name) for name in ROUTE_MODELS} | {SIGNS: model_path('road_signs_1')}
   if paths[SIGNS].is_file() and paths[SIGNS].stat().st_size >= 1024:
-    paths |= {f"{name}+{SIGNS}": paths[name] for name in (STOCK, *ROUTE_MODELS)}
+    paths |= {f"{name}+{SIGNS}": paths[name] for name in (STOCK, KNAV)}
   camera = camera_size()
   warp = model_path(f"driving_camera_warp_{camera[0]}x{camera[1]}") if camera is not None else None
   if warp is not None and warp.is_file() and warp.stat().st_size >= 1024:
