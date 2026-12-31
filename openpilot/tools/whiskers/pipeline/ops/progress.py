@@ -89,6 +89,14 @@ class History:
       self.kept[version] = frozenset(seen)
     return self.kept[version]
 
+  def steps(self, version: str) -> set[str]:
+    """What the branch itself was, one after the other, without what was merged into it."""
+    seen: set[str] = set()
+    while version in self.parents and version not in seen:
+      seen.add(version)
+      version = next(iter(self.parents[version]), "")
+    return seen
+
   def between(self, version: str, *without: str) -> list[str]:
     """What it has and the others don't, the newest first."""
     return sorted(self.inside(version).difference(*map(self.inside, without)), key=self.place.__getitem__)
@@ -164,9 +172,8 @@ def in_order(log: str, road: str, bad: set[str], git_: History) -> list[tuple[st
 
 
 def only_for_a_test(commit: str, git_: History) -> bool:
-  """A version that never becomes one for driving: only on a branch that is called a test."""
-  names = [name for name, head, _ in git_.heads if commit in git_.inside(head)]
-  return any("test" in n for n in names) and not any(map(ROAD.match, names))
+  """A version that isn't one for driving: no branch of those has it as a step of its own. That its work was merged into one doesn't make it one."""
+  return not any(ROAD.match(name) and commit in git_.steps(head) for name, head, _ in git_.heads)
 
 
 def undescribed(version: str, before: str, told: set[str], text: Callable[[str], str], git_: History) -> list[dict]:

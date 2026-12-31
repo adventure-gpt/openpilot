@@ -170,6 +170,27 @@ class TestProgress(unittest.TestCase):
     self.assertIn("a version that isn't known here", self.seen(self.on_it("f" * 40, was + 7200))["mismatch"][0])
     self.assertIn("until it restarts", self.seen(self.on_it(self.car, was, running="e" * 40))["mismatch"][0])
 
+  def test_a_branch_tried_in_the_car_is_not_for_driving(self):
+    """2026-12-30: the sign camera's branch was on the 3X for one start of the engine. Nothing in its name said so, and the next version went blank."""
+    self.git("checkout", "-q", "-b", "whiskerspilot-signsroute", self.car)
+    tried = self.commit("The sign camera works with a route")
+    self.git("checkout", "-q", "-b", "whiskerspilot-home13", self.car)
+    home = self.commit("Room for cars from a ramp")
+    self.git("update-ref", "refs/remotes/origin/whiskerspilot-home13", home)
+    self.log(f"- 2026-12-29 23:55Z INSTALLED {self.car[:9]} (every file verified)", f"- 23:57Z home13 {home[:9]} is NOT READY",
+             f"- 23:58Z INSTALL ORDER, only when green: home13 {home[:9]}.")  # fmt: skip
+    self.items()
+    got = self.seen(self.on_it(tried, 1798600000.0))
+    self.assertEqual((got["car"]["trial"], got["car"]["road"], got["next"]["commit"]), (True, self.car[:9], home[:9]))
+    self.assertEqual([(b["name"], b["said"]) for b in got["builds"]], [("home13", "not ready")])
+    # merged into the next version it is still only what was tried
+    self.git("merge", "-q", "--no-ff", "-m", "Merge signsroute", tried)
+    got = self.seen(self.on_it(tried, 1798600000.0))
+    self.assertEqual((got["car"]["trial"], got["next"]["commit"]), (True, home[:9]))
+    # back on the version from before
+    got = self.seen(self.on_it(self.car, 1798600000.0))
+    self.assertEqual((got["car"]["commit"], got["car"]["trial"], got["next"]["commit"]), (self.car[:9], False, home[:9]))
+
   def test_the_next_ones_in_the_order_of_the_release(self):
     self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)")
     self.items({"id": "soft", "commits": []})
