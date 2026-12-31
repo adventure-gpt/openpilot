@@ -14,7 +14,7 @@ from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE, RouteTracker
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers import large_text
 from openpilot.selfdrive.ui.whiskers.map_view import MapView, disc_triangles, pack, stroke_triangles
-from openpilot.selfdrive.ui.whiskers.nav_text import (READY_FOR_ROUTE, display_text, format_arrival, format_distance, format_duration,
+from openpilot.selfdrive.ui.whiskers.nav_text import (READY_FOR_ROUTE, TimeLeft, display_text, format_distance,
                                                       instruction_title, route_use_status, steers, traffic_note, turn_note)
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -155,6 +155,7 @@ class NavigationPanel(Widget):
     self._params = Params()
     self._place = ('', '')  # its name and details
     self._place_at: float | None = None
+    self._time_left = TimeLeft()
     self._pin = gui_app.texture(theme.PIN, 164, 220)
 
   @property
@@ -320,8 +321,8 @@ class NavigationPanel(Widget):
     big = large_text.on()
     if self.routing:
       ni = sm['navInstruction']
-      arrival = format_arrival(ni.timeRemaining, ui_state.is_metric)
-      rest = f"{format_duration(ni.timeRemaining)}  •  {format_distance(ni.distanceRemaining, ui_state.is_metric)}"
+      arrival = self._time_left.arrival(ni.timeRemaining, ui_state.is_metric)
+      rest = f"{self._time_left.left(ni.timeRemaining)}  •  {format_distance(ni.distanceRemaining, ui_state.is_metric)}"
       font = gui_app.font(FontWeight.BOLD)
       size = large_text.size(66)
       if measure_text_cached(font, arrival, size).x + 34 + measure_text_cached(gui_app.font(FontWeight.NORMAL), rest, 48).x > inner - 2:
