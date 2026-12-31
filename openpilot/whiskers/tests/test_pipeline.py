@@ -570,6 +570,51 @@ class TestArchive(Temporary):
       self.assertEqual(go(), (0, [name]))
     self.assertFalse(partial.exists() or (self.where / name).exists())
 
+  def test_a_bad_wifi_is_tried_again_in_the_same_run(self):
+    """On 2026-12-31 one break ended the run, and not one file came from the 3X."""
+    where = self.fresh()
+    device = mock.Mock(run=lambda command, timeout: "0")
+    device.name = "3x"
+    names = [f"00000001--abc/files/{m}/fcamera.hevc" for m in range(2)]
+    there = {n: (1000, n) for n in names}
+
+    def go(steps, seconds=archive.AGAIN_FOR):
+      """What comes with each try: bytes of the file, or whole. Then the connection breaks, unless it is whole."""
+      for n in names:
+        (where / n).unlink(missing_ok=True)
+        (where / n).with_name("fcamera.hevc.partial").unlink(missing_ok=True)
+      steps, tries = iter(steps), []
+
+      def copy(host, batch, there, where):
+        step, name = next(steps), where / batch[0]
+        tries.append(batch[0].split("/")[2])
+        name.parent.mkdir(parents=True, exist_ok=True)
+        if step == 1000:
+          name.write_bytes(b"x" * 1000)
+          return 1000, []
+        name.with_name(name.name + ".partial").write_bytes(b"x" * step)
+        raise hosts.Unreachable("gone")
+
+      with (mock.patch.object(archive.hosts, "threex", return_value=device), mock.patch.object(archive, "listing", return_value=there),
+            mock.patch.object(archive, "copy", side_effect=copy), mock.patch.object(archive, "batches", side_effect=lambda n, *_: [[x] for x in n]),
+            mock.patch.object(archive.time, "sleep"), mock.patch.object(archive, "AGAIN_FOR", seconds),
+            mock.patch.object(archive.Room, "make", return_value="fits")):  # fmt: skip
+        said = archive.run(minutes=60, say=lambda _: None)
+      return said["files"], said["copied"], said["left"], len(said.get("errors", [])), "".join(tries)
+
+    self.assertEqual(go([100, 400, 1000, 0, 0, 1000]), (2, 2000, 0, 0, "000111"))
+    self.assertEqual(go([100, 200] + [200] * 5), (0, 0, 2, 1, "0" * 7), "nothing comes any more")
+    self.assertEqual(go([100], seconds=10.0), (0, 0, 2, 1, "0"), "the next run is near")
+
+  def test_from_the_3x_the_road_comes_before_the_cabin(self):
+    files = ("dcamera.hevc", "ecamera.hevc", "fcamera.hevc", "rlog.zst")
+    names = [f"{d}/files/{m}/{f}" for d in ("00000002--b", "00000001--a") for m in (10, 9) for f in files]
+    found = archive.wanted({n: (1, n) for n in names}, self.where, oldest_first=True)
+    self.assertEqual([n.replace("/files/", " ").replace("/", " ") for n in found[:6]],
+                     ["00000001--a 9 rlog.zst", "00000001--a 10 rlog.zst", "00000002--b 9 rlog.zst", "00000002--b 10 rlog.zst",
+                      "00000001--a 9 fcamera.hevc", "00000001--a 10 fcamera.hevc"])
+    self.assertEqual([n.rsplit("/", 1)[1][0] for n in found[4:]], list("ffffeeeedddd"))
+
   def test_what_a_broken_copy_leaves_is_said(self):
     where = self.fresh()
     device = mock.Mock(run=lambda command, timeout: "0")

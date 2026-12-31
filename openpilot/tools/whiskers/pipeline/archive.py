@@ -50,9 +50,12 @@ SOON = 20.0  # hours of driving. When there is room for less and nothing will ma
 CONFIG = hosts.HOME / "archive.json"
 COPIES = tuple(f"{view}.{size}.h264" for view in ("road", "wide", "cabin") for size in ("hd", "sd"))  # WhiskersCloud's encode.py makes them
 STAGES = (("rlog.zst", "qlog.zst", "record.json", "report.json", "report.html"), ("qcamera.ts",), COPIES, ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc"))
-FULL_VIDEO = STAGES[3]
+FULL_VIDEO = STAGES[3]  # in the order in which they come from the 3X
 RAN = hosts.HOME / "collected.json"  # written at the beginning of each half-hourly run
 BATCH = {"oracle": 400_000_000, "3x": 40_000_000}  # bytes: over the 3X's Wi-Fi a batch must not take hours
+AGAIN = 15.0  # seconds after a copy from the 3X broke off. Each try asks there first whether it is still parked and its battery good enough
+AGAIN_FOR = 25 * 60.0  # seconds from a run's beginning: the next one begins after half an hour, and new drives are looked at after the copying
+NOTHING_CAME = 5  # tries in a row, then it is left to the next run
 SAFE = re.compile(r"[\w-]+--[\w-]+/(files/(\d+/)?[\w.]+|view/\d+/(road|wide|cabin)\.(hd|sd)\.h264)")
 FIRST = datetime(2026, 12, 1).timestamp()  # the 3X arrived after that: a drive before it had a wrong clock
 CHOSEN = ("bookmark", "mark")  # somebody pressed a button for it
@@ -192,11 +195,17 @@ def cellular(host: Host) -> bool:
 
 
 def wanted(there: dict[str, tuple[int, str]], where: Path, oldest_first: bool = False) -> list[str]:
-  """What is missing here: by stage, the newest drives first in each. From the 3X the oldest: those it deletes first."""
+  """What is missing here: by stage, the newest drives first in each. From the 3X the oldest: those it deletes first. And of the full video from there the
+  road before the cabin: on 2026-12-31 its Wi-Fi was so bad that no file came in a whole run, and all others waited for one of the cabin."""
+
+  def order(name: str) -> tuple:
+    parts = name.split("/")
+    return (FULL_VIDEO.index(parts[-1]) if parts[-1] in FULL_VIDEO else 0, parts[0], int(parts[2]) if len(parts) == 4 and parts[2].isdigit() else -1)
+
   out = []
   for stage in STAGES:
     names = [n for n, (size, _) in there.items() if n.rsplit("/", 1)[1] in stage and not ((where / n).is_file() and (where / n).stat().st_size == size)]
-    out += sorted(sorted(names), key=lambda n: n.split("/")[0], reverse=not oldest_first)
+    out += sorted(sorted(names), key=order) if oldest_first else sorted(sorted(names), key=lambda n: n.split("/")[0], reverse=True)
   return out
 
 
@@ -239,7 +248,9 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
     command = watched(command)
   hashes: dict[str, str] = {}
   broke = ""
-  process = subprocess.Popen([*host.ssh, command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=hosts.NO_WINDOW)
+  # two minutes without an answer, not half a one: over a bad Wi-Fi a new connection takes longer than waiting for this one
+  ssh = [host.ssh[0], "-oServerAliveCountMax=24", *host.ssh[1:]] if host.name == "3x" else host.ssh
+  process = subprocess.Popen([*ssh, command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=hosts.NO_WINDOW)
   assert process.stdin is not None and process.stdout is not None
   try:
     process.stdin.write(asked)
@@ -300,6 +311,35 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
   return done, wrong
 
 
+def came(names: list[str], there: dict[str, tuple[int, str]], where: Path) -> tuple[list[str], int]:
+  """Which of them are here, and the bytes of what isn't whole yet."""
+  whole = [n for n in names if (where / n).is_file() and (where / n).stat().st_size == there[n][0]]
+  partial = [(where / n).with_name(Path(n).name + ".partial") for n in names if n not in whole]
+  return whole, sum(p.stat().st_size for p in partial if p.is_file())
+
+
+def patient(host: Host, names: list[str], there: dict[str, tuple[int, str]], where: Path, until: float, say) -> tuple[int, list[str]]:
+  """copy(), and from the 3X again and again until then, as long as something comes. One break used to end the whole run, and the next came half an hour
+  later: on 2026-12-31 that was one try and not one file."""
+  done, nothing = 0, 0
+  while True:
+    _, had = came(names, there, where)
+    try:
+      more, wrong = copy(host, names, there, where)
+      return done + more, wrong
+    except Unreachable as e:
+      whole, size = came(names, there, where)
+      nothing = 0 if whole or size > had else nothing + 1
+      if host.name != "3x" or nothing >= NOTHING_CAME or time.monotonic() + AGAIN > until:
+        raise
+      done += sum(there[n][0] for n in whole)
+      names = [n for n in names if n not in whole]
+      if not names:
+        return done, []
+      say(f"{e}: in {AGAIN:.0f} s, {size / 1e6:.0f} MB of this file are here")
+      time.sleep(AGAIN)
+
+
 def run(only: list[str] | None = None, limit: int = 0, minutes: float = 0, say=print, db=None, limits: Limits = LIMITS, paid: bool = False) -> dict:
   """With db, which knows what happened in the drives, the oldest full-size videos make room. Without it nothing is deleted. paid: also over the 3X's SIM
   card. Otherwise what is only on the 3X waits for Wi-Fi."""
@@ -351,7 +391,7 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
         if not fits:
           result["stopped"] = "the archive's disk is full"
           break
-        done, wrong = copy(host, batch, there, where)
+        done, wrong = patient(host, batch, there, where, began + min(AGAIN_FOR, minutes * 60), say)
         room.came(done)
         result["copied"] += done
         result["files"] += len(batch) - len(wrong)
