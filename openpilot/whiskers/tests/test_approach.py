@@ -176,6 +176,82 @@ class TestStop(unittest.TestCase):
       rule.cap(world(v, x=x, speeds=speeds), -0.3)
     assert rule.hold
 
+  def test_second_at_a_stop_sign_moves_up_to_the_line(self):
+    """The plan of a car that sets off is slowest where the car is. That isn't the line, also with the map's sign up to 15 m too far, or 6 m too near"""
+    for off, before in ((0.0, 0.0), (0.0, 3.0), (8.0, 0.0), (15.0, 0.0), (-6.0, 0.0)):  # before: m that the car ahead stands before the line
+      with self.subTest(off=off, before=before):
+        car, line, back, lead = Car(5.0, ONLY["stop"]), 25.0, 25.0 - before - 4.7, 0.0  # back: the bumper of the car ahead
+        while car.t < 30.0:
+          lead = min(max(car.t - 12.0, 0.0), 10.0)
+          back += lead * DT_MDL
+          gap = back - car.x
+          if car.t < 12.0:
+            x, speeds = plan_to_stop(car.v, max(gap - 6.0, 0.0))
+            planned = -car.v ** 2 / (2 * max(gap - 6.0, 0.5))
+          else:
+            x, speeds, planned = car.v * T + T ** 2 / 2, car.v + T, min(2.0, 0.6 * (gap - 6.0))
+          car.step(world(car.v, x=x, speeds=speeds, leads=((gap, lead),), lead_accels=(0.0,), lines=(Line(line + off - car.x),), reach=1000.0), planned)
+          assert car.t < 12.1 or car.asked[-1] <= approach.UP_GAS
+        assert car.v == 0.0 and car.rule.hold, car.v
+        assert line - 7.0 + min(off, 0.0) < car.x < line, car.x
+        assert min(car.asked[int(13 / DT_MDL):]) > -1.7, min(car.asked[int(13 / DT_MDL):])
+
+  def test_third_at_a_stop_sign(self):
+    """It moves up behind the car ahead, which stands once more, and isn't held there"""
+    car, back, lead, stood = Car(5.0, ONLY["stop"]), 14.0, 0.0, False
+    while car.t < 45.0:
+      moves = 12.0 < car.t < 16.0 or car.t > 25.0
+      lead = 1.5 if moves and car.t < 16.0 else min(max(car.t - 25.0, 0.0), 10.0) if moves else 0.0
+      back += lead * DT_MDL
+      gap = back - car.x
+      left = max(gap - 6.0, 0.0)
+      x, speeds = (car.v * T + T ** 2 / 2, car.v + T) if moves else plan_to_stop(car.v, left)
+      planned = float(np.clip(0.6 * left - car.v, -2.0, 2.0))
+      car.step(world(car.v, x=x, speeds=speeds, leads=((gap, lead),), lead_accels=(0.0,), lines=(Line(25.0 - car.x),), reach=1000.0), planned)
+      stood = stood or (20.0 < car.t < 25.0 and car.v < 0.1)
+      assert car.t > 25.0 or not car.rule.hold, car.t
+    assert stood and car.v == 0.0 and car.rule.hold and 18.0 < car.x < 25.0, car.x
+
+  def test_it_moves_up_late(self):
+    """The model stays for another 20 s after the car ahead has gone. The line is the same then"""
+    car = Car(5.0, ONLY["stop"])
+    while car.t < 50.0:
+      goes = car.t > 32.0
+      gap = 20.3 - car.x + max(car.t - 12.0, 0.0) ** 2
+      x, speeds = (car.v * T + T ** 2 / 2, car.v + T) if goes else plan_to_stop(car.v, 14.3 - car.x)
+      planned = 2.0 if goes else 0.2 if car.t > 12.0 else -car.v ** 2 / (2 * max(14.3 - car.x, 0.5))
+      stays = 12.0 < car.t < 32.0
+      if stays:  # openpilot's own "stand still"
+        car.v = car.a = 0.0
+      leads = ((gap, 2 * max(car.t - 12.0, 0.0)),) if gap < 60.0 else ()
+      car.step(world(car.v, x=x, speeds=speeds, leads=leads, lead_accels=(0.0,) * len(leads), lines=(Line(25.0 - car.x),), reach=1000.0), planned)
+      assert not (stays and car.rule.hold)
+    assert car.v == 0.0 and car.rule.hold and 19.0 < car.x < 25.0, car.x
+    assert min(car.asked[int(33 / DT_MDL):]) > -1.7
+
+  def test_far_behind_a_car_at_a_light(self):
+    """The model stops 20 m behind the car ahead. That is a queue if the map's light is past that car, and a stop of our own if it is before it, or nowhere"""
+    for lines, held in (((Line(66.0, "signal"),), False), ((Line(46.0, "signal"),), True), ((), True)):
+      with self.subTest(lines=lines):
+        car = Car(8.0, ONLY["stop"])
+        while car.t < 25.0:
+          goes = car.t > 20.0
+          x, speeds = (car.v * T + T ** 2 / 2, car.v + T) if goes else plan_to_stop(car.v, 30.0 - car.x)
+          leads = ((50.0 - car.x + max(car.t - 18.0, 0.0) ** 2, 2 * max(car.t - 18.0, 0.0)),)
+          there = tuple(replace(line, distance=line.distance - car.x) for line in lines)
+          car.step(world(car.v, x=x, speeds=speeds, leads=leads, lead_accels=(0.0,), lines=there, reach=1000.0),
+                   1.0 if goes else -car.v ** 2 / (2 * max(30.0 - car.x, 0.5)))
+        assert car.rule.hold == held and (car.v > 1.0) != held, (car.v, car.x)
+
+  def test_moving_up_ends_with_the_gas_pedal(self):
+    rule = Approach(ONLY["stop"], DT_MDL)
+    rule.cap(world(3.0), 0.0)
+    w = world(0.0, x=T, speeds=np.ones(len(T)), leads=((8.0, 0.0),), lines=(Line(13.0),), reach=1000.0)
+    assert rule.cap(w, 2.0) <= approach.UP_GAS and rule.up_to is not None
+    rule.reset(0.5, gas=True)
+    assert rule.up_to is None
+    assert rule.cap(replace(w, v=0.5, leads=((9.0, 2.0),)), 2.0) >= approach.GO_GENTLY and rule.up_to is None
+
   def test_light_turns_green_on_the_way(self):
     car = Car(12.0, ONLY["stop"])
     for _ in range(40):
