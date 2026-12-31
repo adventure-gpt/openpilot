@@ -129,7 +129,8 @@ class TestSpasDrive(OpenpilotTestCase):
     CP = params_of_car()
     before = CP.safetyConfigs[-1].safetyParam
     assert create(CP, Params()) is None and CP.safetyConfigs[-1].safetyParam == before
-    for mode, cap, there in ((9, 12, False), (PATH, 60, False), (PATH, 12, False), (ROLLING, 25, False), (PARKED, 12, True), (5, 12, True), (6, 12, True)):
+    for mode, cap, there in ((9, 12, False), (PATH, 60, False), (PATH, 12, False), (ROLLING, 25, False), (PARKED, 12, True),
+                             (5, 12, True), (6, 12, True), (7, 12, True)):
       CP = params_of_car()
       Params().put(MODE, mode, block=True)
       Params().put(MAX_MPH, cap, block=True)

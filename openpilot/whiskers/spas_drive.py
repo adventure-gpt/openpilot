@@ -31,7 +31,7 @@ from openpilot.common.swaglog import cloudlog
 
 MODE, MAX_MPH, RESULT, PASSED = "WhiskersSpasMode", "WhiskersSpasMaxMph", "WhiskersSpasResult", "WhiskersSpasPassed"
 PARKED, ROLLING, PATH, PARKED_SILENCE = 1, 2, 3, 4
-SPEED_TESTS = (5, 6)                 # whiskers/spas_speed.py
+SPEED_TESTS = (5, 6, 7)              # whiskers/spas_speed.py
 
 SPAS11, MDPS11 = 0x390, 0x381
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
@@ -99,7 +99,7 @@ class Locked:
   mode = 0
   used = owns = False
   take_over = True                   # card makes a steering fault of it, which doesn't let openpilot engage
-  max_set_kph = None
+  max_set_kph = start_kph = None
 
   def __init__(self, why: list[str], say):
     self.why, self.say, self.frame = why, say, 0
@@ -135,7 +135,8 @@ def create(CP, params, say=lambda one, two: None):
     return Locked(["car"], say)
   results = params.get(RESULT) or {}  # the last one of each mode
   if mode in SPEED_TESTS:
-    from openpilot.whiskers.spas_speed import SpeedTest as Test
+    from openpilot.whiskers.spas_speed import LowSpeedTest, SpeedTest
+    Test = LowSpeedTest if mode == 7 else SpeedTest
   else:
     Test = SpasDrive
   return Test(CP, mode, cap, lambda result: params.put(RESULT, {**results, str(mode): result}), say, passed, lambda p: params.put(PASSED, p))
@@ -156,6 +157,7 @@ class SpasDrive:
     self.planned_now = False         # this cancel is the planned one
     # sideways, m/s^2: how far the wheel may be behind
     self.behind_accel = 1.0 if cap <= 25 else 0.5
+    self.start_kph = 8 if mode == ROLLING else None
     self.max_set_kph = (cap - 2) * CV.MPH_TO_KPH if cap < 90 and mode in (ROLLING, PATH) else None
     self.VM, self.VM_limits = VehicleModel(CP), VehicleModel(CP)
     self.state = "off"               # off, ask, steer, cancel

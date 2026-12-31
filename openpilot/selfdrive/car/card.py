@@ -232,8 +232,8 @@ class Car:
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:
       # Use CarState w/ buttons from the step selfdrived enables on
       self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
-      if self.spas is not None and self.spas.mode == spas_drive.ROLLING:  # WhiskersPilot: starts with 5 mph
-        self.v_cruise_helper.v_cruise_kph = self.v_cruise_helper.v_cruise_cluster_kph = 8
+      if self.spas is not None and self.spas.start_kph is not None:  # WhiskersPilot: starts slowly
+        self.v_cruise_helper.v_cruise_kph = self.v_cruise_helper.v_cruise_cluster_kph = self.spas.start_kph
     if self.spas is not None and self.spas.max_set_kph is not None and self.sm['carControl'].enabled:  # WhiskersPilot: below the test's speed cap
       self.v_cruise_helper.v_cruise_kph = min(self.v_cruise_helper.v_cruise_kph, self.spas.max_set_kph)
       self.v_cruise_helper.v_cruise_cluster_kph = min(self.v_cruise_helper.v_cruise_cluster_kph, self.spas.max_set_kph)

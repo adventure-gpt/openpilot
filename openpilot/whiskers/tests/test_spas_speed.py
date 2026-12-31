@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from opendbc.can import CANPacker, CANParser
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.whiskers.spas_speed import EMS_366, WHL_SPD11, SpeedTest, false_speed
+from openpilot.whiskers.spas_speed import EMS_366, WHL_SPD11, LowSpeedTest, SpeedTest, false_speed
 from openpilot.whiskers.tests.test_spas_drive import Car, Eps
 
 REAL = bytes.fromhex("11a60c110e0001")  # Sonata, 2026-12-31, engine on in Park
@@ -165,3 +165,117 @@ class TestSpasSpeed(OpenpilotTestCase):
     car.cs.parkingBrake = False
     car.run(20)
     assert not car.speeds and not car.sent and "Test Waits For" in car.said
+
+
+class RollingEps(SpeedEps):
+  """latest: goes by the last speed it heard when it looks. Otherwise any real one since the last look counts"""
+  def __init__(self, latest, **kwargs):
+    super().__init__(EMS_366, **kwargs)
+    self.latest = latest
+
+
+class RollingCar(SpeedCar):
+  def __init__(self, eps, v=4.5):
+    super().__init__(7, eps)
+    self.test = LowSpeedTest(self.CP, 7, 12, self.save, lambda one, two: self.said.append(one), {}, self.save_passed)
+    self.cs.gearShifter, self.cs.brakePressed, self.cs.parkingBrake = "drive", False, False
+    self.cs.vEgo = v
+    self.false_now, self.fakes = -100, []
+
+  def step(self):
+    self.n += 1
+    v = round(self.cs.vEgo * 3.6)
+    self.panda.set_timer((self.t + 8000) % 2**32)
+    extra = [self.rx(EMS_366, bytes([self.n & 0xFF, *REAL[1:5], v, 1])), self.rx(0x153, bytes(8)), self.rx(0x545, bytes([self.lamp << 1, *bytes(7)]))]
+    self.test.bus([SimpleNamespace(canState0=self.states)])
+
+    def with_real(CS, CC, vp, can):
+      sends = type(self.test).update(self.test, CS, CC, vp, [*can, *extra])
+      for m in [m for m in sends if m.address != 0x390]:
+        ok = self.panda.safety_tx_hook(libsafety_py.make_CANPacket(m.address, m.src, m.dat))
+        self.echo.append((m.address, m.dat, 128 if ok else 192))
+        self.fakes.append((ok, m.address, m.dat[5]))
+        self.false_now = self.n if ok else self.false_now
+      self.eps.speed = 2 if self.eps.latest and self.n - self.false_now < 2 else v
+      if self.eps.stat in (4, 5) and self.eps.speed > 5:
+        self.eps.stat = 3
+      return [m for m in sends if m.address == 0x390]
+    self.test.update = with_real
+    Car.step(self)
+
+
+class TestLowSpeed(OpenpilotTestCase):
+  def tearDown(self):
+    libsafety_py.libsafety.set_timer(0)
+    super().tearDown()
+
+  def go(self, latest, v=4.5, seconds=30):
+    car = RollingCar(RollingEps(latest), v)
+    car.engage()
+    return car.run(seconds)
+
+  def test_answers(self):
+    for latest, v, answer in ((True, 4.5, "holds"), (False, 4.5, "realSpeedWins")):
+      car = self.go(latest, v)
+      assert car.result["lowSpeed"] == answer and car.saved["end"] == "done" and car.test.take_over, car.result
+      assert all(ok and a == EMS_366 and kph == 2 for ok, a, kph in car.fakes) and 0 < len(car.fakes) < 200 and car.angle == 0 and not car.refused
+      assert not car.result["real1"]["accepted"] and car.result["real1"]["how"] == "refusedAfter4"
+
+  def test_nothing_unless_engaged_at_the_right_speed(self):
+    for v, engaged in ((4.5, False), (2.5, True), (6.1, True), (15.0, True), (0.0, True)):
+      car = RollingCar(RollingEps(True), v)
+      car.engage(engaged)
+      car.run(10)
+      assert not car.sent and not car.fakes and car.test.owns and "You Steer. Test Waits For" in car.said
+
+  def test_the_driver_ends_it(self):
+    def hand(c, on):
+      c.hand = 200.0 if on else 0.0
+
+    def brake(c, on):
+      c.cs.brakePressed = on
+      c.engage(not on)
+
+    def fast(c, on):
+      c.cs.vEgo = 6.2 if on else 4.5
+    for change in (hand, brake, fast):
+      car = RollingCar(RollingEps(True))
+      car.engage()
+      while car.eps.stat != 5:
+        car.step()
+      change(car, True)
+      n = len(car.fakes)
+      car.run(0.1)
+      assert len(car.fakes) <= n + 1 and car.eps.stat in (6, 7) and car.saved["end"] is None
+      car.run(3)
+      assert len(car.fakes) <= n + 1
+      change(car, False)
+      car.run(20)
+      assert car.saved["end"] == "done"
+
+  def test_the_car_ends_it_for_good(self):
+    def fault(c):
+      c.cs.steerFaultTemporary = True
+
+    def lamp(c):
+      c.lamp = 1
+
+    def error(c):
+      c.states.totalErrorCnt = 3
+    for change in (fault, lamp, error):
+      car = RollingCar(RollingEps(True))
+      car.engage()
+      while car.eps.stat != 5:
+        car.step()
+      change(car)
+      n = len(car.fakes)
+      car.run(10)
+      assert len(car.fakes) <= n + 1 and car.saved["end"] == "interrupted" and car.result["stoppedBy"] and car.eps.stat in (6, 7) and car.test.take_over
+
+  def test_controls_that_stop(self):
+    car = RollingCar(RollingEps(True))
+    car.engage()
+    while car.eps.stat != 5:
+      car.step()
+    sends = [m for _ in range(100) for m in car.test.lost_control(car.cs)]
+    assert {m.address for m in sends} == {0x390} and {m.dat[0] & 15 for m in sends} == {7}
