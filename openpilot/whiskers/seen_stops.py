@@ -131,7 +131,7 @@ class SeenStops:
     if self.active is None or self.active.target > 0.0 or self.hold or v < STANDING:
       return False
     ahead = self.active.place - self.odometer
-    red = self.active.light and self.active.latest > 0.0 and self.active.known >= SURELY_RED
+    red = self.active.light and self.active.latest > 0.0 and not self.active.yellow and self.active.known >= SURELY_RED
     return ahead > 0.0 and (self.active.both or red or (v < TAP_SPEED and ahead < TAP_NEAR))  # what else only the camera sees may be a mistake
 
   def reset(self) -> None:
