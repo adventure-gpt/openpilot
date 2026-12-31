@@ -544,7 +544,7 @@ class TestPage(PageCase):
     self.open()
     self.page.wait_for_selector("#detail .goal")  # beside the list, where nothing was
     self.assertEqual(self.page.locator("#list .goals").is_visible(), False)
-    self.assertEqual(self.page.inner_text("#detail .goal-line"), "Drives by itself\n1 of 3 in your car")
+    self.assertEqual(self.page.inner_text("#detail .goal-line"), "Drives by itself\n1 of 3 pieces in your car")
     self.assertEqual(self.page.get_attribute("#detail .track", "aria-label"), "1 driven with, 1 built, comes next, 1 not begun")
     self.page.click("#detail .goal > summary")
     self.assertEqual(self.page.locator("#detail .pieces .meta").all_text_contents(), ["driven with", "built, comes next", "waits for your yes"])

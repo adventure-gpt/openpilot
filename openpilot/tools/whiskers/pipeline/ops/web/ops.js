@@ -421,7 +421,7 @@ function goalBars() {
   const used = FAR.filter(([key]) => goals.goals.some((g) => g.counts[key]));
   const one = (g) => {
     const far = g.counts.driven + g.counts.car, name = (key) => key === "driven" ? "driven with" : key === "car" ? g.done : FAR.find(([k]) => k === key)[1].toLowerCase();
-    const box = el("details", {className: "goal", open: opened.has(`goal-${g.id}`)}, el("summary", {}, el("span", {className: "goal-line"}, el("b", {}, g.title), el("span", {}, el("strong", {}, `${far} of ${g.pieces.length}`), ` ${g.done}`)),
+    const box = el("details", {className: "goal", open: opened.has(`goal-${g.id}`)}, el("summary", {}, el("span", {className: "goal-line"}, el("b", {}, g.title), el("span", {}, el("strong", {}, `${far} of ${g.pieces.length}`), ` pieces ${g.done}`)),
       el("span", {className: "track", role: "img", "aria-label": FAR.filter(([key]) => g.counts[key]).map(([key]) => `${g.counts[key]} ${name(key)}`).join(", ")}, ...g.pieces.map((p) => el("i", {className: p.stage})))));
     const fill = () => {
       if (box.children.length === 1) box.append(el("ul", {className: "pieces"}, ...g.pieces.map((p) => el("li", {}, el("i", {className: p.stage, "aria-hidden": "true"}),

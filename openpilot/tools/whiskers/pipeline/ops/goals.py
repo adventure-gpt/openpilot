@@ -16,9 +16,10 @@ PARTS = {"ordered": TESTING, "arrived": NEXT, "installed": CAR, "done": CAR}  # 
 GOALS = [
   {"id": "route", "title": "Drives your route by itself", "topic": "route", "pieces": [
     ("Knows where to go, also without a signal", "offline", "places"), ("Tells you the next turn in time", "next-turn", "exit-on-time"),
-    ("Slows down and turns at corners", "turns"), ("Set speed follows the limit", "auto-speed"),
+    ("Slows down for corners", "corner-speed"), ("Turns at corners", "turns"), ("Set speed follows the limit", "auto-speed"),
     ("Your signal at a stop means turn", "signal-stop", "signal-ten"),
     ("Turns when you press the gas", "gas-turn"), ("Finishes a turn that you start", "finish-turn"), ("Gets into the right lane", "route-lanes"),
+    ("Changes lanes on your signal alone", "lane-signal"),
     ("Highway ramps", "wide-ramps", "ramp-speed"), ("Slows down for exits by itself", "exit-speed"), ("Merges onto the highway", "highway-merge"),
     ("One switch for all of it", "nav-mode")]},
   {"id": "smooth", "title": "Drives like a limo", "topic": "cars", "pieces": [
@@ -29,7 +30,8 @@ GOALS = [
   {"id": "signs", "title": "Stop signs and red lights", "topic": "stops", "pieces": [
     ("Signs that are on the map", "known-sign"), ("Signs the map doesn't know", "rolled-sign"), ("Its own camera sees signs and lights", "sign-camera"),
     ("Stops at the line", "stop-place"), ("Ignores signs that aren't yours", "wrong-signs", "ramp-signs"), ("Ignores signs behind you", "tunnel-signs"),
-    ("The gas waves it through", "gas-waves"), ("Traffic lights at night", "night-lights"), ("The camera also with a destination", "signs-on-route")]},
+    ("The gas waves it through", "gas-waves"),
+    ("Stops where you always stop", "learned-stops"), ("Traffic lights at night", "night-lights"), ("The camera also with a destination", "signs-on-route")]},
   {"id": "steering", "title": "Steering, up to lock to lock", "topic": "turns", "pieces": [
     ("More power at low speed", "power"), ("Quicker steering", "quicker-steering"), ("Keeps steering after you brake", "steer-after-brake"),
     ("Keeps right without lines", "keep-right"), ("Empty-lot test of the full strength", "lot-test"), ("Full strength for tight turns", "full-steering")]},
