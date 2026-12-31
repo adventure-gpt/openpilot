@@ -46,7 +46,8 @@ class Car:
     self.angle, self.t, self.echo, self.hand, self.torque = 0.0, 0, [], 0.0, 0
     self.paused = self.always_go = False
     self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, brakePressed=False, gasPressed=False, steeringPressed=False, canValid=True,
-                              steerFaultTemporary=False, steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0, leftBlinker=False, rightBlinker=False)
+                              steerFaultTemporary=False, steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0,
+                              leftBlinker=False, rightBlinker=False)
     self.cc = SimpleNamespace(enabled=False, latActive=False, actuators=SimpleNamespace(curvature=0.0))
     self.vp = SimpleNamespace(stiffnessFactor=1.0, steerRatio=15.0, roll=0.0, angleOffsetDeg=0.0)
     self.panda = libsafety_py.libsafety
@@ -354,7 +355,7 @@ class TestSpasSteering(OpenpilotTestCase):
       car.run(12 if what == "old gas" else 5)
       car.cs.leftBlinker, car.cs.rightBlinker = what == "other side", what in ("good", "old gas", "goes out")
       car.cc.actuators.curvature = 0.12       # to the right
-      for i in range(600):
+      for _ in range(600):
         if what == "goes out" and abs(car.angle) > 120:
           car.cs.rightBlinker = False
         car.step()
