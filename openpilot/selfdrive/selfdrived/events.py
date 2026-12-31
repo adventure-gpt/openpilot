@@ -276,7 +276,8 @@ def below_engage_speed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.
 
 def pedal_no_entry_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   # WhiskersPilot: what to do. He pressed Resume with the foot still on the brake, it didn't count, and he took the car for driving (0x3a, 4:56)
-  return NoEntryAlert("Foot Off the Brake, Then Set" if CS.brakePressed else "Pedal Pressed", visual_alert=VisualAlert.brakePressed)
+  # Not "Then Set": after Resume that would start at 25 mph instead of the speed he had set
+  return NoEntryAlert("Foot Off Brake, Press Again" if CS.brakePressed else "Pedal Pressed", visual_alert=VisualAlert.brakePressed)
 
 
 def below_steer_speed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
