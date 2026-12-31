@@ -202,9 +202,9 @@ class StopAhead:
     too_little = itself and not CS.brakePressed and need > FIRM and asked < TOO_LITTLE * need
     slowing = (CS.aEgo <= -max(min(BRAKING, BRAKING_SHARE * need), 0.5) and not too_little) or (CS.brakePressed and CS.aEgo < -0.5)
     stops_itself = itself and not too_little and (sm['longitudinalPlan'].shouldStop or asked >= BRAKING)
-    if distance <= window * SEEN_WINDOW and slowing:
-      sign.done = True
-    quiet = (sign.done or v < MIN_SPEED or CS.brakePressed or (CS.gasPressed and CS.aEgo > ON_PURPOSE) or stops_itself
+    if distance <= window * SEEN_WINDOW and slowing and not (itself and not CS.brakePressed):
+      sign.done = True  # by the driver. WhiskersPilot's own braking may turn out to be too little farther on: the place was told too far away
+    quiet = (sign.done or slowing or v < MIN_SPEED or CS.brakePressed or (CS.gasPressed and CS.aEgo > ON_PURPOSE) or stops_itself
              or any(self.odometer - 5 < turn < sign.position - 15 for turn in self.turns))
 
     if sign.shown is None:

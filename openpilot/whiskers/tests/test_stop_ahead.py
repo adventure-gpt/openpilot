@@ -177,6 +177,26 @@ class TestApproach(unittest.TestCase):
       drive.until(x=80, driver=plan)
       assert bool(drive.warnings) == warned, (share, drive.warnings)
 
+  def test_openpilot_brakes_too_little_after_a_while(self):
+    """Told 38 m too far at first: the braking looks right, and only 45 m before the line it is seen that it isn't"""
+    for off in (0.0, 38.0):
+      drive = Drive([], 18.0)
+      drive.engaged = True
+      drive.sm.send('carControl', longActive=True)
+      light = {"distance": 300.0, "kind": "signal", "action": "stop", "lamp": "red", "camera": True}
+
+      def brakes(d, off=off, light=light):
+        told = 300.0 + (off if d.x < 255.0 else 0.0)
+        d.camera = [light | {"distance": told}]
+        asked = d.v ** 2 / (2 * max(told - d.x, 1.0)) if told - d.x < 110.0 else 0.0
+        d.a = -min(asked, 2.2)
+        d.sm.send('longitudinalPlan', aTarget=d.a, shouldStop=False)
+
+      drive.until(299.0, 40.0, driver=brakes)
+      self.assertEqual(len(drive.warnings), int(off > 0.0), off)
+      if off:
+        self.assertGreater(300.0 - drive.warnings[0][0], 20.0)
+
   def test_plan_counts_only_when_it_drives(self):
     drive = Drive([400], 15.0)
     drive.sm.send('longitudinalPlan', aTarget=-2.0, shouldStop=True)  # by hand, or with the car's own cruise control
