@@ -550,6 +550,12 @@ between gas and brake a minute that can be felt. It sped up after every little g
 **Steadier Behind Cars** (`steady_follow.py`, on by default) limits the gas to what takes the car to the average speed of the car ahead over 8 s and to the usual distance. It never
 brakes, never brakes less and never asks for more. It lets go when that car really drives off, with much room, with a turn signal, and below highway speed.
 
+**Not while we catch up** (2026-12-31, not in home17). Clearly slower than the car ahead, after a bend, a merge or a needless slowdown, the limit held the car back: at 65 mph behind one that drives 8 mph
+faster 0.46 m/s² of gas instead of 0.79, and 11 s to its speed instead of 6. In 112 recorded minutes behind cars on the highway the driver pressed the gas 13 times, once in such a moment (drive 00000021, 10:31).
+Now the limit fades out from 0.6 to 1.8 m/s below that car's average: 0.79 m/s² and 6 s again, 12 mph slower 13 -> 8 s (7 s without the setting). Behind the 60 recorded cars it stays calm, 0.35 changes between
+gas and brake a minute instead of 0.70 without the setting. If that car then brakes to a stop with 5 m/s², ours stops 3.8 m behind it or more with Stronger Emergency Braking, as without the setting.
+With the usual 3.5 m/s² it can touch, as without it. Simulated, never driven.
+
 The 60 recorded cars ahead, followed by the real planner in `lead_scenarios.simulate`:
 
 | | Without | With |
