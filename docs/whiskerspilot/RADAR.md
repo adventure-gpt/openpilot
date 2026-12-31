@@ -255,6 +255,10 @@ model took a typical 0.55 s from 25 to 50% and 1.65 s to 80%, and at 45 mph the 
   radar's standing object for about 2 s. But the model's own distance to that car shrinks as fast as for a standing one. When it does for 0.6 s, by more than half of what a
   standing car's would, at the place of an object that stands straight ahead, the object counts. Not when the model sees the car about as fast as ours (over 80%): then it drives,
   and the object is a bridge or a sign.
+- **In the dark** (2026-12-31, simulated only). At 50 and 55 mph the driving model sees a standing car at 80 to 90 m, but puts it a third too far away and takes it for one that
+  drives. If the radar then has nothing driving in our lane, near or far, and something stands in the path nearer than the model says, that object is the car. Stronger Emergency
+  Braking takes it from 50% on once the model's distance falls clearly faster than we drive. Four simulated cars each: at 50 mph all stop (before: one), at 55 mph all are still
+  hit, with 15 to 25 mph instead of 32 to 45. In 219 recorded minutes over 29 mph it changed the car ahead in no frame.
 
 **A sensor alone never brakes.** Radars report bridges, signs and parked cars, 74 an hour (above), and in Bryan's drives a car that was turning off lay in the
 path for two seconds while the model rightly saw nobody.

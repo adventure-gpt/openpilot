@@ -22,7 +22,7 @@ from openpilot.whiskers.dash_speed import DashSpeed
 from openpilot.whiskers.hard_brake import HardBrake, braking_limit
 from openpilot.whiskers.lead_braking import NOTHING
 from openpilot.whiskers.lead_ease import SURE_SOON, LeadEase
-from openpilot.whiskers.second_witness import witnessed
+from openpilot.whiskers.second_witness import Rushes, witnessed
 from openpilot.whiskers.slowdowns import Slowdowns
 from openpilot.whiskers.start_behind import StartBehind
 
@@ -63,6 +63,7 @@ class LongitudinalPlanner:
     self.modes = driving_mode.Modes.create(CP, params)
     self.long_follow = features.on(params, "WhiskersLongFollow")
     self.second_witness = features.on(params, "WhiskersSecondWitness")
+    self.rushes = Rushes()
     self.ease_at_steering_limit = features.on(params, "WhiskersSteerLimitSlowdown")
     self.dash_speed = DashSpeed(CP.openpilotLongitudinalControl and features.on(params, "WhiskersDashSpeed"), params.get_bool("IsMetric"), dt)
 
@@ -202,8 +203,9 @@ class LongitudinalPlanner:
 
     # WhiskersPilot: only when ACCEL_MIN doesn't stop the car in time, and only on a car set up for it
     hard_brake = None
+    rushes = self.second_witness and self.rushes.update(sm)
     if not reset_state:
-      hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState'], witnessed(sm) if self.second_witness else None,
+      hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState'], witnessed(sm, rushes) if self.second_witness else None,
                                           seen=lead_braking)
     if hard_brake is not None:
       self.output_a_target = hard_brake
