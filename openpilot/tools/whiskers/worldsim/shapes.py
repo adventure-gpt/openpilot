@@ -30,6 +30,9 @@ class Face:
   alpha: float = 1.0
   layer: int = 1                    # 0: painted on the ground, drawn first
   texture: np.ndarray | None = None  # RGBA; the points are its corners: top left, top right, bottom right, bottom left
+  reflects: bool = False            # throws headlights back to where they come from: signs, plates, painted lines
+  night: tuple[float, float, float] | None = None  # a lamp that shines at night, in this color
+  only_night: bool = False          # not there by day
 
   @property
   def normal(self) -> np.ndarray:
@@ -53,6 +56,22 @@ class Light:
   gain: float = 1.0
   haze: tuple[float, float, float] = (200.0, 208.0, 218.0)
   haze_length: float = 900.0
+  headlights: bool = False  # the night, but for what our low beams reach
+
+
+def low_beams(forward, right, up):
+  """How bright our own low beams make a thing in the picture, of 1: farther away, to the side and above the beams' edge it gets dark.
+
+  Not measured: what is lit falls with the square of the distance, a camera's picture shows its 2.2th root and stretches the dark a little. The edge is
+  that of US low beams, 0.65 m high and falling 1 cm per meter; some light goes over it, or nobody would see a sign."""
+  forward = np.maximum(forward, 1.0)
+  reach = 1.0 / (1.0 + (forward / 24.0) ** 2) ** 0.45
+  aside = np.exp(-(np.arctan2(np.abs(right), forward) / 0.62) ** 2)
+  over = np.clip((up - (0.65 - 0.01 * forward)) / (0.3 + 0.01 * forward), 0.0, 1.0)
+  return np.minimum(reach * (0.25 + 0.75 * aside) * (1.0 - 0.6 * over), 1.0)
+
+
+REFLECTED = 2.4  # times as bright in the picture as the same thing in plain paint
 
 
 @dataclass
@@ -88,6 +107,7 @@ def outwards(face: Face, middle) -> Face:
 
 
 GLASS, TIRE, DARK, LAMP, BRAKE, PLATE = (38, 46, 56), (22, 22, 24), (34, 35, 38), (120, 18, 20), (255, 52, 40), (205, 206, 200)
+TAIL, HEADLAMP, BLOOM = (214, 34, 30), (255, 250, 236), 0.28  # lit at night; how much of a lamp's light spreads around it
 
 
 @lru_cache(maxsize=64)
@@ -128,16 +148,22 @@ def car(kind: str = "sedan", color: tuple[int, int, int] = (150, 154, 160), brak
               quad((cabin[2][0], -roof, high), (cabin[2][0], roof, high), (cabin[1][0], roof, high), (cabin[1][0], -roof, high), color),
               quad((cabin[3][0], half * 0.9, deck), (cabin[3][0], -half * 0.9, deck), (cabin[2][0], -roof, high), (cabin[2][0], roof, high), GLASS)]
     lamp_y, lamp_z = (half * 0.58, half * 0.97), ((0.7, 0.88) if kind == "sedan" else (0.78, 1.02))
-    window = [quad((-0.02, -0.26, 0.66), (-0.02, 0.26, 0.66), (-0.02, 0.26, 0.53), (-0.02, -0.26, 0.53), PLATE)]
+    window = [quad((-0.02, -0.26, 0.66), (-0.02, 0.26, 0.66), (-0.02, 0.26, 0.53), (-0.02, -0.26, 0.53), PLATE, reflects=True)]
   lit = BRAKE if braking else LAMP
   detail = list(window)
   for side in (-1, 1):
     y0, y1 = sorted((side * lamp_y[0], side * lamp_y[1]))
-    detail.append(quad((-0.02, y0, lamp_z[1]), (-0.02, y1, lamp_z[1]), (-0.02, y1, lamp_z[0]), (-0.02, y0, lamp_z[0]), lit, glow=braking))
+    detail.append(quad((-0.02, y0, lamp_z[1]), (-0.02, y1, lamp_z[1]), (-0.02, y1, lamp_z[0]), (-0.02, y0, lamp_z[0]), lit, glow=braking,
+                       night=lit if braking else TAIL))
     w0, w1 = sorted((side * half * 0.97, side * half * 0.72))
     detail.append(quad((0.12, w0, 0.4), (0.12, w1, 0.4), (0.12, w1, 0.0), (0.12, w0, 0.0), TIRE))
   if braking and kind != "truck":
     detail.append(quad((-0.03, -0.2, deck + 0.03), (-0.03, 0.2, deck + 0.03), (-0.03, 0.2, deck - 0.02), (-0.03, -0.2, deck - 0.02), lit, glow=True))
+  front = 0.62 if kind != "truck" else 0.8
+  for side in (-1, 1):  # a car that comes toward us shows its headlights, and they dazzle
+    for size, alpha in ((0.3, BLOOM), (0.1, 1.0)):
+      ring = [(length + 0.03, side * half * 0.74 + size * math.cos(a), front + size * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 11)[:-1]]
+      detail.append(Face(np.array(ring), HEADLAMP, alpha=alpha, night=HEADLAMP, only_night=True))
   solid = [outwards(f, (length / 2, 0.0, 0.55 * high)) for f in faces]
   shadow = [quad((-0.25, -half - 0.12, 0.0), (length + 0.1, -half - 0.12, 0.0), (length + 0.1, half + 0.3, 0.0), (-0.25, half + 0.3, 0.0), (18, 18, 20),
                  alpha=0.62, layer=0)]
@@ -175,13 +201,14 @@ def cyclist(color: tuple[int, int, int] = (150, 30, 34), step: int = 0) -> Body:
 def cone() -> Body:
   faces = [quad((-0.2, -0.2, 0.02), (0.2, -0.2, 0.02), (0.2, 0.2, 0.02), (-0.2, 0.2, 0.02), (40, 40, 42), layer=0)]
   for low, high, a, b, color in ((0.03, 0.3, 0.17, 0.12, (235, 96, 30)), (0.3, 0.48, 0.12, 0.085, (240, 240, 240)), (0.48, 0.75, 0.085, 0.03, (235, 96, 30))):
-    faces.append(quad((0, -b, high), (0, b, high), (0, a, low), (0, -a, low), color))
+    faces.append(quad((0, -b, high), (0, b, high), (0, a, low), (0, -a, low), color, reflects=color[2] == 240))
   return Body(tuple(faces), 0.3, 0.36, 0.75)
 
 
 @lru_cache(maxsize=2)
 def barrier() -> Body:
-  return Body(tuple(box(0.0, 0.5, 1.2, 0.0, 1.0, (225, 120, 40)) + box(-0.02, 0.5, 1.2, 0.35, 0.6, (240, 240, 238))), 0.5, 2.4, 1.0)
+  return Body(tuple(box(0.0, 0.5, 1.2, 0.0, 1.0, (225, 120, 40)) +
+                    [replace(f, reflects=True) for f in box(-0.02, 0.5, 1.2, 0.35, 0.6, (240, 240, 238))]), 0.5, 2.4, 1.0)
 
 
 @lru_cache(maxsize=2)
@@ -204,13 +231,14 @@ def stop_sign() -> Body:
   half, low = 0.381, 2.1
   plate = np.array([(-0.03, -half, low + 2 * half), (-0.03, half, low + 2 * half), (-0.03, half, low), (-0.03, -half, low)])
   post = quad((0, -0.035, low + 0.6), (0, 0.035, low + 0.6), (0, 0.035, 0), (0, -0.035, 0), (112, 116, 112))
-  return Body((post, Face(plate, (255, 255, 255), texture=_stop_plate())), 0.1, 0.8, low + 2 * half, solid=False)
+  return Body((post, Face(plate, (255, 255, 255), texture=_stop_plate(), reflects=True)), 0.1, 0.8, low + 2 * half, solid=False)
 
 
 @lru_cache(maxsize=8)
 def stop_line(width: float = 3.4) -> Body:
   half = width / 2
-  return Body((quad((0.0, -half, 0), (0.5, -half, 0), (0.5, half, 0), (0.0, half, 0), (228, 228, 224), layer=0, alpha=0.92),), 0.5, width, 0.0, solid=False)
+  paint = quad((0.0, -half, 0), (0.5, -half, 0), (0.5, half, 0), (0.0, half, 0), (228, 228, 224), layer=0, alpha=0.92, reflects=True)
+  return Body((paint,), 0.5, width, 0.0, solid=False)
 
 
 @lru_cache(maxsize=8)
@@ -261,6 +289,10 @@ def draw(planes: Planes, view: View, things: list[Placed], light: Light, oversam
     sun = np.array([math.cos(thing.yaw) * SUN[0] + math.sin(thing.yaw) * SUN[1], -math.sin(thing.yaw) * SUN[0] + math.cos(thing.yaw) * SUN[1], SUN[2]])
     seen = []
     for face in thing.body.faces:
+      if light.headlights and face.night:
+        face = replace(face, color=face.night, glow=True)
+      elif face.only_night or (light.headlights and face.alpha < 1 and not face.reflects):  # no shadow without a sun
+        continue
       points = _in_camera(thing, face.points)
       shown = _clip(points)
       if len(shown) < 3:
@@ -270,6 +302,12 @@ def draw(planes: Planes, view: View, things: list[Placed], light: Light, oversam
         if np.sum(area[:, 0] * np.roll(area[:, 1], -1) - np.roll(area[:, 0], -1) * area[:, 1]) <= 0 and face.texture is None:
           continue
       shade = 1.0 if face.glow else (0.62 + 0.38 * max(float(face.normal @ sun), 0.0) + 0.12 * max(float(face.normal[2]), 0.0)) if face.layer else 1.0
+      if light.headlights and not face.glow:
+        facing = -(math.cos(thing.yaw) * float(face.normal[0]) - math.sin(thing.yaw) * float(face.normal[1])) if face.layer else 1.0
+        middle = points.mean(axis=0)
+        up = thing.down + thing.slope * (float(middle[0]) - thing.forward) - float(middle[2])
+        shade = (0.35 + 0.65 * max(facing, 0.0)) * float(low_beams(middle[0], middle[1], up))
+        shade = min(shade * REFLECTED, 1.0) if face.reflects else max(shade, 0.03)
       seen.append((face.layer, -float(points[:, 0].mean()), n, view.project(shown), face, shade))
     jobs += sorted(seen, key=lambda j: j[1])
   if not jobs:

@@ -63,7 +63,7 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--world-model", type=Path, metavar="FOLDER", help="dream the pictures with comma's world model (see the guide)")
   if one:
     for name, text in (("drive", "a recorded drive"), ("at", "where in it: minute:second or seconds"), ("road", "straight, curves, ... or 300:0,200:-250"),
-                       ("look", "day, dusk, fog, snowfall (lines in sight), snowy (the same without flakes) or snow (road covered)"),
+                       ("look", "day, dusk, night, fog, snowfall (lines in sight), snowy (the same without flakes) or snow (road covered)"),
                        ("lanes", "ours+oncoming, as 2+0"),
                        ("grip", "m/s^2 that the tires can give: wet 5, packed snow 2.5"),
                        ("lane-width", "3.6 m if you don't say"),
