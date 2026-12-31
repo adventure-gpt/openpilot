@@ -47,6 +47,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersBendSpeed", "WhiskersTurnSpeed", "WhiskersLaneEnds", "WhiskersMapCurves", "WhiskersCameraSlowdown",
                "WhiskersMergeRoom", "WhiskersSignalTurn",
                "WhiskersDashSpeed",  # it only makes the car slower, by 1 to 2 mph
+               "WhiskersSteadyFollow",  # it only gives less gas
                "WhiskersSecondWitness", "WhiskersEarlySlowdown", "WhiskersRadarLead", "WhiskersLaneGuardRoom", "WhiskersLearnedCurves",
                "WhiskersLearnedMargin", "WhiskersDashDistance", "WhiskersLimitPress", "WhiskersSeenStops",
                "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"

@@ -85,6 +85,10 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersDashSpeed", Place.DRIVING, tr_noop("Set Speed as on the Dash"), tr_noop(
     "The car's speedometer shows a little more than the car drives, about 1 to 2 mph at 70. With this the car settles where the dash shows your set " +
     "speed. Without it the dash shows more than you have set. Needs WhiskersPilot's gas and brake."), default=True, next_drive=True),
+  Feature("WhiskersSteadyFollow", Place.DRIVING, tr_noop("Steadier Behind Cars"), tr_noop(
+    "On the highway the car speeds up toward the average speed of the car ahead, instead of following every little change with the gas and then the " +
+    "brake. It only ever gives less gas, and never brakes less. It lets go when that car really drives off, and when you signal."),
+    default=True, next_drive=True),
   Feature("WhiskersCalmModel", Place.DRIVING, tr_noop("Fewer False Slowdowns"), tr_noop(
     "When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only " +
     "lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on " +
