@@ -1,6 +1,8 @@
 """Smoother Stops: what it changes, what it never changes, and what it costs in stopping distance, in the closed loop of lead_scenarios."""
+import contextlib
 import itertools
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -12,6 +14,7 @@ from opendbc.car.structs import car
 from openpilot.tools.whiskers.lead_scenarios import MPH, Messages, Scenario, simulate, sonata
 from openpilot.whiskers.long_extras import LongExtras
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
+from openpilot.whiskers import smooth_stops
 from openpilot.whiskers.smooth_stops import HARD, HARD_TO_THE_END, ROLL_ROOM, ROLL_TIME, START_JERK, SmoothStops, lead_is_close
 
 MAX_LONGER = 0.5  # m, what the softening may add to a stop, lag and all. The count inside SmoothStops is 0.25
@@ -115,6 +118,56 @@ def last_meters(limo: bool, slope: float = 0.0, close: bool = False, plan: float
       break
   assert v == 0.0, "it never stops"
   return hardest, x, told_at
+
+
+def measured(limo_end: bool, plan: float, slope: float = 0.0) -> tuple[float, float, float]:
+  """The same with the brakes as fitted to 17 stops of 2026-12-29 to 31: 0.15 s of delay and a lag of 0.35 s, from 4 m/s on. The hardest braking felt below
+  1 mph, that when it comes to rest, and how far it goes. limo_end: before the letting off looked ahead"""
+  old = {"BRAKES_LATE": 0.0, "MOST_EXTRA": 0.25, "BACK": 3.0}
+  with mock.patch.multiple(smooth_stops, **old) if limo_end else contextlib.nullcontext():
+    smooth, v, seen, braking, x, told, hardest = SmoothStops(limo=True), 4.0, 4.0, plan, 0.0, 0.0, 0.0
+    late = [plan] * 16
+    for _ in range(3000):
+      seen += (v - seen) * 0.1
+      stopping = v < 0.3
+      late.append(-smooth.update(seen, -plan, -plan, False, False, stopping=stopping))
+      told = told + DT_CTRL if stopping and not smooth.rolls_in else 0.0
+      goal = late[-16] * float(np.interp(v, [0.0, 0.3, 1.0], [0.5, 0.5, 1.0])) + 0.6 * float(np.clip((told - 0.05) / 0.2, 0.0, 1.0)) - slope
+      braking += (goal - braking) * DT_CTRL / 0.35
+      v, x = max(v - braking * DT_CTRL, 0.0), x + v * DT_CTRL
+      hardest = max(hardest, braking) if v < 0.5 else 0.0
+      if v == 0.0:
+        return hardest, braking, x
+  raise AssertionError("it never stops")
+
+
+class TestLateBrakes(unittest.TestCase):
+  def test_softer_at_the_end_of_ordinary_stops(self):
+    """0000003d 6:24: 1.0 asked for at 1 m/s, and the car still slowed down with 1.1 at walking pace"""
+    for plan in (0.6, 1.0, 1.3, 1.6, 1.9):
+      (before, rest_before, x_before), (after, rest, x) = measured(True, plan), measured(False, plan)
+      print(f"plan {plan}: below 1 mph {before:.2f} -> {after:.2f}, at rest {rest_before:.2f} -> {rest:.2f} m/s^2, {x - x_before:+.2f} m")
+      self.assertLess(after, before)
+      if plan >= 1.0:
+        self.assertLess(after, 0.8 * before)
+      self.assertLess(rest, rest_before + 0.05)
+      self.assertLess(x - x_before, 0.2)
+
+  def test_it_stops_downhill_too(self):
+    for slope in (0.1, 0.25, 0.4):
+      (before, _, x_before), (after, _, x) = measured(True, 1.0, slope), measured(False, 1.0, slope)
+      self.assertLessEqual(after, before + 0.01, slope)
+      self.assertLess(x - x_before, MAX_LONGER, slope)  # 0.32 m at 4 % that the car's own hill compensation, which the recordings show, leaves out
+
+  def test_the_brakes_do_not_come_back_as_it_stops(self):
+    s = SmoothStops()
+    v, last, outs = 2.5, -1.3, []
+    while v > 0.1:
+      last = s.update(v, -1.3, -1.3, False, False)
+      outs.append(last)
+      v += last * DT_CTRL
+    self.assertTrue(s.enough)
+    self.assertLess(max(a - b for a, b in itertools.pairwise(outs)), smooth_stops.BACK * DT_CTRL + 1e-9)
 
 
 class TestLimoStop(unittest.TestCase):
