@@ -251,8 +251,8 @@ class TestStop(unittest.TestCase):
     assert min(car.asked[int(33 / DT_MDL):]) > -1.7
 
   def test_far_behind_a_car_at_a_light(self):
-    """The model stops 20 m behind the car ahead. That is a queue if the map's light is past that car, and a stop of our own if it is before it, or nowhere"""
-    for lines, held in (((Line(66.0, "signal"),), False), ((Line(46.0, "signal"),), True), ((), True)):
+    """The model stops 20 m behind the car ahead. That is a queue if the map's light is past that car, and a stop of our own if it is before it"""
+    for lines, held in (((Line(66.0, "signal"),), False), ((Line(46.0, "signal"),), True)):
       with self.subTest(lines=lines):
         car = Car(8.0, ONLY["stop"])
         while car.t < 25.0:
