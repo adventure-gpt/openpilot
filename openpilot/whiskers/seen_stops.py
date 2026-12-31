@@ -12,7 +12,8 @@
 * The driver's gas pedal ends it, also while the car stands, and the same sign or light doesn't stop the car again.
 * A light that turns green lets go of the brakes within half a second, and so does a sign that turns out not to be there. One look that can't tell
   the color doesn't, and once the car is about to stand at the line only green does.
-* Once the car stands, it is held until the driver presses the gas.
+* Once the car stands, it is held until the driver presses the gas. Not in a queue, behind a car that stands before the line: that one goes first. At
+  a light that has turned green ours goes on with it, and at a stop sign it moves up to the line. If the light is still red then, it is held.
 """
 from __future__ import annotations
 
@@ -45,6 +46,10 @@ CRAWL = 3.0          # m/s. A car that slow at the line, or a little past where 
 AT_IT = 2.0          # m before it, from there on. Only a light that isn't red anymore or the driver ends that, not a place that isn't told anymore
 AT_LINE = 8.0        # m, a car that stands this close to the line stands because of it
 LAST = 0.7           # m/s^2, at least, once the line is here
+QUEUE = 6.0          # m past the line, as told, that a standing car ahead still counts as one before it: the place is often told that much too near
+QUEUE_STANDS = 1.0   # m/s, slower than that it stands
+QUEUE_GONE = 3.0     # s after that car has gone: a light that is still red by then holds ours. It is seen to turn green a little later than the car goes
+MOVE_UP = 0.6        # m/s^2, at most, from there to a stop sign's line, until stopping there takes LAST
 
 
 @dataclass
@@ -60,6 +65,7 @@ class Reason:
   begun: bool = False
   late: bool = False
   listed: bool = False
+  sign: bool = False       # a stop sign
   over: bool = False       # told, and there is nothing to stop for
 
 
@@ -76,6 +82,8 @@ class SeenStops:
     self.active: Reason | None = None
     self.hold = False
     self.why = ""
+    self.queued = 0.0  # s left in which the car ahead counts as standing before the line
+    self.moving_up = False
     self.planned_stops: tuple[float, ...] = ()  # m to where approach.py means to stand: Slowdowns.update
 
   def reset(self) -> None:
@@ -84,6 +92,7 @@ class SeenStops:
       self.dismissed.add(self.active.id)
       self.why = "the driver drives on"
     self.reasons, self.active, self.accel, self.hold = {}, None, None, False
+    self.moving_up = False
     self.age = math.inf
 
   def _allowed(self, stop) -> bool:
@@ -102,7 +111,7 @@ class SeenStops:
       reason = self.reasons.setdefault(stop.id, Reason(stop.id))
       if reason.listed:  # one junction can be told twice, as by the map's point and the camera's. The nearest one ahead was the right one each time
         continue
-      reason.both = stop.camera and stop.onMap
+      reason.both, reason.sign = stop.camera and stop.onMap, str(stop.kind) == "stopSign"
       reason.place = self.odometer + stop.distance
       reason.target = SLOW_SPEED if str(stop.action) == "slow" else 0.0
       reason.start = START if reason.both else START_ALONE
@@ -136,10 +145,19 @@ class SeenStops:
         reason.late = self._need(reason, v, ahead - DELAY * v) > (TOO_LATE_BOTH if reason.both else TOO_LATE) * reason.hardest
         reason.begun = not reason.late
 
+  @staticmethod
+  def _in_a_queue(sm, ahead: float) -> bool:
+    """Whether a car stands between ours and the line"""
+    if 'radarState' not in sm.updated:  # as where only the signs are replayed
+      return False
+    lead = sm['radarState'].leadOne
+    return lead.present and lead.vLead < QUEUE_STANDS and lead.dRel < max(ahead, 0.0) + QUEUE
+
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     v = self.v = max(v_ego, 0.0)
     self.odometer += v * self.dt
     self.age += self.dt
+    self.queued = max(self.queued - self.dt, 0.0)
     if sm.updated['whiskersRoadSigns'] and sm.valid['whiskersRoadSigns']:
       self.age = 0.0
       self._read(sm['whiskersRoadSigns'])
@@ -164,14 +182,18 @@ class SeenStops:
       return self.accel
 
     ahead = self.active.place - self.odometer
-    if self.active.target == 0.0 and v < STANDING and ahead < AT_LINE:
+    if v < STANDING and self._in_a_queue(sm, ahead):
+      self.queued = QUEUE_GONE
+      self.moving_up = self.active.sign and ahead > AT_IT
+    if self.active.target == 0.0 and v < STANDING and ahead < AT_LINE and self.queued <= 0.0:
       self.hold = True
     need = self._need(self.active, v, ahead)
     if self.active.target == 0.0 and ahead < 1.0:
       need = max(need, LAST)
     elif v < self.active.target:
       need = 0.0
-    wanted = -min(need, self.active.hardest)
+    self.moving_up = self.moving_up and self.active.sign and not self.hold and ahead > AT_IT and need < LAST
+    wanted = min(planned, MOVE_UP) if self.moving_up else -min(need, self.active.hardest)
     if self.accel is None:
       self.accel = min(planned, max(a_ego, -0.5))
     step_on, step_off = JERK_ON * self.dt, JERK_OFF * self.dt
