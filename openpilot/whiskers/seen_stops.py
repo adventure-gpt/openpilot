@@ -37,7 +37,7 @@ TOO_LATE = 1.1       # times the hardest: a stop that takes more isn't begun...
 TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree, or for a red light or a sign that it sees: from afar the place is often told too near
 HARDEST_LIGHT = 3.4  # m/s^2, for a red light that the camera sees, when it is...
 NEAR = (40.0, 60.0)  # ...m away: by then its distance is known, and running it is worse than firm brakes
-TOO_LATE_YELLOW = 1.36  # ...for one that turned yellow, at any distance: it was looked at for a while as it was green, and there is no time to lose
+TOO_LATE_YELLOW = 1.4  # ...for one that turned yellow, at any distance: it was looked at for a while as it was green, and there is no time to lose
 YELLOW_SEEN = 0.7    # s that it has been yellow when that is told first
 YELLOW_LEAST, YELLOW_REACTS, YELLOW_BRAKES = 3.0, 1.0, 3.05  # s, s, m/s^2: how long it lasts, by the formula that road engineers use
 HARDEST_SIGN = 3.0   # m/s^2, the same for a stop sign that the camera sees. Known 70 m ahead at 40 mph, HARDEST took the car over the line at 11 mph
@@ -84,6 +84,7 @@ class Reason:
   light: bool = False
   latest: float = 0.0      # m/s^2, hardest near the line, for a red light, a yellow one that will be red by then, or a sign that the camera sees
   yellow: bool = False     # turned yellow, not red yet
+  green: bool = False      # it is green after all
 
 
 class SeenStops:
@@ -126,6 +127,9 @@ class SeenStops:
     for reason in self.reasons.values():
       reason.listed, reason.over = False, reason.id in ended
     self.yellow = {stop.id: self.yellow.get(stop.id, YELLOW_SEEN) for stop in message.stops if str(stop.lamp) == "yellow"}
+    green = {stop.id for stop in message.stops if str(stop.lamp) == "green"}
+    for reason in self.reasons.values():
+      reason.green = reason.id in green
     for stop in sorted(filter(self._allowed, message.stops), key=lambda s: s.distance):
       reason = self.reasons.setdefault(stop.id, Reason(stop.id))
       if reason.listed:  # one junction can be told twice, as by the map's point and the camera's. The nearest one ahead was the right one each time
@@ -159,7 +163,7 @@ class SeenStops:
         reason.known, reason.gone = reason.known + self.dt, 0.0
       else:
         reason.gone += self.dt
-      if (reason.gone > GONE or ahead < PASSED) and not self._almost_stands(reason):
+      if (reason.gone > GONE or (reason.yellow and reason.green) or ahead < PASSED) and not self._almost_stands(reason):
         del self.reasons[reason.id]
         continue
       if reason.begun or reason.known < (0.0 if reason.yellow else AGREED) or (v > FAST and not reason.both):

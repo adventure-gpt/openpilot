@@ -204,7 +204,7 @@ class TestSeenStops(OpenpilotTestCase):
       while told.v > 0.1 and told.x < first + 10.0:
         seconds = len(told.asked) * DT_MDL
         lamp = "yellow" if seconds < 3.4 else "red"
-        told.run(0.25, (float(first), {"kind": "signal", "lamp": lamp, "action": "stop" if seconds > 0.2 else "nothing", "onMap": False}))
+        told.run(0.25, (float(first), {"kind": "signal", "lamp": lamp, "action": "stop", "onMap": False}))
         passed = told.v if passed is None and told.x > first + 1.0 else passed
       ends[first] = passed
       if passed is not None:
@@ -213,6 +213,14 @@ class TestSeenStops(OpenpilotTestCase):
         self.assertLess(max(told.asked), seen_stops.HARDEST_LIGHT + 0.01, first)
     self.assertEqual([first for first, passed in ends.items() if passed is not None], list(range(10, min(f for f, p in ends.items() if p is None), 5)))
     self.assertTrue(60 <= max(first for first, passed in ends.items() if passed is not None) <= 80, ends)
+
+  def test_a_green_light_looks_yellow(self):
+    """Twice in a row, which is when signsd tells it. The brakes hardly come on, and go at once"""
+    told = Told(17.9)
+    for lamp, seconds in (("green", 1.0), ("yellow", 0.25), ("green", 3.0)):
+      told.run(seconds, (90.0, {"kind": "signal", "lamp": lamp, "action": "nothing" if lamp == "green" else "stop"}))
+    self.assertLess(max(told.asked), 0.9)
+    self.assertGreater(told.v, 17.5)
 
   def test_a_hard_stop_ends_gently(self):
     """The line turns out to be 10 m nearer at the last moment. The car brakes hard, but not down to standing: with 3 m/s^2 there everybody is thrown back"""
