@@ -221,6 +221,13 @@ WAIT_GIVES = ((0.35, 0.6), (0.0, 0.8))
 WAIT_JERK = 1.0          # m/s^3, to let go of what it was braking with
 SIGN_BEFORE = 1.5        # m that it plans to stand before the model's place at such a sign, because the brakes answer late...
 SIGN_BEFORE_SHARE = 0.25  # ...and no more than this share of what is left, so that the last meters don't get harder
+# The model stops at its own place, and where the map has the stop sign's line farther on he drove on to stand again: by 3.4 m at 0c 7:16, with 5 m left to it.
+# "About a meter too far back from the line", 2026-12-31. So the last meters are let go of sooner, up to SIGN_SHORT before the map's line. Not at lights
+ROLL_ON = 1.5            # m past the model's place at the most: the map's line is off by a few meters, too
+ROLL_ON_ROOM = 0.3       # m, less isn't worth it
+ROLL_ON_BELOW = 3.0      # m/s. Begun sooner, it only braked later and then harder
+ROLL_ON_MODEL = (-2.4, -1.8)  # m/s^2, over this the model gets its way
+ROLL_ON_LEAST = 0.45     # m/s^2
 SIGN_STEADY = 0.1        # of each new place that the model sees: from picture to picture it jumps by 1 to 2 m, and close to the line each jump was a jolt
 # where a plan that only rolls is slowest lies 3 m past the line from 20 to 30 m away, on it from 13 to 18, and 1 to 3 m before it at the end (0e). So take that
 # off in the distance, follow it quickly when it comes nearer, and hold the place at the end
@@ -478,6 +485,7 @@ class Approach:
     self.asks: deque[float] = deque(maxlen=SHORT_LAG)  # m/s^2 that the last frames asked for
     self.short = 0.0                   # m/s^2 that the brakes gave less
     self.last = 0.0                    # what was asked for in the frame before
+    self.stands_at: float | None = None  # by the odometer, see _roll_on. -1: not at this one
     self.waits: float | None = None    # m/s^2, the least that the model may ask for on the way there
     self.marks: deque[tuple[float, float]] = deque()  # (m driven, m from the start to the plan's slowest place), while that looks like a line
     self.missed = 0
@@ -565,6 +573,20 @@ class Approach:
     10 mph at a red one where the driver takes 2.7 (0e 17:40)"""
     near = {line.kind for line in self._ahead(w) if abs(line.distance - where) < MAP_NEAR}
     return "stopSign" in near or "signal" in near
+
+  def _roll_on(self, w: World) -> float | None:
+    """m to where the car stands at a stop sign that the map has farther on than the model's place, at most ROLL_ON past that place and SIGN_SHORT before the line"""
+    near = [line for line in self._ahead(w) if abs(line.distance - (self.stop_at or 0.0)) < MAP_NEAR]
+    if self.stop_at is None or self.holding or w.leads or w.v > ROLL_ON_BELOW or not near or any(line.kind != "stopSign" for line in near):
+      self.stands_at = None
+      return None
+    line = self.odometer + min(line.distance for line in near) - SIGN_SHORT
+    if self.stands_at is None or self.stands_at < 0.0:
+      self.stands_at = self.odometer + self.stop_at + min(max(line - self.odometer - self.stop_at, 0.0), ROLL_ON)
+      self.stands_at = self.stands_at if self.stands_at - self.odometer - self.stop_at > ROLL_ON_ROOM else -1.0
+    if self.stands_at < 0.0:
+      return None
+    return max(min(self.stands_at, max(line, self.odometer + self.stop_at)) - self.odometer, 0.0)
 
   def _firm(self, w: World) -> float:
     return min(w.firm, GRIP_SHARE * self.grip, math.inf if self.firmly else float(np.interp(w.v, *FIRM_SLOWLY)))
@@ -978,6 +1000,10 @@ class Approach:
     at_line = self.unmapped or self._at_line(w, self.stop_at)
     before = SIGN_LAG * w.v if self.by_sign else min(SIGN_BEFORE, SIGN_BEFORE_SHARE * self.stop_at) if at_line else 0.0
     before = max(before, SIGN_LAG * w.v, float(np.interp(self.stop_at, *SIGN_PAST))) if self.unmapped else before
+    on = self._roll_on(w)
+    if on is not None:
+      far, share = eased(w.v)
+      return min(max(share * far / max(on - SIGN_LAG * w.v, 0.3), LAST_METERS if on < 0.15 else ROLL_ON_LEAST), HARDEST)
     even = w.v ** 2 / (2 * max(self.stop_at - before, 0.5))
     if at_line:
       far, share = eased(w.v)
@@ -1091,6 +1117,11 @@ class Approach:
         or (float(self._curve_speeds(w).min()) < w.v + CURVE_MARGIN and at > 10.0)):
       self.waits = None
       return None
+    if self.stands_at is not None and self.stands_at >= 0.0 and w.v <= ROLL_ON_BELOW:
+      least = -max(self.last, ROLL_ON_LEAST)
+      least = float(least + np.interp(w.a_model, ROLL_ON_MODEL, (1.0, 0.0)) * min(w.a_model - least, 0.0))
+      self.waits = min(least, (w.a_model if self.waits is None else self.waits) + WAIT_JERK * self.dt)
+      return self.waits
     even = w.v ** 2 / (2 * max(at - max(SIGN_LAG * w.v, min(SIGN_BEFORE, SIGN_BEFORE_SHARE * at)), 0.5))
     if self._planned(w)[0] > WAIT_NEED * even:
       self.waits = None

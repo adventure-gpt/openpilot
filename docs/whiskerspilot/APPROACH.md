@@ -50,6 +50,9 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   look of the roads says that there should be a sign, but no list has one, it only lifts off.
 - **At a stop sign it doesn't creep.** Where the map has a stop sign and no light, and the model plans the stop, the car brakes more lightly than evenly while there is room to spare, and
   slightly more than evenly from 1.4 m/s² on (1.1 on Gentle, 1.55 on Firm), so that it doesn't get harder and harder. Below 6 mph the braking falls off toward the line. It plans to stand 1.5 m before the place that the model sees, because the brakes answer late. At a light it still brakes early and evenly, because the light may turn green.
+- **The last meters to a stop sign**: where the map has the line farther on than the place where the model stops, the car lets go sooner below 3 m/s and stands up to 1.5 m farther on, never
+  closer than 2 m to the map's line. Bryan, 2026-12-31: "about a meter too far back from the line". Replayed: 1.3 m farther at 0000000e 3:45 (0.66 instead of 1.42 m/s² below 2.2 mph) and
+  0.4 m at 0000000c 7:16. No change at 0000003d 1:21, where he rolled on by 3 m: there the map had the line 2 m past that place until the car nearly stood, and 5 m after. Never at lights. Never driven.
 - **A stop** is a plan that comes down to 2 m/s (4.5 mph) or less within 45 m, or to 4.5 m/s at a stop sign on the map. Where the map knows the road and shows nothing, it has to be 1 m/s,
   or 2 m/s on a straight road with the speed going up again behind it: a sign that the map lacks. It is called off above 3 m/s when the
   model wants to go on for half a second, as when a light turns green. Slower than that, the car stops first.
