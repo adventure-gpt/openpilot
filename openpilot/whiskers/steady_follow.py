@@ -5,8 +5,8 @@ brake that can be felt 1.3 times a minute. Drive 00000020, 58:50 to 59:16: the c
 to +0.36 to -0.59 m/s^2, because speeding up after it made the next slowdown necessary.
 
 So the car speeds up toward the average speed of the car ahead over the last seconds, and toward the usual distance. That is a limit for the gas alone:
-it never brakes, never brakes less, and never asks for more. It lets go when the car ahead really drives off, when there is much more room than usual,
-with a turn signal (to pass), and below highway speed.
+it never brakes, never brakes less, and never asks for more. It lets go when the car ahead really drives off, when we are clearly slower than it is, when
+there is much more room than usual, with a turn signal (to pass), and below highway speed.
 """
 import numpy as np
 
@@ -14,6 +14,7 @@ AVERAGE = 8.0                         # s
 FOR_SPEED, FOR_ROOM = 0.15, 0.01      # m/s^2 for each m/s that the car ahead is faster on average, and for each m of room over the usual
 STOP_GAP = 6.0                        # m, next to the time gap: the lead planner's
 DRIVES_OFF = (1.4, 2.6)               # m/s faster than its average
+BEHIND = (0.6, 1.8)                   # m/s slower than its average: we have to catch up, that isn't sway
 ROOM = (0.4, 0.9)                     # s over the usual gap
 SPEED = (15.0, 20.0)                  # m/s of our own: no limit, all of it
 FREE = 2.0                            # m/s^2, no limit any more
@@ -43,6 +44,6 @@ class SteadyFollow:
       return planned
     room = lead.dRel - STOP_GAP - t_follow * v_ego
     free = max(np.interp(lead.vLead - self.average, DRIVES_OFF, (0.0, 1.0)), np.interp(room / max(v_ego, 1.0), ROOM, (0.0, 1.0)),
-               np.interp(v_ego, SPEED, (1.0, 0.0)))
+               np.interp(v_ego, SPEED, (1.0, 0.0)), np.interp(self.average - v_ego, BEHIND, (0.0, 1.0)))
     limit = FOR_SPEED * (self.average - v_ego) + FOR_ROOM * room + FREE * free
     return float(min(planned, max(limit, 0.0)))
