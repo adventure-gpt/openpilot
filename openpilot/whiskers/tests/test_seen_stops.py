@@ -127,10 +127,14 @@ class Told:
     CS = messaging.new_message('carState', valid=True)
     CS.carState.gasPressed = True
     self.sm.send(CS)
-    for _ in range(round(seconds / DT_MDL)):
+    released = messaging.new_message('carState', valid=True)
+    pressed = round(seconds / DT_MDL)
+    for i in range(pressed + 4):  # openpilot's speed control comes back a little later than the pedal
+      if i == pressed:
+        self.sm.send(released)
       self.source.watch(self.sm, self.v)
       self.source.reset()
-      self.v += accel * DT_MDL
+      self.v += accel * DT_MDL * (i < pressed)
       self.x += self.v * DT_MDL
       self.frame += 1
     return self
@@ -324,7 +328,7 @@ class TestSeenStops(OpenpilotTestCase):
           drive.run(20.0, there, planned=0.0 if stops else 1.0)
           self.assertEqual(drive.source.hold, stops, drive.x)
           if stops:
-            self.assertTrue(56.0 < drive.x < (62.0 if near else 61.0), drive.x)
+            self.assertTrue(56.0 < drive.x < (62.5 if near else 61.0), drive.x)
             self.assertLess(max(drive.asked), HARDEST + 0.5)
           else:
             self.assertFalse(any(drive.asked))

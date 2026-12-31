@@ -64,6 +64,7 @@ UNSURE_FROM = (1.0, 1.5)  # ...m/s^2, where the stop already takes that much, so
 QUEUE = 6.0          # m past the line, as told, that a standing car ahead still counts as one before it: the place is often told that much too near
 QUEUE_STANDS = 1.0   # m/s, slower than that it stands
 QUEUE_GONE = 3.0     # s after that car has gone: a light that is still red by then holds ours. It is seen to turn green a little later than the car goes
+AFTER_TAP = 0.5      # s until openpilot has the speed again after a tap of the gas. Longer than that, and it was turned off
 MOVE_UP = 0.6        # m/s^2, at most, from there to a stop sign's line, until stopping there takes LAST
 
 
@@ -104,6 +105,7 @@ class SeenStops:
     self.moving_up = False
     self.gas_for = 0.0  # s that the driver has pressed the gas pedal
     self.tap = False    # and so far that is only a tap, which leaves the stop as it is
+    self.after_tap = 0.0  # s since then in which WhiskersPilot didn't have the speed back yet
     self.planned_stops: tuple[float, ...] = ()  # m to where approach.py means to stand: Slowdowns.update
 
   def watch(self, sm, v_ego: float) -> None:
@@ -112,7 +114,8 @@ class SeenStops:
     self.odometer += v * self.dt
     self.age += self.dt
     self.gas_for = self.gas_for + self.dt if gas else 0.0
-    self.tap = gas and self.gas_for < TAP and self._only_a_tap(v)
+    self.after_tap = 0.0 if gas else self.after_tap + self.dt
+    self.tap = (self.gas_for < TAP if gas else self.tap and self.after_tap < AFTER_TAP) and self._only_a_tap(v)
 
   def _only_a_tap(self, v: float) -> bool:
     """Whether a short press of the gas pedal leaves the stop as it is"""
@@ -124,7 +127,7 @@ class SeenStops:
   def reset(self) -> None:
     """The driver has the speed: with the gas pedal, or because WhiskersPilot is off."""
     if self.tap:
-      self.tap, self.accel, self.moving_up = False, None, False
+      self.accel, self.moving_up = None, False
       return
     if self.active is not None:
       near = max(SAME_PLACE[0], SAME_PLACE[1] * (self.active.place - self.odometer))
@@ -199,7 +202,7 @@ class SeenStops:
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     v = self.v = max(v_ego, 0.0)
-    self.gas_for = 0.0
+    self.gas_for, self.tap = 0.0, False
     self.odometer += v * self.dt
     self.age += self.dt
     self.queued = max(self.queued - self.dt, 0.0)
