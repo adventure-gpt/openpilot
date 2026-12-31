@@ -1,13 +1,17 @@
 """Rain and ice, as far as the car knows: the wipers and the outside temperature (WhiskersPilot).
 
-It only says something: "leave more room" once the wipers have run for a while, and "ice possible" near freezing. Each once a drive, and again only
-after the reason has been gone for a long time. It changes nothing about the driving.
+It only says something: "leave more room" once the wipers have run for a while, and "ice possible" near freezing. Not before the car moves, each once,
+and again only after the reason has been gone for a long time. That holds across stops too: with a new process at every start of the car, "ice possible"
+came five times within 35 minutes on 2026-12-29, always while parked. It changes nothing about the driving.
 """
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
+from pathlib import Path
 
+from openpilot.common.hardware.hw import Paths
 from openpilot.selfdrive.selfdrived.events import Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
 
 WIPING_SECONDS = 60.0  # of wiping before it counts as rain: washing the windshield and a single wipe take much less
@@ -18,6 +22,9 @@ COLD_SECONDS = 10.0  # s it has to stay cold, so one odd reading says nothing
 AGAIN_AFTER = 30 * 60.0  # s without the reason before the same thing is said again
 SHOW_SECONDS = 5.0  # on the screen
 GIVE_UP_SECONDS = 60.0  # if other alerts keep covering it this long, it is old news
+MOVING = 2.2  # m/s. Nobody needs to hear it in the driveway
+SAME_TRIP = 3 * 3600.0  # s since it was last true and known: a drive that begins sooner doesn't hear it again
+NOTE_EVERY = 60.0  # s
 
 
 class Once:
@@ -31,7 +38,7 @@ class Once:
     self.shown = 0.0
 
   def update(self, now: float, dt: float, happening: bool, gone: bool, shown: str) -> bool:
-    """Whether to say it now. happening: the reason is there. gone: it surely isn't; neither means that the car doesn't say."""
+    """Whether to say it now. happening: the reason is there, and it matters. gone: it surely isn't; neither means that the car doesn't say."""
     if gone:
       self.gone_since = now if self.gone_since is None else self.gone_since
       if now - self.gone_since >= AGAIN_AFTER:
@@ -48,9 +55,39 @@ class Once:
     return self.due_since is not None
 
 
+class Memory:
+  """When each thing was last true after it had been said, for the next start of the car. In memory and on the clock that runs since the 3X was
+  switched on: after a restart it is said once more, and a wrong date can't confuse it."""
+
+  def __init__(self, path: Path):
+    self.path = path
+    self.noted: dict[str, float] | None = None
+
+  def recall(self, now: float, notices: tuple[Once, ...]) -> None:
+    try:
+      found = json.loads(self.path.read_text())
+      self.noted = {n.alert_type: float(found[n.alert_type]) for n in notices if n.alert_type in found}
+    except (OSError, ValueError, TypeError):
+      self.noted = {}
+    for n in notices:
+      n.said = 0 <= now - self.noted.get(n.alert_type, float("-inf")) < SAME_TRIP
+
+  def note(self, now: float, notice: Once, there: bool) -> None:
+    """there: its reason. Only once the driver has seen it: what was cut off by the end of a drive comes again."""
+    if self.noted is None or not there or not notice.said or notice.due_since is not None:
+      return
+    if now - self.noted.get(notice.alert_type, float("-inf")) >= NOTE_EVERY:
+      self.noted[notice.alert_type] = now
+      try:
+        self.path.write_text(json.dumps(self.noted))
+      except OSError:
+        pass  # then the next drive hears it again
+
+
 class RainIce:
-  def __init__(self, clock: Callable[[], float] = time.monotonic):
+  def __init__(self, clock: Callable[[], float] = time.monotonic, memory: Path | None = None):
     self.clock = clock
+    self.memory = Memory(memory or Path(Paths.shm_path()) / "whiskers_rain_ice.json")
     self.last: float | None = None
     self.wiping_since: float | None = None
     self.wiped_at: float | None = None
@@ -60,6 +97,8 @@ class RainIce:
 
   def update(self, sm, CS, engaged: bool, shown: str, metric: bool) -> Alert | None:
     now = self.clock()
+    if self.last is None:
+      self.memory.recall(now, (self.rain, self.ice))
     dt, self.last = 0.0 if self.last is None else min(now - self.last, 1.0), now
     state = sm['whiskersCarState']
     known = sm.alive['whiskersCarState'] and sm.valid['whiskersCarState']
@@ -81,8 +120,11 @@ class RainIce:
     cold = self.cold_since is not None and now - self.cold_since >= COLD_SECONDS
     warm = temperature is not None and temperature > NOT_FREEZING
 
-    ice = self.ice.update(now, dt, cold, warm, shown)
-    rain = self.rain.update(now, dt, raining, dry, shown)
+    moving = CS.vEgo > MOVING
+    ice = self.ice.update(now, dt, cold and moving, warm, shown)
+    rain = self.rain.update(now, dt, raining and moving, dry, shown)
+    self.memory.note(now, self.ice, cold)
+    self.memory.note(now, self.rain, raining)
     if ice:
       return alert(self.ice.alert_type, "Ice Possible")
     if rain:
