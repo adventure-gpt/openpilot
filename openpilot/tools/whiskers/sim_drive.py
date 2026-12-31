@@ -109,6 +109,15 @@ SCENARIOS = {
   # the driver answers that slowdown with the gas, in front of the corner, and lets go: the car doesn't brake for the corner a second time
   "corner_gas": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 45., "signals": [(14., 27., "right")], "map_info": {"reach": 600.},
                  "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}, "gas": (20., 22.)},
+  # the same signal without a route: the map knows a street to the left, a driveway, the street that is meant and one behind it
+  "signal_corner": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 45.,
+                    "map_info": {"signal": (195., 315.), "branches": [(250., -90., False), (262., 90., True), (300., 90., False), (420., 90., False)]}},
+  # a highway exit that the driver signals for and takes: the ramp's curve is good for some 35 mph
+  "signal_exit": {"road": [(1000, 0), (150, 130), (1500, 0)], "speed": 27., "lead": None, "lead_gap": 0., "seconds": 60.,
+                  "map_info": {"signal": (-200., 60.), "exit": {"at": 896., "curve": 104., "radius": 130., "taken": True}}},
+  # and one to the left that he passes: there is another lane on that side, so the signal is for that. It is off 60 m before the ramp
+  "exit_passed": {"road": STRAIGHT, "speed": 27., "lead": None, "lead_gap": 0., "seconds": 50.,
+                  "map_info": {"signal": (-170., -60.), "exit": {"at": 896., "curve": 104., "radius": 130., "taken": False, "left": True}}},
   # Keep Steering After Braking: the driver brakes twice, the car steers through the bend without the speed control, and Set brings that back. Later the brake
   # again and then Cancel, which ends everything
   "brake": {"road": [(260, 0), (300, 500), (900, 0)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 40.,
@@ -139,6 +148,7 @@ SCENARIOS = {
   # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
   "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
+SIGNALED = ("signal_corner", "signal_exit", "exit_passed")  # what WhiskersSignalTurn does
 LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"],
                       "route": ["WhiskersAutoLaneChange", "WhiskersRouteLaneChange"],
                       "route_nudge": ["WhiskersRouteLaneChange"], "route_no_nudge": ["WhiskersRouteLaneChange"]}
@@ -216,6 +226,9 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   if name in ("limits", "ramp"):
     params.put_bool("WhiskersAutoSetSpeed", True, block=True)
     params.put("WhiskersLimitOver", 5, block=True)
+  if name in SIGNALED:
+    params.put_bool("WhiskersSignalTurn", True, block=True)
+    params.put_bool("WhiskersCurveSpeed", False, block=True)  # as above
   if stops is not None:
     remember_road(Road(scenario["road"]), scenario["road"], stops)
     for param in ("WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"):
@@ -258,6 +271,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   kept_right: list[float] = []  # m/s^2
   corner: dict = {"frames": 0, "hardest": 0.0, "why": [], "speed_after": None, "model_turns": 0.0}
   map_curve: dict = {"frames": 0, "hardest": 0.0, "why": []}
+  signaled: dict = {"frames": 0, "hardest": 0.0, "why": [], "speeds": []}
+  signaled_at = 0.0
   known: dict = {"curve_frames": 0, "stop_frames": 0, "hardest": 0.0, "why": [], "stopped_before_line_m": None, "on_a_known_road": 0.0}
   known_frames = memory_frames = 0
   approach: Counter = Counter()  # frames that approach.py slowed down for each reason, and that it held the car
@@ -299,6 +314,16 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
           corner["hardest"], corner["speed_after"] = round(min(corner["hardest"], plan.accel), 2), round(sm['carState'].vEgo, 1)
         if plan.routeTurn.why and plan.routeTurn.why not in corner["why"]:
           corner["why"].append(str(plan.routeTurn.why))
+        if plan.slowedBy in ('signalTurn', 'signalExit'):
+          signaled["frames"] += 1
+          signaled["hardest"] = round(min(signaled["hardest"], plan.accel), 2)
+        for wish in (plan.signalTurn, plan.signalExit):
+          if wish.why and wish.why not in signaled["why"]:
+            signaled["why"].append(str(wish.why))
+        if name in SIGNALED and (now - signaled_at >= 1):
+          mph = round(sm['carState'].vEgo * CV.MS_TO_MPH)
+          signaled["speeds"].append(f"{now - engaged_at:.0f} s: {mph} mph, {plan.accel:.1f} {plan.slowedBy}")
+          signaled_at = now
         if plan.slowedBy == 'mapCurve':
           map_curve["frames"] += 1
           map_curve["hardest"] = round(min(map_curve["hardest"], plan.accel), 2)
@@ -397,7 +422,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "keep_right": {"messages": len(kept_right), "steers_s": round(float(np.sum(np.abs(kept_right) > 0.02)) * DT_MDL, 1),
                    "most": round(float(np.max(np.abs(kept_right))), 2)} if kept_right else None,
     "set_speeds_mph": set_speeds,
-    "corner": corner, "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
+    "corner": corner, "map_curve": map_curve, "signaled": signaled,
+    "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
     "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts)
                          if text in ("You Steer", "Be Ready to Steer")],
     "control": control, "processes_down": down,
@@ -485,6 +511,12 @@ def main() -> int:
   if name == "corner":
     braked = (result["corner"]["frames"] > 20 and result["corner"]["hardest"] >= -2.4 and end.get("speed_min", 99.) < 6.5 and
               result["corner"]["model_turns"] < 0.5 and "You Turn" in [text for _, text in result["alerts"]] and end.get("distance_m", 0.0) > 330)
+  if name == "signal_corner":
+    braked = result["signaled"]["frames"] > 20 and result["signaled"]["hardest"] >= -2.4 and end.get("speed_min", 99.) < 6.5 and result["speed_end"] > 10.
+  if name == "signal_exit":
+    braked = result["signaled"]["frames"] > 20 and result["signaled"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 18.
+  if name == "exit_passed":
+    braked = end.get("speed_min", 0.) > 25.
   if name == "corner_gas":  # it did slow down for it before the gas. After it GAS_SPEED (9.5) is meant, and the model brakes a bit more at times: 8.6 to 9.4
     # in 18 drives, and 6.7 to 7.5 in three without that rule. 8.8 failed by chance
     braked = (result["corner"]["frames"] > 5 and result["corner"]["hardest"] >= -2.4 and (end.get("speed_min_after_gas") or 0.0) > 8.0 and
