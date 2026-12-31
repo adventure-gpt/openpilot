@@ -37,6 +37,7 @@ MAX_RADIUS = 500.0         # m, wider curves need no help...
 MIN_HEADING = 20.0         # degrees, ...and neither do slight bends, which are often just how the road is drawn
 START = 0.8                # m/s^2, begin when slowing down in time takes this much...
 MAX_DECEL = 1.5            # ...and never ask for more
+MAX_ACCEL = 2.0            # what the plan may speed up with, so that it isn't held back while there is room
 JERK = 1.0                 # m/s^3, on and off
 MARGIN = 15.0              # m before the curve, where the speed should be reached
 STALE_SECONDS = 3.0        # mapinfod sends once a second
@@ -178,7 +179,7 @@ class MapCurves:
     if ahead > 0 and v_ego > allowed - 0.5:
       # letting go of the brake takes a while, too: it went 2 mph below the curve's speed
       return -min(self._required(curve, v_ego), MAX_DECEL, math.sqrt(2 * JERK * max(v_ego - curve.target, 0.0)))
-    return float(np.clip((allowed - v_ego) * 0.5, -MAX_DECEL, 1.0))
+    return float(np.clip((allowed - v_ego) * 0.5, -MAX_DECEL, MAX_ACCEL))
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     if self.pushed is not None and math.isinf(self.age) and v_ego < self.pushed[2] - BRAKED:
