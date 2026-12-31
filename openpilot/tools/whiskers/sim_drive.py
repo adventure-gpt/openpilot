@@ -124,7 +124,7 @@ SCENARIOS = {
   "map_stop": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 45., "map_info": {"stop": 300.}},
   # the driver signals in front of that sign: it is for the turn, so nothing is said about a lane change, and the car stops as before
   "stop_signal": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 45., "map_info": {"stop": 300.}, "signals": [(18.5, 45., "right")]},
-  # the set speed follows the limit: up from the start, further up at the sign, and down in time for the lower one
+  # the set speed follows the limit: what Set took at the start holds, it goes up at the sign, and in time for the old limit the driver's own is back
   "limits": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 60.,
              "map_info": {"reach": 600., "limits": [(0., 30), (200., 45), (700., 30)]}},
   # from a street with 30 onto a ramp that bends, and from it onto a highway with 65: up for the merge after the bend and not in it
@@ -481,9 +481,9 @@ def main() -> int:
   if name in ("route_nudge", "route_no_nudge"):  # it did ask
     told = told and any("Signal Left" in text for _, text in result["alerts"])
   if name == "limits":
-    braked = [mph for _, mph in result["set_speeds_mph"]][-3:] == [35, 50, 35] and abs(result["speed_end"] * CV.MS_TO_MPH - 35) < 3
+    braked = [mph for _, mph in result["set_speeds_mph"]][-3:] == [29, 50, 29] and abs(result["speed_end"] * CV.MS_TO_MPH - 29) < 3
   if name == "ramp":
-    braked = [mph for _, mph in result["set_speeds_mph"]][-2:] == [35, 70] and result["speed_end"] * CV.MS_TO_MPH > 58
+    braked = [mph for _, mph in result["set_speeds_mph"]][-2:] == [29, 70] and result["speed_end"] * CV.MS_TO_MPH > 58
   if name in ("map_stop", "stop_signal"):
     braked = result["speed_end"] < 0.3 and 285 < end.get("distance_m", 0.0) <= 301 and bool(result["approach_s"].get("held"))
   if name.startswith("clutter"):  # it goes on as if nothing were there
