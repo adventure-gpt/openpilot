@@ -11,7 +11,8 @@ It changes the acceleration that openpilot asks of the car (controlsd, after Lon
 
 Letting off the brake lengthens the stop. What that costs is counted while it happens, and at MAX_EXTRA meters the request is passed through
 unchanged for the rest of the stop. It is also passed through, at once, whenever the plan or the request is HARD or more (from HARD_TO_THE_END on for the
-rest of the stop), the forward collision warning is up, the car ahead is close, or nothing is known about the car ahead. Measured on public Sonata drives (tools/whiskers/simcar_fit.py on
+rest of the stop), the forward collision warning is up, the car ahead is close, or nothing is known about the car ahead.
+Measured on public Sonata drives (tools/whiskers/simcar_fit.py on
 branch whiskerspilot-simcar), openpilot's stops on this car end at a median of 0.6 m/s^2, 0.8 in one of ten.
 
 Written for this fork. Never tried in a car. See docs/whiskerspilot/SMOOTH-STOPS.md.
