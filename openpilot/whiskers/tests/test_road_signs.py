@@ -597,7 +597,8 @@ class TestPace(unittest.TestCase):
         self.assertEqual(self.looks(60.0, 0.1, **{"model": 0.0465} | how), why)
 
   def test_the_way_to_a_red_light_on_0x3f(self):
-    """ms of each look until the camera was turned off at the crossing (2026-12-31). The driving model took 31 ms and lost nothing"""
+    """ms of each look until the camera was turned off at the crossing (2026-12-31). The driving model took 31 ms and lost nothing.
+    For the last five the light was no longer red, so the car wasn't stopping for it, and the 8 s of patience with that were over"""
     looks = [128, 129, 128, 125, 154, 161, 152, 131, 166, 161, 160, 159, 157, 160, 160, 156, 156, 158, 160, 160, 160, 162, 160, 156,
              160, 158, 161, 158, 157, 161, 162, 162, 165, 161, 165, 162, 161, 168, 167, 169, 162, 160, 168, 161, 164, 159, 161, 160,
              161]
@@ -605,7 +606,7 @@ class TestPace(unittest.TestCase):
       with self.subTest(beside=beside):
         self.setUp()
         self.pace = signsd.Pace(beside)
-        self.assertEqual(any(self.looks(0.25, look / 1e3, stopping=True) for look in looks), paused)
+        self.assertEqual(any(self.looks(0.25, look / 1e3, stopping=n < len(looks) - 5) for n, look in enumerate(looks)), paused)
         if beside:
           self.assertEqual(self.looks(600.0, max(looks) / 1e3, behind=0.05), "", "nor if it stays like that")
 
