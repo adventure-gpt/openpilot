@@ -1,4 +1,4 @@
-"""Generated roads, drawn from nothing: any curve, any number of lanes, by day, at dusk or in fog. No recording, model or graphics card needed.
+"""Generated roads, drawn from nothing: any curve, any number of lanes, by day, at dusk, in fog or snow. No recording, model or graphics card needed.
 
 They are drawings. The driving model learned from real video, so they show what the rest of the software makes of a situation, and roughly what the model
 does. For how it sees a real road use a recorded one (recorded.py).
@@ -20,7 +20,13 @@ except ImportError:  # only pictures need it
   cv2 = None
 
 FAR = 320.0
-SKY = {"day": ((112, 152, 205), (206, 216, 226)), "dusk": ((44, 50, 78), (168, 122, 96)), "fog": ((176, 180, 184), (186, 190, 192))}
+SKY = {"day": ((112, 152, 205), (206, 216, 226)), "dusk": ((44, 50, 78), (168, 122, 96)), "fog": ((176, 180, 184), (186, 190, 192)),
+       **dict.fromkeys(("snowfall", "snow", "snowy"), ((150, 155, 162), (186, 190, 196)))}
+GAIN = {"day": 1.0, "dusk": 0.42, "fog": 0.8, "snowfall": 0.8, "snow": 0.85, "snowy": 0.8}
+HAZE = {"day": 900.0, "dusk": 500.0, "fog": 65.0, "snowfall": 170.0, "snow": 220.0, "snowy": 170.0}  # m
+SNOW = (222, 226, 232)
+FLAKES, FALLS, EXPOSURE = (22.0, 24.0, 9.0), 1.2, 0.008  # m, the box of air that repeats around the car; m/s; s that a picture takes
+TRACKS, TRACK_WIDTH, SLUSH = 0.78, 0.42, (136, 139, 144)  # where wheels have been on a snow-covered road: m from the lane's middle, and across
 CROSSING = (2.5, 10.5)  # m past the stop line where the crossing road begins and ends
 WHITE, YELLOW = (226, 226, 222), (222, 182, 56)
 
@@ -46,11 +52,11 @@ class MadeWorld:
       raise ValueError(f"look is one of {', '.join(SKY)}")
     self.track, self.look_of, self.shoulder = track, look, shoulder
     self.height = CAMERA_HEIGHT
-    gain = {"day": 1.0, "dusk": 0.42, "fog": 0.8}[look]
-    self.light = Light(gain, SKY[look][1], {"day": 900.0, "dusk": 500.0, "fog": 65.0}[look])
+    self.light = Light(GAIN[look], SKY[look][1], HAZE[look])
     self.crossings: list[float] = []  # m along of the stop lines before them
     self.rays: dict[str, tuple[np.ndarray, ...]] = {}
-    self.seed = seed
+    self.seed, self.time, self.speed = seed, 0.0, 0.0
+    self.flakes = np.random.default_rng((seed, 5)).uniform(0, FLAKES, (1100, 3))
     rng = np.random.default_rng(seed)
     n = int(track.length / 7)
     outer = self.edges()
@@ -86,7 +92,7 @@ class MadeWorld:
   # what the runner asks of a world
 
   def advance(self, pose: Pose, v: float) -> None:
-    pass
+    self.time, self.speed = self.time + 0.05, v
 
   def off(self, pose: Pose) -> tuple[float, float, float]:
     return 0.0, 0.0, 0.0  # drawn from anywhere
@@ -136,11 +142,18 @@ class MadeWorld:
       self._crossing(mask, view, pose, at)
     road = mask[horizon:] > 127
     bright = np.where(road, asphalt, grass) * (1 - haze)
-    for i, (gray, green) in enumerate(zip((101, 101, 104), (92, 104, 66), strict=True)):
+    pavement = {"snowfall": (74, 75, 79), "snowy": (74, 75, 79), "snow": SNOW}.get(self.look_of, (101, 101, 104))  # wet, covered, dry
+    beside = SNOW if self.look_of.startswith("snow") else (92, 104, 66)
+    for i, (gray, green) in enumerate(zip(pavement, beside, strict=True)):
       color = np.where(road, np.float32(gray), np.float32(green))
       image[horizon:, :, i] = np.minimum(bright * color + np.float32(self.light.haze[i]) * haze, 255)
-    self._lines(image, view, pose, near, ahead)
+    if self.look_of == "snow":
+      self._wheel_tracks(image, view, pose, near, ahead)
+    else:
+      self._lines(image, view, pose, near, ahead)
     self._trees(image, view, pose, near)
+    if self.look_of in ("snow", "snowfall"):
+      self._flakes(image, view, pose)
     return to_yuv(image)
 
   # drawing
@@ -210,6 +223,32 @@ class MadeWorld:
         continue
       for at in dashed:
         self._strip(image, view, pose, np.linspace(start, start + 3.05, 5), at - 0.07, at + 0.07, self._shaded(WHITE, start - near))
+
+  def _wheel_tracks(self, image, view: View, pose: Pose, near: float, ahead: np.ndarray) -> None:
+    """All there is to follow on a covered road: where others have driven."""
+    lane = float(self.track.left[0] + self.track.right[0])
+    for i in range(-self.track.lanes_left - self.track.oncoming, self.track.lanes_right + 1):
+      for side in (-TRACKS, TRACKS):
+        at = lane * i + side
+        self._line(image, view, pose, near, ahead, at - TRACK_WIDTH / 2, at + TRACK_WIDTH / 2, self._shaded(SLUSH, 25.0))
+
+  def _flakes(self, image, view: View, pose: Pose) -> None:
+    """Falling snow, as a camera sees it: each flake has its place in the air, the car drives into them, and they are blurred streaks one can see through."""
+    c, s = math.cos(pose.yaw), math.sin(pose.yaw)
+    x, y, z = self.flakes.T
+    forward = (x - c * pose.x - s * pose.y) % FLAKES[0] + 1.0
+    right = (y + s * pose.x - c * pose.y) % FLAKES[1] - FLAKES[1] / 2
+    down = (z + FALLS * self.time) % FLAKES[2] - FLAKES[2] + self.height
+    there = np.abs(right) < (view.width / view.k[0, 0]) * forward
+    forward, right, down = forward[there], right[there], down[there]
+    ends = [view.project(np.stack((forward + d, right, down - f), axis=1)) for d, f in ((0.0, 0.0), (EXPOSURE * self.speed, EXPOSURE * FALLS))]
+    half = 0.004 * view.k[1, 1] / forward
+    drawn = image.copy()
+    for one, two, size in zip(*ends, half, strict=True):
+      if size > 0.4:
+        cv2.line(drawn, tuple(np.round(one * 16).astype(int).tolist()), tuple(np.round(two * 16).astype(int).tolist()), (222, 226, 232),
+                 max(round(2 * size), 1), cv2.LINE_AA, 4)
+    cv2.addWeighted(drawn, 0.5, image, 0.5, 0, dst=image)
 
   def _trees(self, image, view: View, pose: Pose, near: float) -> None:
     a, b = np.searchsorted(self.trees[:, 0], (near - 5, near + 200))

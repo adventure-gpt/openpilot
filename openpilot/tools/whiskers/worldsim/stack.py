@@ -244,7 +244,7 @@ class Stack:
     c.leftBlinker, c.rightBlinker = senses.signal == "left", senses.signal == "right"
     c.steeringPressed, c.steeringTorque, c.gasPressed = bool(senses.nudge) or senses.steered, 150.0 * senses.nudge, senses.gas
     c.gearShifter = "drive"
-    # the Sonata doesn't report its cruise control's standstill while openpilot has the pedals, and LongControl never lets go of the brake with it
+    # never standstill, as in the Sonata's carstate.py with openpilot's own gas and brakes: with it LongControl doesn't let go of the brakes any more
     c.cruiseState.enabled, c.cruiseState.available, c.cruiseState.standstill = senses.engaged, True, False
     self.mail.put(message)
 

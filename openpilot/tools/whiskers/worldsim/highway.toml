@@ -1,0 +1,141 @@
+# Highway speeds, 65 to 75 mph: until 2026-12-29 WhiskersPilot had never been engaged above 60 mph in the car, and the built-in suite ends at 55.
+# python -m openpilot.tools.whiskers.worldsim suite openpilot/tools/whiskers/worldsim/highway.toml
+
+[defaults]
+seconds = 24
+lanes = "3+0"
+lane_width = 3.6
+shoulder = 3.0
+
+[[scenario]]
+name = "empty highway 70 mph"
+speed = "70mph"
+seconds = 40
+expect = ["keeps-speed"]
+
+[[scenario]]
+name = "empty highway 75 mph, dusk"
+speed = "75mph"
+look = "dusk"
+seconds = 40
+expect = ["keeps-speed"]
+
+[[scenario]]
+name = "highway curves 70 mph"
+speed = "70mph"
+seconds = 45
+road = "150:0,350:900,150:0,350:-900,150:0,300:700"
+about = "Curves as an interstate has them, 1.1 m/s2 at most. No reason to slow down much."
+expect = ["keeps-speed"]
+
+[[scenario]]
+name = "ramp-like curve 65 mph"
+speed = "65mph"
+seconds = 30
+road = "250:0,350:350"
+about = "2.4 m/s2 at 65 mph: it has to slow down for it, and stay in its lane."
+
+[[scenario]]
+name = "slower car, 70 and 55 mph"
+speed = "70mph"
+seconds = 35
+add = ["car ahead=140 speed=55mph color=blue"]
+expect = ["gentle"]
+
+[[scenario]]
+name = "slower truck, 70 and 45 mph"
+speed = "70mph"
+seconds = 30
+add = ["truck ahead=160 speed=45mph"]
+
+[[scenario]]
+name = "traffic slows to 40 and goes on"
+speed = "65mph"
+seconds = 45
+add = ["car ahead=48 speed=65mph@0,65mph@3,40mph@10,40mph@16,65mph@28 color=silver"]
+expect = ["gentle"]
+
+[[scenario]]
+name = "traffic brakes to a crawl"
+speed = "65mph"
+seconds = 35
+add = ["car ahead=48 speed=65mph@0,65mph@3,10mph@13,10mph@35"]
+
+[[scenario]]
+name = "traffic brakes hard to a crawl"
+speed = "65mph"
+seconds = 25
+add = ["car ahead=48 speed=65mph@0,65mph@3,10mph@8,10mph@25"]
+
+[[scenario]]
+name = "the end of a queue 65 mph"
+speed = "65mph"
+add = ["car ahead=260 speed=0 color=white", "truck ahead=260 lane=-1 speed=0", "suv ahead=262 lane=-2 speed=0 color=black"]
+about = "Every lane stands. A known weak spot of every camera system."
+
+[[scenario]]
+name = "a slow queue 65 mph"
+speed = "65mph"
+seconds = 30
+add = ["car ahead=200 speed=20mph color=white", "truck ahead=205 lane=-1 speed=20mph", "suv ahead=202 lane=-2 speed=20mph color=black"]
+
+[[scenario]]
+name = "cut-in 70 mph, a little slower"
+speed = "70mph"
+add = ["car ahead=34 lane=-1@0,-1@3,0@5.5 speed=66mph color=red"]
+expect = ["gentle"]
+
+[[scenario]]
+name = "cut-in 70 mph, close, 10 mph slower"
+speed = "70mph"
+add = ["suv ahead=50 lane=-1@0,-1@2,0@4 speed=60mph color=white"]
+
+[[scenario]]
+name = "a car leaves the lane 70 mph"
+speed = "70mph"
+seconds = 30
+add = ["car ahead=50 speed=60mph lane=0@0,0@4,1@7 color=blue"]
+about = "It exits to the right. The car should speed up again soon."
+
+[[scenario]]
+name = "passing a truck"
+speed = "70mph"
+seconds = 26
+add = ["truck ahead=60 lane=-1 speed=60mph", "truck ahead=95 lane=-1 speed=60mph"]
+about = "Two trucks in the lane beside it: no braking for them, and no swaying."
+expect = ["keeps-speed"]
+
+[[scenario]]
+name = "slower traffic beside it"
+speed = "65mph"
+seconds = 24
+add = ["car ahead=60 lane=-1 speed=35mph", "suv ahead=95 lane=-1 speed=35mph color=blue", "car ahead=130 lane=-1 speed=35mph color=white", "truck ahead=170 lane=-1 speed=35mph"]
+expect = ["keeps-speed"]
+
+[[scenario]]
+name = "lane change left 70 mph"
+speed = "70mph"
+add = ["signal left@3 nudge=4"]
+expect = ["changes-lane"]
+
+[[scenario]]
+name = "car stands on the shoulder"
+speed = "70mph"
+add = ["car ahead=230 speed=0 side=3.6 color=black", "person ahead=228 speed=0 side=2.9"]
+about = "Broken down, with somebody beside it, a meter from the line."
+
+[[scenario]]
+name = "comes up from 45 to 70 mph"
+speed = "45mph"
+set_speed = "70mph"
+seconds = 35
+about = "Onto the highway."
+
+[[scenario]]
+name = "relaxed behind a car 70 mph"
+speed = "70mph"
+personality = "relaxed"
+seconds = 40
+add = ["car ahead=60 speed=68mph@0,68mph@5,63mph@10,68mph@15,63mph@20,68mph@25,63mph@30,68mph@40"]
+about = "A car ahead that can't hold its speed: following it shouldn't rock."
+expect = ["gentle"]

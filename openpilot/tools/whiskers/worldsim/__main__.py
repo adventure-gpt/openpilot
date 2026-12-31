@@ -47,7 +47,7 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--route", action=argparse.BooleanOptionalAction, default=None, help="whether a route is on. Without this only where a drive had one")
   p.add_argument("--sign-network", metavar="FILE",
                  help="another network for the sign camera, if the version has one. For a recorded drive take one that never saw that drive. " +
-                 "perfect: recognizes every drawn sign and light, for the code that decides")
+                 "perfect: recognizes every drawn sign and light, for the code that decides. blind: doesn't look, only the map's stops are known")
   p.add_argument("--device", choices=("auto", "cpu"), default="auto", help="auto uses a graphics card if onnxruntime can")
   p.add_argument("--jobs", type=int, default=1, help="how many runs at once")
   p.add_argument("--threads", type=int, default=2, help="processor threads for the driving model, for each run")
@@ -63,7 +63,9 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--world-model", type=Path, metavar="FOLDER", help="dream the pictures with comma's world model (see the guide)")
   if one:
     for name, text in (("drive", "a recorded drive"), ("at", "where in it: minute:second or seconds"), ("road", "straight, curves, ... or 300:0,200:-250"),
-                       ("look", "day, dusk or fog"), ("lanes", "ours+oncoming, as 2+0"),
+                       ("look", "day, dusk, fog, snowfall (lines in sight), snowy (the same without flakes) or snow (road covered)"),
+                       ("lanes", "ours+oncoming, as 2+0"),
+                       ("grip", "m/s^2 that the tires can give: wet 5, packed snow 2.5"),
                        ("lane-width", "3.6 m if you don't say"),
                        ("shoulder", "m of pavement beside the outer lines, 1.6 if you don't say"), ("speed", "at the start, as 45mph"),
                        ("set-speed", "what cruise control is set to"),
@@ -77,7 +79,7 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
     p.add_argument("--without", action="store_true", help="run it a second time with nothing added, to see what the added things changed")
 
 
-OWN = ("drive", "at", "road", "look", "lanes", "lane_width", "shoulder", "speed", "set_speed", "seconds", "offset",
+OWN = ("drive", "at", "road", "look", "lanes", "lane_width", "shoulder", "grip", "speed", "set_speed", "seconds", "offset",
        "heading", "wheel", "personality", "name", "add", "expect")
 
 

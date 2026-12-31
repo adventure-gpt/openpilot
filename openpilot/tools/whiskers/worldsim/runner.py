@@ -40,12 +40,7 @@ class Options:
   video: bool = False
   out: Path | None = None
   world_model: Any = None   # dream.py's, to dream the pictures instead
-  sign_network: Path | str | None = None  # for the version's sign camera, instead of its own; or signs.PERFECT
-
-
-def sign_network(options: Options) -> Path | str | None:
-  """Perfect sight goes for the sign camera, too, unless a network is chosen."""
-  return signs.PERFECT if options.sign_network is None and options.model == "perfect" else options.sign_network
+  sign_network: Path | str | None = None  # for the version's sign camera, instead of its own; or signs.PERFECT or signs.BLIND
 
 
 @dataclass
@@ -273,7 +268,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
   from openpilot.tools.whiskers.worldsim.stack import SUBSTEPS, Senses, Stack
   began, spent = time.perf_counter(), Counter()
   scene = Scene(scenario, options)
-  stack = Stack(model, dict(scenario.settings), scenario.personality, scene.delay, sign_network=sign_network(options))
+  stack = Stack(model, dict(scenario.settings), scenario.personality, scene.delay, sign_network=options.sign_network)
   route = None
   if getattr(model, "takes_route", False) and scenario.route is not False:
     from openpilot.tools.whiskers.worldsim.route import RouteMap
@@ -317,7 +312,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
     scene.before(0.0)
     differences = Differences.draw(scenario.disturb, scenario.seed)
     untidy = RealRadar(scenario.seed, scene.s0, scenario.seconds * max(scene.v0, scene.set_speed) + RADAR) if scenario.real_radar else None
-    ego = Ego(scene.start, scene.v0, scene.curvature, differences, scenario.seed)
+    ego = Ego(scene.start, scene.v0, scene.curvature, differences, scenario.seed, scenario.grip)
     s, d, stood, frame = scene.s0, scene.d0, 0.0, 0
     steps = round(scenario.seconds / DT)
     hit = False
@@ -491,7 +486,7 @@ def _row(t, s, d, ego: Ego, stack, thought, scene: Scene, pose: Pose, near: tupl
                d - j.CAR_WIDTH / 2 + left, right - d - j.CAR_WIDTH / 2, scene.track.lines_known(s), float(np.clip(1 - speeds.min() / max(ego.v, 1.0), 0, 1)),
                str(model.meta.laneChangeState), off[1], off[2], scene.world.traffic(), getattr(scene.world, "j", frame),
                _soon(model.meta.disengagePredictions.brakeDisengageProbs), _soon(model.meta.disengagePredictions.steerOverrideProbs),
-               *(stack.signs.nearest() if stack.signs is not None else ()))
+               *(stack.signs.nearest() if stack.signs is not None else ()), line_p=max([float(p) for p in model.laneLineProbs][1:3], default=0.0))
 
 
 def _soon(chances) -> float:
@@ -557,8 +552,8 @@ def software(options: Options, s: Scenario) -> dict:
     from openpilot.tools.whiskers.worldsim.stack import model_path
     path = model_path(name) if name != "perfect" else None
     _models[name] = {"model": path.name if path else "perfect sight", "model_sha256": hashlib.sha256(path.read_bytes()).hexdigest()[:12] if path else ""}
-  chosen = sign_network(options)
-  return _software | _models[name] | ({} if chosen is None else {"sign_network": Path(chosen).name}) | {"settings": dict(s.settings)}
+  signs = {"sign_network": Path(options.sign_network).name} if options.sign_network is not None else {}
+  return _software | _models[name] | signs | {"settings": dict(s.settings)}
 
 
 def save(run_: Run, folder: Path) -> None:
