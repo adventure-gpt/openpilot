@@ -178,7 +178,7 @@ class Soundd:
         self.ramp_start_volume = self.current_volume
         self.ramp_start_time = time.monotonic()
       sound, silent = chime_style.choose(new_alert, alert_type, self.loaded_sounds)  # WhiskersPilot
-      gain = 0.0 if silent else chime_volume.gain(new_alert)
+      gain = 0.0 if silent else 1.0 if alert_type.startswith(chime_style.ALWAYS) else chime_volume.gain(new_alert)
       self.current_alert = new_alert
       self.current_sound = sound
       self.chime_gain = gain

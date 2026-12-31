@@ -98,7 +98,7 @@ class SimpleWorld(World):
                lane: float = LANE, lines: bool = True, place: float = 0.0, clutter: list[tuple[float, float, float]] | None = None):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
-    signals when asked to, and with "nudge" turns the wheel a little that way after it.
+    signals when asked to, and with "nudge" turns the wheel a little that way after it. With "from" it is set that many seconds after engaging.
     reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
     gas: when the driver's foot is on the gas, (from, to) in seconds after engaging. brake: the same for the brake, any number of times.
     presses: the driver's buttons, (seconds after engaging, "set", "resume" or "cancel").
@@ -275,7 +275,7 @@ class SimpleWorld(World):
       return ""
     now = time.monotonic()
     t = now - self.engaged_at
-    if self.route is not None:
+    if self.route is not None and t >= self.route.get("from", 0.0):
       if now - self.nav_sent >= 1.0:  # as navd, once a second
         self._send_route(self.route["distance"] - float(np.trapezoid([h[1] for h in self.history], [h[0] for h in self.history])))
         self.nav_sent = now
