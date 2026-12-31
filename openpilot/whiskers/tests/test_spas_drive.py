@@ -11,7 +11,7 @@ from opendbc.car.vehicle_model import VehicleModel, calc_slip_factor
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.whiskers.spas_drive import MAX_MPH, MODE, PARKED, PARKED_SILENCE, PASSED, PATH, ROLLING, SpasDrive, create, locked, spas11
+from openpilot.whiskers.spas_drive import MAX_MPH, MODE, PARKED, PARKED_SILENCE, PASSED, PATH, ROLLING, Locked, SpasDrive, create, locked, spas11
 
 SONATA = 44036
 MPH = 0.44704
@@ -132,7 +132,7 @@ class TestSpasDrive(OpenpilotTestCase):
       Params().put(MODE, mode, block=True)
       Params().put(MAX_MPH, cap, block=True)
       Params().put(PASSED, ALL_OK, block=True)
-      assert (create(CP, Params()) is not None) == there
+      assert isinstance(create(CP, Params()), SpasDrive if there else Locked)
       assert CP.safetyConfigs[-1].safetyParam == (before | 32 | SPAS_CAPS[cap] if there else before)
 
   def test_locked_until_the_step_before(self):
@@ -150,7 +150,43 @@ class TestSpasDrive(OpenpilotTestCase):
     before = CP.safetyConfigs[-1].safetyParam
     Params().remove(PASSED)
     Params().put(MODE, ROLLING, block=True)
-    assert create(CP, Params()) is None and CP.safetyConfigs[-1].safetyParam == before
+    said = []
+    test = create(CP, Params(), lambda one, two: said.append(one))
+    assert isinstance(test, Locked) and test.take_over and not test.owns and CP.safetyConfigs[-1].safetyParam == before
+    assert test.update(None, None, None, []) == test.lost_control(None) == [] and said == ["Test Locked"]
+    assert locked(PATH, 12, ALL_OK | {"rollingRelease": {"travel": -26.6}}) == ["releaseTooFar"]
+
+  def test_only_the_planned_release_counts(self):
+    for eps, brake in ((Eps(never=True), False), (Eps(), True)):
+      car = Car(ROLLING, 12, eps=eps, v=5 * MPH, passed={"parked": PARKED_OK})
+      car.engage()
+      car.run(2)
+      car.cs.brakePressed = brake
+      car.run(4)
+      assert car.test.planned and "rollingRelease" not in car.passed and car.test.releases, brake
+
+  def test_drives_off_after_a_stop(self):
+    car = Car(PATH, 25, v=3.0)
+    car.engage()
+    car.run(2)
+    for change in (-0.01, 0.01):
+      for _ in range(400):
+        car.cs.vEgo = min(3.0, max(0.0, car.cs.vEgo + change))
+        car.cc.latActive = car.cs.vEgo > 0.3            # as controlsd
+        car.step()
+    assert car.test.state == "steer" and car.happened() == ["ask", "steers"] and not car.refused
+
+  def test_set_speed_below_the_cap(self):
+    for cap in (12, 25, 45):
+      car = Car(PATH, cap, v=(cap - 2) * MPH)
+      assert abs(car.test.max_set_kph / 3.6 - car.cs.vEgo) < 0.01
+      car.engage()
+      car.run(3)
+      assert car.test.state == "steer" and "Steering Ends: Too Fast" not in car.said
+      car.cs.vEgo = (cap - 1) * MPH
+      car.run(0.5)
+      assert car.test.state == "steer" and "Steering Ends: Too Fast" in car.said
+    assert Car(PATH, 90).test.max_set_kph is None and Car(PARKED).test.max_set_kph is None
 
   def test_panda_has_the_same_car(self):
     CP = params_of_car()
@@ -368,7 +404,7 @@ class TestSpasDrive(OpenpilotTestCase):
     car.panda = SimpleNamespace(**{n: getattr(car.panda, n) for n in ("safety_rx_hook", "set_timer", "safety_a", "safety_b", "set_controls_allowed")},
                                 safety_tx_hook=lambda m: False)
     car.run(0.2)
-    assert "pandaRefused" in car.happened() and car.test.take_over
+    assert "pandaRefused" in car.happened() and car.passed["left"]["why"] == "pandaRefused" and car.test.take_over
 
   def test_nothing_without_valid_parameters(self):
     car = Car(PATH, 25, v=9.0)
@@ -399,7 +435,7 @@ class TestSpasDrive(OpenpilotTestCase):
       car = Car(PARKED)
       vars(car.cs).update(change)
       car.run(10)
-      assert not car.sent and car.saved["missing"], change
+      assert not car.sent and car.saved["missing"] and car.said[-1] == "Test Waits For", change
       car = Car(PARKED).run(8)
       assert car.test.state == "steer"
       n = len(car.sent)

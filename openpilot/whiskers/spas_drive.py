@@ -6,13 +6,16 @@ WhiskersSpasMode
   2  rolling, on an empty lot: engaged at 5 mph, the wheel goes up to 10 degrees to each side and back, again and again. Set the speed with the buttons
   3  openpilot's path, by angle instead of torque
   4  parked: only the messages that stop, for a power steering that doesn't steer again after a cancel
-WhiskersSpasMaxMph: 12, 25, 45 or 90 (no cap of its own). Above it the usual torque steers.
+WhiskersSpasMaxMph: 12, 25, 45 or 90 (no cap of its own). The set speed stays 2 mph below it. The usual torque steers until the first handshake, not
+after it.
 
 The angle is asked for in state 5, after a handshake that the power steering has to answer step by step. Whoever turns the wheel gets it: state 7. However it
 ends, nothing steers after it until the driver engages again, and they are told to take over: nobody has seen yet whether the power steering takes torque after
 a cancel. No speed is ever faked. What happened, by speed, is in WhiskersSpasResult.
 Each step is locked until the one before it went well, WhiskersSpasPassed: 2 needs the parked test, 3 needs 2, and each cap needs steering near the one before.
-After the power steering has left by itself, or didn't follow, everything that rolls is locked until someone has looked and removed "left" from it.
+A step that is locked says so on the screen, and openpilot can't be engaged.
+After the power steering has left by itself, or didn't follow, or panda refused messages, everything that rolls is locked until someone has looked and
+removed "left" from it.
 panda checks by itself: hyundai_spas_tx_allowed in opendbc's safety/modes/hyundai.h.
 """
 import math
@@ -50,6 +53,8 @@ SILENT = round(0.3 / DT_CTRL)        # without MDPS11
 WAITS = round(3.0 / DT_CTRL)         # engaged, and nothing steers
 RELEASE = round(2.0 / DT_CTRL)       # how long the wheel is watched after a cancel
 TURNED = 60.0                        # degrees by the driver's hand in the parked test. Let go, the wheel sprang 27 by itself
+MAX_SPRING = 15.0                    # degrees that the wheel may go by itself after the first release while rolling
+HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NEEDS = {12: 0, 25: 5, 45: 15, 90: 30}  # mph that it has to have steered at for 5 seconds
 
 
@@ -81,25 +86,47 @@ def locked(mode: int, cap: int, passed: dict) -> list[str]:
     "freeWhenMessagesStop": parked.get("messagesStopped", {}).get("turned", 0) > TURNED,
     "lookAtWhyItLeft": "left" not in passed,
     "rolling": mode == ROLLING or ("rollingRelease" in passed and clean >= 5),
+    "releaseTooFar": abs(passed.get("rollingRelease", {}).get("travel", 0.0)) <= MAX_SPRING,
     "onlyOnALot": mode == PATH or cap <= 25,
     "slowerFirst": clean >= NEEDS[cap],
   }
   return [name for name, good in checks.items() if not good]
 
 
+class Locked:
+  """A test was asked for that may not run: it says so, and nothing can be engaged, instead of a car that drives as usual"""
+  mode = 0
+  used = owns = False
+  take_over = True                   # card makes a steering fault of it, which doesn't let openpilot engage
+  max_set_kph = None
+
+  def __init__(self, why: list[str], say):
+    self.why, self.say, self.frame = why, say, 0
+
+  def update(self, CS, CC, vp, can) -> list[CanData]:
+    if self.frame % 10 == 0:
+      self.say("Test Locked", ", ".join(self.why)[:60])
+    self.frame += 1
+    return []
+
+  def lost_control(self, CS) -> list[CanData]:
+    return []
+
+
 def create(CP, params, say=lambda one, two: None):
   """For card, before anything reads CarParams. None unless a mode is set"""
   mode, cap = params.get(MODE), params.get(MAX_MPH, return_default=True)
-  if mode not in (PARKED, ROLLING, PATH, PARKED_SILENCE) or cap not in SPAS_CAPS:
+  if not mode:
     return None
   passed = params.get(PASSED) or {}
-  why = locked(mode, cap, passed)
+  known = mode in (PARKED, ROLLING, PATH, PARKED_SILENCE) and cap in SPAS_CAPS
+  why = locked(mode, cap, passed) if known else ["modeOrCap"]
   cloudlog.event("spas drive", mode=mode, cap=cap, locked=why)
   if why:
     params.put(RESULT, {**(params.get(RESULT) or {}), "locked": {"mode": mode, "capMph": cap, "missing": why}})
-    return None
+    return Locked(why, say)
   if not allow_spas_test(CP, cap):
-    return None
+    return Locked(["car"], say)
   results = params.get(RESULT) or {}  # the last one of each mode
   return SpasDrive(CP, mode, cap, lambda result: params.put(RESULT, {**results, str(mode): result}), say, passed, lambda p: params.put(PASSED, p))
 
@@ -116,6 +143,10 @@ class SpasDrive:
     self.release: dict | None = None
     self.releases: list[dict] = []
     self.planned = mode == ROLLING and "rollingRelease" not in self.passed
+    self.planned_now = False         # this cancel is the planned one
+    # sideways, m/s^2: how far the wheel may be behind
+    self.behind_accel = 1.0 if cap <= 25 else 0.5
+    self.max_set_kph = (cap - 2) * CV.MPH_TO_KPH if cap < 90 and mode in (ROLLING, PATH) else None
     self.VM, self.VM_limits = VehicleModel(CP), VehicleModel(CP)
     self.state = "off"               # off, ask, steer, cancel
     self.frame = self.alive = self.since = self.step = self.left = self.behind = 0
@@ -187,8 +218,15 @@ class SpasDrive:
     if r["n"] >= RELEASE or self.state in ("ask", "steer"):
       del r["n"]
       self.releases, self.release = [*self.releases, r][-50:], None
-      if self.planned and before != "ask":
-        self.planned, self.passed["rollingRelease"] = False, r
+      if self.planned_now:
+        self.planned, self.passed["rollingRelease"] = False, {**r, "travel": round(r["to"] - r["from"], 1)}
+      self.planned_now = False
+      self.publish()
+
+  def lock(self, CS) -> None:
+    """Nothing rolls again before someone has looked"""
+    if self.mode in (ROLLING, PATH):
+      self.passed["left"] = {"mph": round(CS.vEgo * CV.MS_TO_MPH, 1), "stat": self.stat, "why": self.events[-1]["what"]}
       self.publish()
 
   # *** the handshake, steering, and the cancel ***
@@ -210,10 +248,11 @@ class SpasDrive:
       self.go("cancel")
     elif self.state in ("ask", "steer") and self.blocked >= MAX_BLOCKED:
       self.note("pandaRefused", CS)
+      self.lock(CS)
       self.go("cancel")
 
     v = max(CS.vEgoRaw, 1.0)
-    may_be_behind = max(MIN_BEHIND, min(MAX_BEHIND, math.degrees(self.VM_limits.get_steer_from_curvature(1.0 / v ** 2, v, 0.0))))
+    may_be_behind = max(MIN_BEHIND, min(MAX_BEHIND, math.degrees(self.VM_limits.get_steer_from_curvature(self.behind_accel / v ** 2, v, 0.0))))
     if self.state == "ask":
       self.command = CS.steeringAngleDeg
       if self.stat in ANSWERS[self.step][1] and self.since >= STEP_MIN:
@@ -230,9 +269,7 @@ class SpasDrive:
       self.behind = self.behind + 1 if abs(self.command - CS.steeringAngleDeg) > may_be_behind else 0
       if self.left > LEFT or self.behind > BEHIND:
         self.note("epsLeft" if self.left > LEFT else "notFollowing", CS)
-        if self.mode in (ROLLING, PATH):
-          self.passed["left"] = {"mph": round(CS.vEgo * CV.MS_TO_MPH, 1), "stat": self.stat, "why": self.events[-1]["what"]}
-          self.publish()
+        self.lock(CS)
         self.go("cancel")
     elif self.state == "cancel" and self.since > CANCEL:
       self.go("off")
@@ -294,11 +331,12 @@ class SpasDrive:
     self.over_cap = CS.vEgo > self.cap - (1.5 if self.over_cap else 0.3)
 
     # it holds the wheel while the car stands, where openpilot's steering is off
-    active = CC.latActive or (self.state == "steer" and CC.enabled and CS.standstill)
+    slow = self.state == "steer" and CS.vEgo < HOLD_BELOW
+    active = CC.latActive or (slow and CC.enabled)
     healthy = CS.canValid and vp is not None and self.silence < SILENT and not (self.lamp or CS.steerFaultTemporary or CS.steerFaultPermanent)
     free = self.hands_off >= HANDS_OFF and not CS.brakePressed and not self.over_cap
     want = active and CC.enabled and healthy and free and not self.tried and self.refused < MAX_REFUSED
-    if vp is None or (self.state == "steer" and CS.standstill):
+    if vp is None or slow:
       target = self.command
     else:
       target = self.to_and_fro(CS, vp) if self.mode == ROLLING else self.path(CS, CC.actuators.curvature, vp)
@@ -306,8 +344,8 @@ class SpasDrive:
         middle = vp.angleOffsetDeg if self.mode == ROLLING else target
         want = want and abs(CS.steeringAngleDeg - middle) < (15.0 if self.mode == ROLLING else 5.0) and \
                abs(CC.actuators.curvature) * CS.vEgo ** 2 < 0.5
-    if self.planned and self.pattern > 300:
-      want = False
+    if self.planned and self.pattern > 300 and self.state == "steer" and want:
+      want, self.planned_now = False, True
     before = self.state
     sends = self.machine(want, target, CS)
     if before in ("ask", "steer") and self.state == "cancel" and CC.enabled:
@@ -319,7 +357,10 @@ class SpasDrive:
       if self.frame % round(5 / DT_CTRL) == 0:
         self.publish()
     if self.mode == PATH and self.frame % 10 == 0:
-      self.say("Steering by Angle" if self.state == "steer" else "Nothing Steers" if self.used else "Steering by Torque", "Test version")
+      if self.state == "steer" and CS.vEgo > self.cap - 0.7:
+        self.say("Steering Ends: Too Fast", "Slow down, or take over now")
+      else:
+        self.say("Steering by Angle" if self.state == "steer" else "Nothing Steers" if self.used else "Steering by Torque", "Test version")
     if self.mode == ROLLING and self.frame % 10 == 0:
       if self.state == "steer":
         self.say("Steering by Angle", f"{CS.vEgo * CV.MS_TO_MPH:.0f} mph, + and - change the speed")
@@ -441,6 +482,8 @@ class SpasDrive:
         self.finish("interrupted", CS)
       elif changed:
         self.publish()
+      if self.end is None and self.frame % 10 == 0:
+        self.say("Test Waits For", ", ".join(missing)[:60])
       return self.machine(False, 0.0, CS)
     self.missing = []
     if self.script is None:

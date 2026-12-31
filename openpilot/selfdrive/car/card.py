@@ -234,6 +234,9 @@ class Car:
       self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
       if self.spas is not None and self.spas.mode == spas_drive.ROLLING:  # WhiskersPilot: starts with 5 mph
         self.v_cruise_helper.v_cruise_kph = self.v_cruise_helper.v_cruise_cluster_kph = 8
+    if self.spas is not None and self.spas.max_set_kph is not None and self.sm['carControl'].enabled:  # WhiskersPilot: below the test's speed cap
+      self.v_cruise_helper.v_cruise_kph = min(self.v_cruise_helper.v_cruise_kph, self.spas.max_set_kph)
+      self.v_cruise_helper.v_cruise_cluster_kph = min(self.v_cruise_helper.v_cruise_cluster_kph, self.spas.max_set_kph)
 
     # TODO: mirror the carState.cruiseState struct?
     CS.vCruise = float(self.v_cruise_helper.v_cruise_kph)
@@ -296,10 +299,12 @@ class Car:
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)
       spas_sends = []
       if self.spas is not None:  # WhiskersPilot: this test version only
-        spas_sends = self.spas.update(CS, CC, self.sm['vehicleParameters'] if self.sm.all_checks(['vehicleParameters']) else None, self.can_now)
+        known = self.sm.all_alive(['vehicleParameters']) and self.sm.all_valid(['vehicleParameters'])
+        spas_sends = self.spas.update(CS, CC, self.sm['vehicleParameters'] if known else None, self.can_now)
         if self.spas.owns:
           CC = CC.as_builder()
           CC.latActive, CC.actuators.torque = False, 0.0
+          CC = CC.as_reader()
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos)
       can_sends = [*can_sends, *spas_sends]
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
