@@ -169,7 +169,8 @@ class LongitudinalPlanner:
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset,
-                                                  self.modes.pulling_off(personality)[:2] if self.modes is not None else None)
+                                                  self.modes.pulling_off(personality)[:2] if self.modes is not None else None,
+                                                  sm['radarState'].leadOne if self.modes is not None else None)
 
     # WhiskersPilot: Keep Up Speed. It raises the model's request alone, so cruise, the lead planner and everything below still have their say
     if self.approach.enabled and not reset_state:

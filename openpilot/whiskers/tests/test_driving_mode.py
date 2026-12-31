@@ -83,6 +83,29 @@ class TestPullingOff(unittest.TestCase):
       self.assertEqual(AccelBoostWithoutRoad().update(-1.0, way[:2]), -1.0)
 
 
+  def pushed(self, wanted: float, v_ego: float, lead_speed: float | None) -> float:
+    """What is added to the model's request once the plan drives off"""
+    boost, sm = AccelBoost(), Messages()
+    model, car = log.ModelDataV2.new_message(), log.Event.new_message().init('carState')
+    model.position.x, model.position.t = [0.0, 60.0], [0.0, 10.0]
+    car.vEgo = v_ego
+    sm.receive(modelV2=model, selfdriveState=log.SelfdriveState(personality="standard"), carState=car)
+    lead = log.RadarState.new_message().leadOne
+    if lead_speed is not None:
+      lead.present, lead.dRel, lead.vLead = True, 8.0, lead_speed
+    for _ in range(100):
+      out = boost.update(sm, wanted, 0.0, PULLING_OFF[1][:2], lead)
+    return float(out) - wanted
+
+  def test_no_creeping_up_to_a_standing_car(self):
+    """0x3f 0:36.8: the model braked with 0.32 at 2 mph behind a standing car, and 0.10 was left of it"""
+    self.assertAlmostEqual(self.pushed(-0.32, 0.85, 0.0), 0.0, places=3)
+    self.assertGreater(self.pushed(-0.32, 0.85, None), 0.25)  # nobody ahead,
+    self.assertGreater(self.pushed(-0.32, 0.85, 1.5), 0.25)   # it drives off,
+    self.assertGreater(self.pushed(0.1, 0.85, 0.0), 0.25)     # the model wants to go,
+    self.assertGreater(self.pushed(-0.32, 5.0, 0.0), 0.25)    # or faster: as before
+
+
 class AccelBoostWithoutRoad:
   def __init__(self):
     self.boost, self.sm = AccelBoost(), Messages()
