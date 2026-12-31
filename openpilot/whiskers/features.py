@@ -240,8 +240,8 @@ FEATURES: tuple[Feature, ...] = (
     "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong."), default=True, untried=False),
   Feature("WhiskersSignCamera", Place.ALERTS, tr_noop("Look for Signs and Lights"), tr_noop(
     "Looks for stop signs and traffic lights in the road camera's picture, four times a second, and joins them with the map. They are shown, and Stop " +
-    "Ahead Warning also warns of signs that the map doesn't have and of red lights. It never brakes by itself. It stops looking when the driving model " +
-    "needs the time, as the route model always does, and says so."), default=True, next_drive=True, untried=False),
+    "Ahead Warning also warns of signs that the map doesn't have and of red lights. It never brakes by itself. It also looks while a route is on. " +
+    "It stops when that would hold up the driving model, and says so."), default=True, next_drive=True, untried=False),
   Feature("WhiskersLeadDeparture", Place.ALERTS, tr_noop("Car Ahead Has Left"), tr_noop(
     "A quiet chime when you stand still and the car in front of you has driven off."), default=True),
   Feature("WhiskersRainIce", Place.ALERTS, tr_noop("Rain and Ice"), tr_noop(

@@ -185,6 +185,8 @@ class LimitPress:
     other_road = self.auto and 0 < limit < self.limit and v_ego > FAST and not (self.announced and limit == self.here) and \
                  not (self.road and sm['whiskersMapInfo'].roadName == self.road)
     if enabled and limit and limit != self.limit and self.settled >= (OTHER_ROAD_SECONDS if other_road else SETTLED_SECONDS):
+      if self.auto and sm['whiskersMapInfo'].highwayDistance > 0.0:  # what they set a while ago without a known limit was for the street before the ramp
+        self.on_for, self.pressed = (math.inf if since >= JUST_SET_SECONDS else since for since in (self.on_for, self.pressed))
       lower, self.limit, self.road = limit < self.limit, limit, sm['whiskersMapInfo'].roadName
       self._make(limit, set_speed, metric)
       if self.auto and self.offer and not self.asks and not (lower and self.up) and not (toll_zone and not self.up):

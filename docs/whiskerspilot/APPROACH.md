@@ -226,6 +226,8 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
   four and one that stayed in the next lane), two did not need it. With the real radar tracker and planner over those recordings, the others as recorded, without and with it: 23:16 hardest braking 0.78 and 0.54
   m/s², least gap 27 and 48 m; 45:25 0.56 and 0.40, 42 and 46 m; 74:51 1.98 and 1.83, 12 and 16 m. At 57:46 it gains nothing (0.43 and 0.54, 36 m both): the newer planner is soft there by itself. At 22:24 it goes
   from 68 to 58 mph for a car that stays beside us; Bryan went to 61. At 49:10 of 0000001d it takes off 5 mph for nothing. It can't see cars beside us or behind. Never driven.
+  In WhiskersSim with on-ramps (`worldsim/ramp.toml`) it left 31 instead of 15 m behind a truck and avoided a hit, but for the first of three cars it eased off while passing the last, and that one then came over
+  right beside us: now it waits until a nearer car is passed. It also lets go when that car brakes on its own lane to let us by. When it stops at its 11 mph, letting go of the brake takes about 3 mph more.
 - **Another car is no braking** (`radard.py`). When the lead went from one car to another in the next lane, as far away but slower, the difference in speed was taken for braking: at 64 mph ours braked with
   1.1 m/s² for nothing (drive 0000001a, 37:16). Now a car 2 m to the side, or 4 % of the distance if that is more, is another one. Once in 195 minutes.
 - **A standing or crawling car far ahead on a fast road.** The camera first takes it for a moving one, but the distance it gives falls as it should. Over 38 mph,
