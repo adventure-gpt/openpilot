@@ -328,7 +328,7 @@ class TestSpasSteering(OpenpilotTestCase):
       assert car.spas.state == "cancel" and car.spas.dropped == (change in ("path", "speed", "invalid")), change
 
   def test_a_straight_road_is_no_reason_to_tell(self):
-    """On recorded drives in town 14 of 15 warnings came with the wheel near the middle, just after pulling away"""
+    """Recorded drives with five pretend power steerings: 34 of 35 warnings came with the wheel near the middle"""
     for v, limit in ((3.0, 2.4), (9.0, 7.0), (25.0, 20.0)):
       for curvature, told in ((0.0, False), (0.7 / v ** 2, True)):
         for eps_leaves in (True, False):
