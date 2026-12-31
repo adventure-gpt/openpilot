@@ -21,6 +21,7 @@ A plan that hardly differs in 80 minutes is no proof that nothing changed: look 
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -234,6 +235,8 @@ def run(args):
         feed.frame += 1
         radar.update(feed, feed["radarTracks"])
         feed.put("radarState", radar.radar_state, now_ns[0])
+        if (rule := planner.approach.rule) is not None:
+          rule.grip = math.inf  # the recorded car didn't brake as this one asks, which looks like ice: it slowed down for a stop sign from 300 m on
         try:
           planner.update(feed)
           planner.publish(feed, sent)
