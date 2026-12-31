@@ -17,9 +17,14 @@ import numpy as np
 
 from openpilot.tools.whiskers.worldsim.judge import TURNED_OFF
 from openpilot.tools.whiskers.worldsim.roads import LANE, Track, even
-from openpilot.tools.whiskers.worldsim.shapes import Light
+from openpilot.tools.whiskers.worldsim.shapes import REFLECTED, Light, low_beams
 from openpilot.tools.whiskers.worldsim.space import CAMERA_HEIGHT, NARROW, Lens, Planes, Pose, View, to_rgb
 from openpilot.whiskers.models import KNAV
+
+try:
+  import cv2
+except ImportError:  # only pictures need it
+  cv2 = None
 
 FPS = 20
 CAMERA_AHEAD = 1.6      # m from the rear axle, which follows the steering, to the camera
@@ -354,15 +359,16 @@ class Recording:
 class RecordedWorld:
   kind = "recorded"
 
-  def __init__(self, recording: Recording, start: int):
-    """start: the row where the simulated car begins."""
+  def __init__(self, recording: Recording, start: int, look: str = "day"):
+    """start: the row where the simulated car begins. look: night darkens the video to what our low beams would reach."""
     self.rec, self.j, self.first = recording, start, start
     self.track = recording.lanes()
     c = recording.cameras
     self.cameras = {"narrow": c.narrow_road, "wide": c.wide_road}
     self.video = {k: Video(recording.data, recording.drive, n, cam.width, cam.height)
                   for (k, cam), n in zip(self.cameras.items(), ("fcamera", "ecamera"), strict=True)}
-    self.light = Light()
+    self.light = Light(1.0, (15, 16, 22), 700.0, headlights=True) if look == "night" else Light()
+    self.beams: dict[str, tuple[np.ndarray, int]] = {}
     self._lit = -1
     self._profile: tuple[int, np.ndarray, np.ndarray] = (-1, np.zeros(1), np.zeros(1))
 
@@ -408,9 +414,33 @@ class RecordedWorld:
     lens = Lens(self.cameras[view.camera].intrinsics, np.array([r["roll"][self.j], r["pitch"][self.j], r["yaw"][self.j]]), self.height)
     forward, right, yaw = self.off(pose)
     picture = lens.look(self.planes(view.camera), view, forward, right, yaw, smooth=view.name in ("screen", "room"))
+    if self.light.headlights:
+      return self._night(picture, view)
     if view is NARROW and self.j != self._lit:
       self._judge_light(picture)
     return picture
+
+  def _night(self, planes: Planes, view: View) -> Planes:
+    """A picture taken by day, as if only our low beams lit it. What stands up is lit like the ground behind its picture, so tall things come out a
+    little darker than they are. Lit red lamps stay, and what is much brighter than around it on the road, as painted lines, throws the light back."""
+    y, u, v = (p.astype(np.float32) for p in planes)
+    if view.name not in self.beams:
+      k, h, w = view.k, view.height, view.width
+      row, column = np.mgrid[0:h, 0:w].astype(np.float32)
+      forward = np.minimum(self.height * k[1, 1] / np.maximum(row + 0.5 - k[1, 2], 0.25), 2000.0)
+      lit = low_beams(forward, (column - k[0, 2]) / k[0, 0] * forward, 0.0)
+      self.beams[view.name] = np.where(row < view.horizon, 0.06, np.maximum(lit, 0.06)).astype(np.float32), view.horizon
+    beam, horizon = self.beams[view.name]
+    level = beam.copy()
+    painted = y - cv2.blur(y, (41, 1)) > 22
+    painted[:horizon] = False
+    level[painted] = np.minimum(level[painted] * REFLECTED, 1.0)
+    lamp = cv2.resize(((v > 158) & (cv2.resize(y, (v.shape[1], v.shape[0]), interpolation=cv2.INTER_AREA) > 70)).astype(np.float32), (y.shape[1], y.shape[0]))
+    level = np.maximum(level, lamp)
+    small = cv2.resize(level, (u.shape[1], u.shape[0]), interpolation=cv2.INTER_AREA)
+    noise = np.random.default_rng(self.j).normal(0.0, 2.5, y.shape)
+    return (np.clip(16 + (y - 16) * level + noise, 0, 255).astype(np.uint8), np.clip(128 + (u - 128) * small, 0, 255).astype(np.uint8),
+            np.clip(128 + (v - 128) * small, 0, 255).astype(np.uint8))
 
   def _judge_light(self, narrow: Planes) -> None:
     self._lit = self.j

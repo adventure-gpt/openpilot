@@ -99,7 +99,7 @@ class Scene:
         self.warm = [(Pose(float(a), float(b), float(c)), v0, float(rec.rows["curvature"][min(int(np.searchsorted(rec.s, d)), len(rec) - 1)]))
                      for a, b, c, d in zip(x, y, yaw, back, strict=True)]
         first = max(int(np.searchsorted(rec.s, back[0], side="right")) - 1, 0)
-      self.world = RecordedWorld(rec, first)
+      self.world = RecordedWorld(rec, first, s.look)
       self.world.track = self.track = rec.lanes()
       self.start = rec.pose(start)
       seen = rec.rows["set_kph"][start:start + round(s.seconds / DT)]
