@@ -9,7 +9,7 @@ After comparing [64 options](COMPUTE-OPTIONS.md) it is still the only one under 
 
 **First buy, when you say so: the Jetson, with Bryan's spare 1 TB disk inside.** A $35 USB case would let the disk work on the 3X before that, and is only worth it if the Jetson is far off. Prices by budget are [below](#by-budget).
 
-**Cold decides which box:** the $399 kit is rated from 0 °C, Seeed's boxes with the same chip from -10 or -20 °C for about $825 to $1,055 all in. See [Weather](COMPUTE-OPTIONS.md#weather).
+**Kit first.** the $399 kit is rated from 0 °C, Seeed's boxes with the same chip from -10 or -20 °C for about $825 to $1,055 all in. But the 1 TB disk is rated from 0 °C too, so with it inside a box only gains in summer heat: [kit or box?](COMPUTE-OPTIONS.md#kit-or-box).
 
 How this fits with the cameras, the 1 TB disk, the radar box and steering, in any order: [HARDWARE-ARCHITECTURE.md](HARDWARE-ARCHITECTURE.md).
 

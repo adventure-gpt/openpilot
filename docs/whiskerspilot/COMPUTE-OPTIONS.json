@@ -19,7 +19,7 @@
   {
    "id": "more",
    "title": "Tougher body: about $800 to $1,800",
-   "text": "The same chip in a Seeed box, if the kit fails in frost or heat: Super J3011, about $825, rated -10 to 60 °C, or the sealed Industrial J3011, about $1,055, rated -20 to 60 °C. The software and the disk move over."
+   "text": "The same chip in a Seeed box, if the kit fails in frost or heat: Super J3011, about $825, rated -10 to 60 °C, or the sealed Industrial J3011, about $1,055, rated -20 to 60 °C. The software and the disk move over. Your own disk is rated from 0 °C, so a start in frost would also need another disk."
   },
   {
    "id": "nolimit",

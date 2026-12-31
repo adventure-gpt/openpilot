@@ -10,12 +10,12 @@ The reasons and the plan are in [COMPUTE.md](COMPUTE.md). The same list as data:
 | **$0: test first** | Replay the big model over recorded drives, night and rain included. If it isn't better, only signs and cameras justify a box. |
 | **Cheapest useful: about $35** | A USB case for your 1 TB disk: storage, no computing. Nothing under about $450 runs the big model in time, is sold today, and can stay in the car. Only worth it if the Jetson is far off. |
 | **Sweet spot: about $455** | Jetson Orin Nano Super kit with your own disk inside. The first real buy. The only one that is measured, in stock, and takes cameras too. |
-| **Tougher body: about $800 to $1,800** | The same chip in a Seeed box, if the kit fails in frost or heat: Super J3011, about $825, rated -10 to 60 °C, or the sealed Industrial J3011, about $1,055, rated -20 to 60 °C. The software and the disk move over. |
+| **Tougher body: about $800 to $1,800** | The same chip in a Seeed box, if the kit fails in frost or heat: Super J3011, about $825, rated -10 to 60 °C, or the sealed Industrial J3011, about $1,055, rated -20 to 60 °C. The software and the disk move over. Your own disk is rated from 0 °C, so a start in frost would also need another disk. |
 | **No limit: $1,700 and up** | Orin NX with car-camera sockets and sealed cameras all around. A faster computer alone adds little: today's largest model already fits in time. |
 
 ## Kit or box?
 
-If it has to work this winter without a test, a Seeed box: the Industrial covers an average January night, the Super only milder ones. Otherwise the kit: below 0 °C or when hot, the 3X drives alone as today.
+**The kit. Your disk is rated from 0 °C as well, so with it inside, a dearer box doesn't gain a colder start.** Below 0 °C the computer waits until the cabin has warmed up, and the 3X drives alone meanwhile, as today. A Seeed box still helps in summer heat, up to 60 °C. For starts in frost it needs a disk rated for that; the 128 GB one in Seeed's boxes hasn't been checked.
 A thermometer under the passenger seat for a week in January answers it before any money is spent.
 
 ## Your 1 TB disk
