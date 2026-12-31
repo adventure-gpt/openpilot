@@ -68,6 +68,8 @@ SIDE_ERROR = 0.025               # and this much more for each meter ahead, but 
                                  # one across the road would pass for one on a median
 PROVEN_SIGN, PROVEN_LIGHT = 0.9, 0.9  # how sure its real size has to be, from how it grew while the car moved...
 PROVEN_MAP = 0.5                 # ...and where the map has one, or for one that was believed before
+LONG_LOOKS, LONG_SCORE = 12, 0.6  # and for a light that the network has seen this often with that score. At 45 mph the size of a red one was only certain
+                                 # 55 to 75 m before the line, too late to stop, though it had been seen from 137 m on (simulated)
 BELIEVED_SIDE = 3.0              # m more to either side for a sign that the car was told to stop for, and...
 BELIEVED_NEAR = 30.0             # m ...from here on it isn't asked: where the car turns at the junction, its way leads away from the sign
 LIGHT_HEIGHTS = (0.5, 2.0)       # m
@@ -801,7 +803,9 @@ class Stops:
     """Those that certainly are traffic lights"""
     # a crossing's red hand can have been believed beside our own red light, which has turned green since: so that alone doesn't help it
     ours = [t for t in lit if stop.on_map or abs(t.beside) < LIGHT_SIDE_ALONE + ALONE_ERROR * max(t.place - t.last.at, 0.0) + BELIEVED_SIDE * t.believed]
-    return [t for t in ours if t.strong and t.proven >= (PROVEN_MAP if stop.on_map or t.believed else PROVEN_LIGHT) and
+    def enough(t: Track) -> float:
+      return PROVEN_MAP if stop.on_map or t.believed or (len(t.looks) >= LONG_LOOKS and t.score >= LONG_SCORE) else PROVEN_LIGHT
+    return [t for t in ours if t.strong and t.proven >= enough(t) and
             t.score >= (LIGHT_SCORE_MAP if stop.on_map or t.believed else LIGHT_SCORE) and LIGHT_SHAPE[0] <= t.faces <= LIGHT_SHAPE[1]]
 
   @staticmethod
