@@ -45,6 +45,8 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
 
 - **Even braking** starts when an even slowdown to what the model plans takes 0.6 m/s², and lasts until it takes less than 0.3. Where the map knows the road and has no reason
   there, and nobody is ahead, only a slowdown that the model has planned for 4 s counts in full.
+  For a car that stands more than 4 s ahead in town, below 29 mph, the extra braking for it begins at 1.0 m/s² instead of 0.5. At 20 mph that was 9 s before it, and
+  the driver pressed the gas five times (drive 00000035). Replayed: 7 s below 10 mph instead of 10.
 - **A stop sign on the map** that faces you is stopped at whether or not the model has seen it: from where the stop takes 1.05 m/s² (0.75 on Gentle, 1.2 on Firm), to 2 m before the map's line. Told so
   late that it would take more than 3.2, it is left to the model. Pressing the gas pedal for a second dismisses that sign. Where the road ends without a sign the car comes down to 11 mph. Where the
   look of the roads says that there should be a sign, but no list has one, it only lifts off.

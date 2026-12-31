@@ -428,6 +428,20 @@ class TestSlower(unittest.TestCase):
       least = rule.floor(w)
       assert least is None or 0.0 <= least <= approach.FLOOR_PUSH
 
+  def test_a_car_that_stands_far_ahead_in_town(self):
+    """Drive 00000035, 1:49: at 20 mph it braked from 84 m on for a car at a stop sign, and the driver pressed the gas five times"""
+    def begins(v: float, speed: float = 0.0, **kwargs) -> float:
+      rule = Approach(ONLY["lead"], DT_MDL)
+      for distance in np.arange(150.0, 5.0, -v * DT_MDL):
+        if rule.cap(world(v, leads=((distance, speed),), lead_accels=(0.0,), **kwargs), 0.0) < -0.3:
+          return distance / v
+      return 0.0
+    town = begins(9.0)
+    assert 4.0 < town < 6.0, town
+    assert begins(9.0, slippery=True) > town + 2.0
+    assert begins(9.0, speed=2.5) > town                     # one that still rolls: as before
+    assert begins(17.0) > 7.5, "and on fast roads: there the camera takes it for a car that drives"
+
 
 class TestMap(unittest.TestCase):
   """What the map adds: stops that the model misses, bends as they are, and doubt about what neither knows"""
