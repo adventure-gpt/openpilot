@@ -656,6 +656,18 @@ class TestLeadStops(unittest.TestCase):
       for v in (9.0, 15.0, 21.0):  # nor close behind it: it may brake hard next
         assert later(behind(v, 2.3), need) == need, (v, need)
 
+  def test_a_faster_car_that_cuts_in(self):
+    """Drive 0000001d, 11:41: from 36 to 26 m in 1.5 s, as the camera goes over to a car that is 2 mph faster, and 1.8 m/s^2 for it"""
+    def need(v=27.3, says=28.3, start=36.5, **kwargs) -> float:
+      rule = Approach(Settings(), DT_MDL)
+      return max(rule._lead(world(v, leads=((start - 0.33 * k, says),), lead_accels=(0.0,), **kwargs)) for k in range(32))
+    assert need() == 0.0
+    assert need(says=26.5) > 1.0, "slower than ours: the distance counts, too"
+    assert need(says=26.5, measured=True) < 0.5, "the radar measures the speed"
+    assert need(start=80.0, v=30.0, says=30.5) >= 0.0
+    far = Approach(Settings(), DT_MDL)
+    assert max(far._lead(world(30.0, leads=((90.0 - 0.9 * k, 30.5),), lead_accels=(0.0,))) for k in range(40)) > 0.5, "far away the camera can be wrong"
+
   def test_a_car_that_was_only_just_seen_is_braked_for_at_once(self):
     """The camera takes a standing car for one that drives, at first. Its distance jumps, and that is no other car"""
     def asked(followed: float, jumps: float = 4.0, other: bool = False) -> float:

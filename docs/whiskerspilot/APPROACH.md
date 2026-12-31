@@ -215,6 +215,10 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
   without these limits ours braked with over 3 m/s² in a third of the cases when that car stopped again with 4 m/s² after 5 s. Bench of 12 made-up cars, with this car's weak first meters: 4 s after
   the car ahead leaves 7.2 instead of 6.1 mph; it stops again with 4 m/s² after 3, 4 or 5 s: 1.94, 2.04, 2.13 on average instead of 1.93, 2.00, 2.02, the hardest 2.3; with 7 m/s² after 5 s: 2.8 instead
   of 2.3, five of 12 over 3 instead of two. No hits. Simulated only.
+- **A faster car that cuts in** (since 2026-12-30, never driven). The rule for cars ahead checks the camera's speed by how fast the distance shrinks. While the camera went over to a car that cut in, from 36
+  to 26 m, that looked like closing in: 1.8 m/s² at 60 mph for one 2 mph faster, where the lead planner asked for 0.2 (drive 0000001d, 11:41). Now the distance doesn't count where the radar measures
+  the speed, or within 1.6 s of a car that the camera says is no slower than ours. In 167 minutes it had spoken five times, none of them with reason.
+- **A car that the camera only expects** ahead within 2 s: the easing above counts for it, too. It was 1.5 m/s² at 73 mph for one that never came (39:47).
 - **Another car is no braking** (`radard.py`). When the lead went from one car to another in the next lane, as far away but slower, the difference in speed was taken for braking: at 64 mph ours braked with
   1.1 m/s² for nothing (drive 0000001a, 37:16). Now a car 2 m to the side, or 4 % of the distance if that is more, is another one. Once in 195 minutes.
 - **A standing or crawling car far ahead on a fast road.** The camera first takes it for a moving one, but the distance it gives falls as it should. Over 38 mph,
