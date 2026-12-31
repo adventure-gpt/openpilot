@@ -228,6 +228,15 @@ ROLL_ON_ROOM = 0.3       # m, less isn't worth it
 ROLL_ON_BELOW = 3.0      # m/s. Begun sooner, it only braked later and then harder
 ROLL_ON_MODEL = (-2.4, -1.8)  # m/s^2, over this the model gets its way
 ROLL_ON_LEAST = 0.45     # m/s^2
+# 0000003a 2:45: slowed to 2 mph with 5 m left, then braked evenly for the rest, which takes 11 s. "It stops early, that is why he creeps". Below this speed
+# the car rolls on instead, until stopping takes this much
+NO_CREEP = 2.2           # m/s
+NO_CREEP_BELOW = 0.25    # m/s^2, it is a creep when stopping there takes less than this
+NO_CREEP_BRAKES = 0.5    # m/s^2
+NO_CREEP_ROOM = 0.5      # m
+NO_CREEP_GAS = 0.02      # m/s^2 of braking, so that nothing gives gas on the way
+NO_CREEP_FROM = 2.0      # m, closer than this it doesn't begin to roll on, or it would roll and brake in turns and never stand
+NO_CREEP_MODEL = (-0.9, -0.6)  # m/s^2, over this the model gets its way
 SIGN_STEADY = 0.1        # of each new place that the model sees: from picture to picture it jumps by 1 to 2 m, and close to the line each jump was a jolt
 # where a plan that only rolls is slowest lies 3 m past the line from 20 to 30 m away, on it from 13 to 18, and 1 to 3 m before it at the end (0e). So take that
 # off in the distance, follow it quickly when it comes nearer, and hold the place at the end
@@ -485,6 +494,7 @@ class Approach:
     self.asks: deque[float] = deque(maxlen=SHORT_LAG)  # m/s^2 that the last frames asked for
     self.short = 0.0                   # m/s^2 that the brakes gave less
     self.last = 0.0                    # what was asked for in the frame before
+    self.rolling = False               # see _rolls
     self.stands_at: float | None = None  # by the odometer, see _roll_on. -1: not at this one
     self.waits: float | None = None    # m/s^2, the least that the model may ask for on the way there
     self.marks: deque[tuple[float, float]] = deque()  # (m driven, m from the start to the plan's slowest place), while that looks like a line
@@ -573,6 +583,16 @@ class Approach:
     10 mph at a red one where the driver takes 2.7 (0e 17:40)"""
     near = {line.kind for line in self._ahead(w) if abs(line.distance - where) < MAP_NEAR}
     return "stopSign" in near or "signal" in near
+
+  def _rolls(self, w: World) -> bool:
+    """Slow already and still far from the place: braking evenly from here is a creep, 5 m at 2 mph and less take 11 s (0000003a 2:45)"""
+    at = self.stop_at
+    if at is None or self.holding or w.leads or self.unmapped or self._at_line(w, at) or not STANDING < w.v < NO_CREEP:
+      self.rolling = False
+    else:
+      left = max(at - SIGN_LAG * w.v - NO_CREEP_ROOM, 0.0)
+      self.rolling = (self.rolling or at > NO_CREEP_FROM) and left > w.v ** 2 / (2 * (NO_CREEP_BRAKES if self.rolling else NO_CREEP_BELOW))
+    return self.rolling
 
   def _roll_on(self, w: World) -> float | None:
     """m to where the car stands at a stop sign that the map has farther on than the model's place: at most ROLL_ON past it, SIGN_SHORT before the line"""
@@ -1000,6 +1020,8 @@ class Approach:
     at_line = self.unmapped or self._at_line(w, self.stop_at)
     before = SIGN_LAG * w.v if self.by_sign else min(SIGN_BEFORE, SIGN_BEFORE_SHARE * self.stop_at) if at_line else 0.0
     before = max(before, SIGN_LAG * w.v, float(np.interp(self.stop_at, *SIGN_PAST))) if self.unmapped else before
+    if self._rolls(w):
+      return NO_CREEP_GAS
     on = self._roll_on(w)
     if on is not None:
       far, share = eased(w.v)
@@ -1113,6 +1135,10 @@ class Approach:
   def wait(self, w: World) -> float | None:
     """The least that the model may ask for on the way to a stop sign, on the map or not, or None. Runs after cap() of the frame before, which settled where"""
     at = self.stop_at
+    if self.on.stop and w.a_model < 0.0 and self._rolls(w):
+      least = float(np.interp(w.a_model, NO_CREEP_MODEL, (1.0, 0.0)) * w.a_model)
+      self.waits = min(least, (w.a_model if self.waits is None else self.waits) + WAIT_JERK * self.dt)
+      return self.waits
     if (not self.on.stop or at is None or self.holding or w.leads or w.a_model >= 0.0 or not (self.unmapped or self._at_line(w, at))
         or (float(self._curve_speeds(w).min()) < w.v + CURVE_MARGIN and at > 10.0)):
       self.waits = None

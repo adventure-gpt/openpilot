@@ -747,6 +747,36 @@ class TestStopSign(unittest.TestCase):
       rule.stop_at = 1.0
       assert rule._roll_on(world(1.5, lines=lines, leads=leads)) is None
 
+  def test_rolls_the_last_meters_instead_of_creeping(self):
+    """0000003a 2:45: at 2 mph with 5 m left, and nothing on the map there"""
+    def stop(on: bool, v: float = 1.0, place: float = 5.0) -> Car:
+      car = Car(v, Settings())
+      with mock.patch.object(approach, "NO_CREEP", approach.NO_CREEP if on else 0.0):
+        while car.t < 20.0 and car.v > 0.0:
+          left = max(place - car.x, 0.0)
+          x, speeds = plan_to_stop(car.v, left)
+          model = -car.v ** 2 / (2 * max(left, 0.5)) if left > 2.0 else 0.5  # it wants to go on at the end, as it did there
+          w = world(car.v, x=x, speeds=speeds, a_model=model)
+          least = car.rule.wait(w)
+          car.step(w, model if least is None else max(model, least))
+      assert car.v == 0.0, (on, v, place)
+      return car
+    old, new = stop(False), stop(True)
+    print(f"creep: stands at {old.x:.2f} -> {new.x:.2f} of 5 m, hardest {min(old.asked):.2f} -> {min(new.asked):.2f}")
+    assert old.x + 1.0 < new.x < 5.2 and min(new.asked) > -1.0
+    assert max(new.asked[20:]) <= 0.0, "no gas on the way to a stop"
+    for v in (0.5, 1.5, 2.1):
+      for place in (2.5, 4.0, 8.0):
+        before, after = stop(False, v, place).x, stop(True, v, place).x
+        assert after < max(place + 0.1, before + 0.01), (v, place, before, after)
+
+  def test_does_not_roll_on_when_the_model_brakes_or_a_car_is_ahead(self):
+    rule = Approach(Settings(), DT_MDL)
+    rule.stop_at = 5.0
+    assert not rule._rolls(world(1.0, lines=(Line(6.0, "stopSign", False),))) and not rule._rolls(world(1.0, lines=(Line(6.0, "signal", False),)))
+    assert rule._rolls(world(1.0)) and not rule._rolls(world(1.0, leads=((8.0, 0.0),))) and not rule._rolls(world(4.0))
+    assert rule.wait(world(1.0, a_model=-1.0)) == -1.0, "it may see somebody walk"
+
   def test_a_light_is_no_reason_to_creep(self):
     """0e 17:40: 6.4 s below 10 mph up to a red light on the map, where the driver takes 2.7"""
     before, after = self.stop("signal", as_before=True), self.stop("signal")

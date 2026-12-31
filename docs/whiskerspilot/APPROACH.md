@@ -53,6 +53,9 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
 - **The last meters to a stop sign**: where the map has the line farther on than the place where the model stops, the car lets go sooner below 3 m/s and stands up to 1.5 m farther on, never
   closer than 2 m to the map's line. Bryan, 2026-12-31: "about a meter too far back from the line". Replayed: 1.3 m farther at 0000000e 3:45 (0.66 instead of 1.42 m/s² below 2.2 mph) and
   0.4 m at 0000000c 7:16. No change at 0000003d 1:21, where he rolled on by 3 m: there the map had the line 2 m past that place until the car nearly stood, and 5 m after. Never at lights. Never driven.
+- **No creeping up to a stop** that the map has nothing for: below 2.2 m/s (5 mph), where stopping there takes less than 0.25 m/s², the car rolls on until it takes 0.5 and then brakes once. Not behind a
+  car, and not when the model brakes with 0.9 m/s² or more. No gas on the way.
+  0000003a 2:45 replayed: it stands after 23 s, 1.9 m farther on, where it still crept at 0.2 mph after 22 s. Never driven.
 - **A stop** is a plan that comes down to 2 m/s (4.5 mph) or less within 45 m, or to 4.5 m/s at a stop sign on the map. Where the map knows the road and shows nothing, it has to be 1 m/s,
   or 2 m/s on a straight road with the speed going up again behind it: a sign that the map lacks. It is called off above 3 m/s when the
   model wants to go on for half a second, as when a light turns green. Slower than that, the car stops first.
