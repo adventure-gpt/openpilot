@@ -54,6 +54,8 @@ Where to stop comes from the sign or light itself, 2 m before the sign and 20 m 
 the camera's place counts. For a light, that is the middle of both from afar and the nearer one in the last 30 m. The 20 m, and 10 m before the map's
 point, come from nine lights on these drives: the lamps seemed 3 m behind the line from afar and 14 m from near, give or take 10. A painted line seen
 from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m farther for a light, which is still well before the lamps.
+A seam in the asphalt with the sun on one side was taken for one (0000003d 1:21): the road before and behind a painted line has to be equally bright, in most
+of the looks at it. What else looks like a line is told apart from it, for Stop Closer to the Line ([APPROACH.md](APPROACH.md)).
 
 ## What keeps a wrong one harmless
 

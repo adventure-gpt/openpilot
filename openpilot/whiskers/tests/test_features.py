@@ -41,6 +41,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersKeepSpeed", "WhiskersCalmModel", "WhiskersCoastDown",  # and after them: hold the speed...
                "WhiskersLaneGuard", "WhiskersKeepRight",  # ...and the place in the road
                "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
+               "WhiskersStopAtLine",  # "about a meter too far back from the line", 2026-12-31
                "WhiskersLimoStop",  # he asked for it, 2026-12-30
                "WhiskersCrawlSeen",  # takes braking away that only the radar's object reports would add
                # the operator's choice, 2026-12-30: every drive from now on is a test drive

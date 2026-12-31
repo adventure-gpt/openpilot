@@ -32,7 +32,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features, signs_cpu
 from openpilot.whiskers.road_signs import PARTS, PICTURE_H, Eye, MapStop, Path, Pose, Seen, Stop, Stops, look_for_bars, read
 from openpilot.whiskers.sign_camera_off import NO_ROOM, SWITCHED_OFF
-from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above
+from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above, shown
 
 EVERY = 5                # pictures of the camera, 20 a second
 # What counts is how long the driving model takes, and that a look is done when the next one begins, 0.25 s later. Not how long one piece takes: on the desk
@@ -252,6 +252,7 @@ class RoadSigns:
   def __init__(self, eye: Eye | None = None):
     self.stops = Stops(eye)
     self.line = StopLine()
+    self.road: tuple[float, float, float] | None = None  # of the last picture, by the odometer: a band that may be a line, the road shown from, to
     self.odometer = 0.0
     self.last: float | None = None
     self.speed = 0.0
@@ -314,8 +315,11 @@ class RoadSigns:
     """rows: the brightness of the camera's picture from first_row on"""
     path = self.path(sm)
     road = from_above(rows, first_row, self.stops.eye.on_camera(matrix), lambda x: np.array([path.side(float(d)) for d in x]))
-    self.line.look(find(road), self.at(when))
+    at = self.at(when)
+    band, (near, far) = find(road, sure=False), shown(road)
+    self.line.look(band, at, sure=band is not None and find(road) is not None)
     self.stops.paint = self.line.place
+    self.road = at + band if band is not None else -math.inf, at + near, at + far if far > 0.0 else -math.inf
 
   @staticmethod
   def path(sm) -> Path:
@@ -357,6 +361,13 @@ def message(signs: RoadSigns, stops: list[Stop], seen: list[Seen], frame: int, l
   out.stops = [{'id': s.id % 2**32, 'kind': s.kind, 'distance': float(s.place - signs.odometer), 'action': s.action, 'lamp': s.lamp,
                 'camera': s.camera, 'strong': s.strong, 'onMap': s.on_map, 'sure': s.sure, 'clearLooks': min(s.clear_looks, 65535),
                 'side': float(s.side), 'height': float(s.real), 'why': s.why} for s in stops[:12]]
+  if signs.stops.paint is not None:
+    out.line = max(float(signs.stops.paint - signs.odometer), 0.0)
+  if signs.road is not None:  # each picture once
+    band, near, far = (place - signs.odometer for place in signs.road)
+    out.band = float(band) if band > 0.0 else 0.0
+    out.roadFrom, out.roadTo = (float(near), float(far)) if far > 0.0 else (0.0, 0.0)
+    signs.road = None
   out.seen = [{'kind': s.kind, 'score': float(s.score), 'lamp': LAMP_OF[int(np.argmax(s.lamps))], 'left': s.box[0], 'top': s.box[1],
                'right': s.box[2], 'bottom': s.box[3]} for s in seen[:16]]
   return msg
