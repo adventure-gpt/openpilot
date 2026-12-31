@@ -32,6 +32,7 @@ def listing() -> dict:
     item["switched"] = (now.get("set", {}).get(switch, "") if item["status"] == "car" else "") or now.get("switched", {}).get(switch, "")
     item["comes"], item["since"] = now.get("comes", {}).get(item["id"], ""), now.get("since", {}).get(item["id"], 0)
     item["driven"], item["overtaken"] = (item["id"] in now.get(k, []) for k in ("driven", "overtaken"))
+    item["off"] = item["id"] in now.get("off", [])
     for group in item.get("groups", []):
       there = [c for c in group.get("clips", []) if all(find(c[k]) for k in ("src", "poster") if k in c)]
       group["clips"] = [c | {"beside": filmed.get(c.get("version"), "")} for c in there]

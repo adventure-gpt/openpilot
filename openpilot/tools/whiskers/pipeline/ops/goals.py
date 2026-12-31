@@ -8,8 +8,8 @@ that name. An entry that nobody has put anywhere joins the goal of its topic by 
 from __future__ import annotations
 
 # how far a piece is, the farthest first
-DRIVEN, CAR, NEXT, TESTING, NONE = "driven", "car", "next", "testing", "none"
-STAGES = (DRIVEN, CAR, NEXT, TESTING, NONE)
+DRIVEN, CAR, OFF, NEXT, TESTING, NONE = "driven", "car", "off", "next", "testing", "none"  # off: it is in the car, but its setting is off
+STAGES = (DRIVEN, CAR, OFF, NEXT, TESTING, NONE)
 IS = {"car": CAR, "live": CAR, "next": NEXT, "back": NEXT, "testing": TESTING}  # the rest isn't begun
 PARTS = {"ordered": TESTING, "arrived": NEXT, "installed": CAR, "done": CAR}  # hardware.json's words. On hold, later or approved: nothing is there yet
 
@@ -50,7 +50,7 @@ APART = set("""second-sign needless-stop modes camera-pauses route-lag split-roa
   quiet-directions start-screen road-memory gps-file no-late-signal route-model-time agents-page improvements-page""".split())
 
 
-def stage(names: tuple[str, ...], status: dict[str, str], driven: set[str], parts: dict[str, str]) -> str:
+def stage(names: tuple[str, ...], status: dict[str, str], driven: set[str], parts: dict[str, str], off: set[str]) -> str:
   """Of the part that is the least far."""
 
   def one(name: str) -> str:
@@ -59,18 +59,20 @@ def stage(names: tuple[str, ...], status: dict[str, str], driven: set[str], part
     got = IS.get(status.get(name, ""), NONE)
     if got != CAR:
       return got
+    if name in off:
+      return OFF
     # only the version for the lot has it, which is no version for driving
     return DRIVEN if name in driven else NEXT if name == "lot-test" else CAR
 
   return max(map(one, names), key=STAGES.index)
 
 
-def look(items: list[dict], status: dict[str, str], driven: set[str], parts: dict[str, str]) -> list[dict]:
+def look(items: list[dict], status: dict[str, str], driven: set[str], parts: dict[str, str], off: set[str]) -> list[dict]:
   placed = {name for g in GOALS for _, *names in g["pieces"] for name in names} | APART
   out = []
   for g in GOALS:
     new = [(i["title"], i["id"]) for i in items if i["id"] not in placed and g["topic"] and i.get("topic") == g["topic"]]
-    pieces = [{"text": text, "stage": stage(tuple(names), status, driven, parts), "items": [n for n in names if n in status],
+    pieces = [{"text": text, "stage": stage(tuple(names), status, driven, parts, off), "items": [n for n in names if n in status],
                "waits": any(parts.get(n.removeprefix("part:")) == "hold" for n in names if n.startswith("part:"))}
               for text, *names in [*g["pieces"], *new]]  # fmt: skip
     pieces.sort(key=lambda p: STAGES.index(p["stage"]))

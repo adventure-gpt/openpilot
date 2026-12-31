@@ -5,8 +5,8 @@ import unittest
 from openpilot.tools.whiskers.pipeline.ops import goals
 
 
-def look(status=None, driven=(), parts=None, items=()):
-  return {g["id"]: g for g in goals.look(list(items), status or {}, set(driven), parts or {})}
+def look(status=None, driven=(), parts=None, items=(), off=()):
+  return {g["id"]: g for g in goals.look(list(items), status or {}, set(driven), parts or {}, set(off))}
 
 
 def stages(goal):
@@ -25,6 +25,10 @@ class TestGoals(unittest.TestCase):
     both = {"signal-stop": "car", "signal-ten": "car"}
     self.assertEqual(stages(look(both, ["signal-stop"])["route"])[text], "car")
     self.assertEqual(stages(look(both, both)["route"])[text], "driven")
+
+  def test_what_is_switched_off_doesnt_count_as_there(self):
+    got = look({"gas-turn": "car"}, ["gas-turn"], off=["gas-turn"])["route"]
+    self.assertEqual((stages(got)["Turns when you press the gas"], got["counts"]["car"] + got["counts"]["driven"]), ("off", 0))
 
   def test_the_version_for_the_lot_is_no_measurement(self):
     text = "Empty-lot test of the full strength"

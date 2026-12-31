@@ -30,6 +30,7 @@ FOUND = {"driving": RELEASE / "HUNT.md", "pipeline": hosts.LAB / "pipeline" / "h
 OWNER = "adventure-gpt/openpilot"
 BEGAN = "2026-12-20"  # nothing of ours is older
 SETTINGS = RELEASE / "settings" / "apply.sh"  # what is switched on for a drive
+MEANT_OFF = {"quiet-directions"}  # what got better there is that it is off
 DAYS = 4  # a branch that nobody touched for longer isn't being worked on
 SHA = re.compile(r"(?<![0-9A-Za-z-])(?:\d{9}|(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{9,40})(?![0-9A-Za-z-])")  # GitHub's runs have eleven digits
 STAMP = re.compile(r"^(?:- |## )(?:(\d{4}-\d\d-\d\d)[ T])?(\d\d):(\d\d)(?::\d\d)?Z")
@@ -427,6 +428,7 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
     built = max((git_.at.get(c, 0) for c in some), default=0)
     first = next((n for n, v in enumerate(installed) if place(some, [("car", v["commit"])], holds)[0] == "car"), 0) if status[i] in ("car", "back") else 0
     since[i] = installed[first]["at"] if first else built  # what the oldest known version had came before it, nobody knows when
+  off = {i["id"] for i in items if status[i["id"]] == "car" and answer.get("set", {}).get(i.get("switch", "")) == "off"} - MEANT_OFF
   parts = {p["id"]: p["status"] for p in read_json(hardware.FILE).get("projects", [])}
   mended = lambda commits: place(commits, steps, holds)[0]  # noqa: E731
   value = {
@@ -435,7 +437,7 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
             "asked": answer.get("at"), "silent": answer.get("silent")} if car else None,
     "next": {"commit": after[:9], "tests": runs.get(after)} if after else None,
     "builds": builds, "comes": comes, "mismatch": wrong, "undescribed": here, "overtaken": overtaken,
-    "since": since, "driven": sorted(driven), "goals": goals.look(items, status, driven, parts),
+    "since": since, "driven": sorted(driven), "goals": goals.look(items, status, driven, parts, off), "off": sorted(off),
     "cloud": {"commit": live[:9]} if live else None,
     "status": status, "switched": switched(read(SETTINGS)), "set": answer.get("set", {}), "filmed": filmed, "versions": versions[::-1],
     "branches": branches([v for v in (car, road, *(c for _, c in waiting)) if v], runs, text, git_) if car else [],

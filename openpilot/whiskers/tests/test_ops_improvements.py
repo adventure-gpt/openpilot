@@ -46,7 +46,7 @@ def made_up(folder: Path) -> Path:
     "builds": [after | {"name": "home7", "said": "", "changes": 1, "undescribed": []}, later], "comes": {"a": "home7"},
     "since": {"a": now - 600, "c": now - 7200, "b": now - 60}, "driven": ["c"],
     "goals": [{"id": "g", "title": "Drives by itself", "done": "in your car",
-               "counts": {"driven": 1, "car": 0, "next": 1, "testing": 0, "none": 1},
+               "counts": {"driven": 1, "car": 0, "off": 0, "next": 1, "testing": 0, "none": 1},
                "pieces": [{"text": "Turns", "stage": "driven", "items": ["c"], "waits": False},
                           {"text": "Stops", "stage": "next", "items": ["a"], "waits": False},
                           {"text": "A camera", "stage": "none", "items": [], "waits": True}]}],

@@ -257,7 +257,7 @@ function clips(g) {
 const goTo = (id) => { const there = $(id); there.scrollIntoView({block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); there.focus({preventScroll: true}); };
 
 // What one wants to know about it at a glance
-const stands = (i) => i.status === "car" ? (i.driven ? "In your car" : "In your car, not driven yet") : i.status === "next" && i.comes ? `Comes with ${i.comes}` :
+const stands = (i) => i.off ? "In your car, switched off" : i.status === "car" ? (i.driven ? "In your car" : "In your car, not driven yet") : i.status === "next" && i.comes ? `Comes with ${i.comes}` :
   {live: "Live", next: "Comes next", back: "Back with the next version", testing: "Being tested", open: "Not solved yet", later: "Planned for later"}[i.status];
 const dated = (t) => !t ? "" : new Date(t * 1000).toDateString() === new Date().toDateString() ? `today, ${hour(t)}` : new Date(t * 1000).toLocaleDateString([], {month: "short", day: "numeric"});
 
@@ -269,7 +269,7 @@ function card(i) {
   if (pick?.kind === "SCREEN") thumb.className = "whole";
   if (pick) thumb.src = `/media/${pick.poster}`;
   const box = el("details", {className: "better", id: `better-${i.id}`, tabIndex: -1, open: opened.has(i.id)}, el("summary", {}, el("span", {className: `thumb${pick ? "" : " none"}`}, pick ? thumb : TOPICS[i.topic], kinds.length ? el("span", {className: "tags"}, ...kinds.map(badge)) : ""),
-    el("span", {className: "gist"}, el("h4", {}, i.title), el("span", {className: "short"}, i.short), el("span", {className: "stand"}, el("b", {className: `pill is-${i.status}`}, stands(i)), i.since ? el("span", {}, dated(i.since)) : ""))));
+    el("span", {className: "gist"}, el("h4", {}, i.title), el("span", {className: "short"}, i.short), el("span", {className: "stand"}, el("b", {className: `pill is-${i.off ? "off" : i.status}`}, stands(i)), i.since ? el("span", {}, dated(i.since)) : ""))));
   const fill = () => {
     if (box.children.length > 1) return;
     const later = ["next", "testing", "back"].includes(i.status);
@@ -402,7 +402,7 @@ function betterList(words) {
 
 // *** how far the big things are, on the Sessions page: next to the list, on a phone in it ***
 
-const FAR = [["driven", "Driven with"], ["car", "In your car or live"], ["next", "Built, comes next"], ["testing", "Being tested"], ["none", "Not begun"]];
+const FAR = [["driven", "Driven with"], ["car", "In your car or live"], ["off", "In the car, switched off"], ["next", "Built, comes next"], ["testing", "Being tested"], ["none", "Not begun"]];
 let goals = null, goalSign = "";
 
 async function loadGoals() {
