@@ -3,7 +3,8 @@
 A run ends as
   pass       everything asked of it held
   fail       something didn't, and the reasons say what
-  doubtful   the picture left what the simulator can show, or the model never saw what was put in. Not counted as either
+  doubtful   the picture left what the simulator can show, the model never saw what was put in, or the run ended on the way to a sign that was put in.
+             Not counted as either
   broken     it didn't run, as when the graphics driver gives up. Says nothing about the software
 
 Asked of every run: hit nothing, pass nothing within a hand's breadth, stay in the lane, stop where a sign or a red light says so. A scenario can ask
@@ -201,6 +202,8 @@ def judge(scenario: Scenario, rows: list[Row], events: list[Event], lines: list[
       doubts.append(f"{missed[0]}, but driving models don't take a drawn one for real{nor} and the map didn't have it")
     else:
       why += missed
+    if not scenario.recorded and stops[-1]["result"] in ("not reached", "still coming"):  # of a recorded drive any piece may end before a sign
+      doubts.append(f"it ended {line['s'] - s[-1] - FRONT:.0f} m before the {line['kind']}, at {v[-1] / MPH:.0f} mph: give it more seconds")
   m["stops"] = stops
 
   if not lines:

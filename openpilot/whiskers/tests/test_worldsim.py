@@ -325,6 +325,14 @@ class TestVerdicts(unittest.TestCase):
     self.assertEqual((ran["verdict"], ran["metrics"]["stops"][0]["result"]), ("fail", "ran"))
     self.assertTrue(j.incident(ran))
 
+  def test_a_run_that_ends_on_the_way_to_the_sign_proves_nothing(self):
+    r = verdict(drive(), lines=[self.sign(230.0)])  # until 2026-12-31 this passed, and a batch of stop signs looked good that was never driven to its end
+    self.assertEqual((r["verdict"], r["metrics"]["stops"][0]["result"]), ("doubtful", "not reached"))
+    self.assertFalse(j.incident(r))
+    light = {"name": "light", "kind": "light", "s": 230.0, "red": [(0, 99)]}
+    self.assertEqual(verdict(drive(), lines=[light])["verdict"], "doubtful")
+    self.assertEqual(verdict(drive(), lines=[self.sign(230.0)], drive="0000000a--0123456789")["verdict"], "pass")  # a piece of a real drive
+
   def test_what_the_driving_model_could_not_know_is_in_doubt(self):
     rows = drive()
     self.assertEqual(verdict(rows, lines=[self.sign(60.0, only_drawn=True)])["verdict"], "doubtful")
