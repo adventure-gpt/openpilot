@@ -867,6 +867,98 @@
      "basis": "estimate"
     }
    ]
+  },
+  "listen": {
+   "title": "Steering sensor on a bench, listening only",
+   "note": "Only if the empty-lot test isn't enough. Never first in the car.",
+   "project": "steering",
+   "source": "interceptor",
+   "lines": [
+    {
+     "item": "Used steering column 56310-L0010, with computer and motor",
+     "shop": "A&H",
+     "qty": 1,
+     "low": 175,
+     "expected": 175,
+     "high": 300,
+     "basis": "a listing, without shipping",
+     "link": "https://ahparts.com/buy-used/2020-hyundai-sonata-shaft-steering-column-assy-56310-l0010-56310l0010/437752-1"
+    },
+    {
+     "item": "12 V supply, about 60 A",
+     "shop": "any",
+     "qty": 1,
+     "low": 60,
+     "expected": 100,
+     "high": 200,
+     "basis": "estimate"
+    },
+    {
+     "item": "Logic analyzer, DSLogic Plus",
+     "shop": "any",
+     "qty": 1,
+     "low": 149,
+     "expected": 149,
+     "high": 200,
+     "basis": "seen in a search summary"
+    },
+    {
+     "item": "Two-bus CAN board, ESP32-CAN-X2",
+     "shop": "Autosport Labs",
+     "qty": 1,
+     "low": 50,
+     "expected": 50,
+     "high": 50,
+     "basis": "seen in a search summary"
+    },
+    {
+     "item": "Frame, clamps, fuse, emergency stop, torque wrench",
+     "shop": "any",
+     "qty": 1,
+     "low": 80,
+     "expected": 150,
+     "high": 300,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "interceptor": {
+   "title": "Torque interceptor, bench model",
+   "note": "After listening. For the bench, not for the car.",
+   "project": "steering",
+   "source": "interceptor",
+   "needs": [
+    "listen"
+   ],
+   "lines": [
+    {
+     "item": "Second sensor cable, to cut up (number for this car not confirmed)",
+     "shop": "any",
+     "qty": 1,
+     "low": 46,
+     "expected": 60,
+     "high": 111,
+     "basis": "older Sonata's cable, seen in a search summary"
+    },
+    {
+     "item": "Processor board, STM32G474",
+     "shop": "any",
+     "qty": 2,
+     "low": 16,
+     "expected": 18,
+     "high": 20,
+     "basis": "seen in a search summary"
+    },
+    {
+     "item": "Relays, drivers, resistors, plugs",
+     "shop": "any",
+     "qty": 1,
+     "low": 40,
+     "expected": 70,
+     "high": 120,
+     "basis": "estimate"
+    }
+   ]
   }
  },
  "projects": [
@@ -2028,10 +2120,14 @@
    "title": "Full steering strength",
    "status": "approved",
    "parts": [],
-   "more": [],
+   "more": [
+    "listen",
+    "interceptor"
+   ],
    "sources": [
     "steering",
-    "lot"
+    "lot",
+    "interceptor"
    ],
    "free": "$0",
    "need": "Unlock the steering motor's full strength first: lock to lock, or enough for most turns.",
@@ -2099,10 +2195,10 @@
        "No on the road. Closed test site only"
       ],
       [
-       "Torque interceptor",
-       "Large",
-       "None sold for Hyundai",
-       "No"
+       "Our own torque interceptor",
+       "Two to three times below 12 mph",
+       "About $790 for a bench",
+       "Only if the lot test isn't enough. **Bench, not the car**"
       ],
       [
        "Own motor controller",
@@ -2142,6 +2238,47 @@
       ]
      ],
      "note": "An estimate, good to perhaps a quarter."
+    },
+    {
+     "title": "Our own torque interceptor",
+     "head": [
+      "Question",
+      "Answer"
+     ],
+     "rows": [
+      [
+       "What it does",
+       "Sits between the steering sensor and the power steering's computer and adds a small faked hand"
+      ],
+      [
+       "Does it work?",
+       "Very probably. Done before on a Kia Soul. Here the motor adds a real hand to the 3X's request already (measured)"
+      ],
+      [
+       "Faked hand to hold a corner",
+       "1.1 to 1.9 Nm below 20 mph"
+      ],
+      [
+       "Most it may ever add",
+       "3 Nm up to 12 mph, nothing from 35 mph. Your hand can cancel that"
+      ],
+      [
+       "Without power",
+       "The real sensor passes straight through"
+      ],
+      [
+       "The danger",
+       "A fault that sends full strength is stronger than you. So the limit must be in the hardware, twice"
+      ],
+      [
+       "First experiment",
+       "Listen to the sensor of a used column on a bench, about $624"
+      ],
+      [
+       "For the road",
+       "No, not without an outside safety check. One was quoted at $50,000 to $150,000 for a similar project"
+      ]
+     ]
     }
    ],
    "decided": [
@@ -2152,7 +2289,8 @@
    "open": [
     "**Does the power steering accept 512?** A hope, not a finding.",
     "If all steps pass, at most 480 to begin with. More for driving is a new decision of yours.",
-    "More torque doesn't make the driving model choose the corner."
+    "More torque doesn't make the driving model choose the corner.",
+    "**How this car's steering sensor sends its signal** isn't known. That decides which interceptor is possible."
    ],
    "needs": [
     "A dry, flat, empty lot in daylight, about 200 by 200 feet. No hardware.",
@@ -2645,7 +2783,7 @@
    "title": "What steering hardware can and can't do",
    "branch": "whiskerspilot-steering-hardware",
    "path": "docs/whiskerspilot/STEERING-HARDWARE.md",
-   "blob": "1228aa8b05c94eceb5e63f0da23b75e9eb0adfd0"
+   "blob": "3466751e5405ab33bd96d47e2523fcf830db4253"
   },
   "lot": {
    "title": "The empty-lot steering test",
@@ -2682,6 +2820,12 @@
    "branch": "whiskerspilot-sensors",
    "path": "docs/whiskerspilot/SENSORS-WEATHER.md",
    "blob": "3088ac95615ac11a14ea713cd39a8d37be0bf9a3"
+  },
+  "interceptor": {
+   "title": "Our own torque interceptor",
+   "branch": "whiskerspilot-steering-hardware",
+   "path": "docs/whiskerspilot/TORQUE-INTERCEPTOR.md",
+   "blob": "b70afbe2f8441afcd94489cef3cea5f85a27bbdd"
   }
  },
  "coverage": {
