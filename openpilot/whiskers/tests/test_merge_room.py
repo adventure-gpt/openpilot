@@ -6,6 +6,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.tools.whiskers import lead_scenarios as ls
 from openpilot.tools.whiskers.lead_scenarios import sonata
 from openpilot.whiskers import slowdowns
 from openpilot.whiskers.merge_room import JERK, MOST, SHED, MergeRoom
@@ -124,3 +125,67 @@ class TestMergeRoom(OpenpilotTestCase):
     road.slowdowns.fill(message)
     assert str(message.slowedBy) == "mergeRoom" and message.mergeRoom.active and message.mergeRoom.why.startswith("car from the right")
     assert message.mergeRoom.accel < 0.0 and 0.0 < message.mergeRoom.speed < road.v
+
+
+def with_the_planner(on, speed=67.0, other=50.0, ahead=62.0, gains=0.6, comes_in=(4.0, 8.0), seconds=22.0):
+  """The same ramp with the real radar tracker, planner, speed control and a model of the car. The car on the ramp ends up in our lane and is the lead
+  there. The driving model never brakes for it by itself. Returns rows of t, v, a, gap, whether ours made room"""
+  params = Params()
+  params.put_bool("WhiskersMergeRoom", on, block=True)
+  CP, v = sonata(), speed * MPH
+  planner, control, radard, plant = ls.LongitudinalPlanner(CP, init_v=v), ls.LongControl(CP), ls.RadarD(CP.radarDelay), ls.Plant(CP, ls.BRAKE_LAG, None)
+  planner.slowdowns.sources = {k: s for k, s in planner.slowdowns.sources.items() if k == "mergeRoom"}
+  sm = ls.Messages()
+  sm.updated = dict.fromkeys(('modelV2', 'carState', 'radarState', 'radarTracks'), True)
+  limits, a, command, theirs, rows = (ls.min_accel(CP), ls.CarControllerParams.ACCEL_MAX), 0.0, 0.0, other * MPH, []
+  gap, lead_t = ahead, np.array(ModelConstants.LEAD_T_IDXS)
+  line = lambda y: {"x": [0.0, 100.0], "y": [y] * 2, "z": [0.0, 0.0], "t": [0.0, 1.0]}  # noqa: E731
+  for t in np.arange(0.0, OPENS_AT + seconds, DT_MDL):
+    there = t >= OPENS_AT
+    right = float(np.interp(t - OPENS_AT, [0.0, *comes_in], [6.6, 3.9, 0.0]))
+    model, radar = log.ModelDataV2.new_message(), ls.car.RadarData.new_message()
+    n = len(ModelConstants.T_IDXS)
+    model.velocity.x = [v] * n
+    model.position = {"x": (v * np.array(ModelConstants.T_IDXS)).tolist(), "y": [0.0] * n, "z": [0.0] * n, "t": list(ModelConstants.T_IDXS)}
+    model.laneLines, model.laneLineProbs = [line(y) for y in (-5.4, -1.8, 1.8, 4.6)], [0.9, 0.98, 0.95, 0.05]
+    model.roadEdges = [line(-9.0), line(4.6 + (2.2 if t > OPENS_AT - 1.0 else 0.0))]
+    model.action.desiredAcceleration = float(a + 0.5)
+    for i, lead in enumerate(model.init('leadsV3', 3)):
+      lead.prob, lead.probTime, lead.t = 0.95 if there and right < 1.5 else 0.01, ModelConstants.LEAD_T_OFFSETS[i], lead_t.tolist()
+      lead.x, lead.y, lead.v, lead.a = (gap + 1.52 + theirs * lead_t).tolist(), [right] * len(lead_t), [theirs] * len(lead_t), [0.0] * len(lead_t)
+      lead.xStd, lead.yStd, lead.vStd = [2.0] * len(lead_t), [0.5] * len(lead_t), [1.0] * len(lead_t)
+    if there:
+      radar.points = [{"trackId": 7, "dRel": gap, "yRel": -right, "vRel": theirs - v}]
+    sm.receive(modelV2=model, carState=ls.car.CarState(vEgo=v, aEgo=a, vCruise=speed * MPH * 3.6),
+               controlsState=log.ControlsState(longControlState=control.long_control_state),
+               selfdriveState=log.SelfdriveState(enabled=True), vehicleParameters=log.VehicleParameters(), carControl=ls.car.CarControl())
+    radard.update(sm, radar)
+    sm.receive(radarState=radard.radar_state, radarTracks=radar)
+    planner.update(sm)
+    assert not on or "mergeRoom" in planner.slowdowns.sources, "the source failed"
+    for _ in range(ls.SUBSTEPS):
+      wanted = float(np.clip(control.update(True, ls.car.CarState(vEgo=v, aEgo=a), planner.output_a_target, planner.output_should_stop, limits), *limits))
+      command += float(np.clip(wanted - command, -ls.BRAKE_JERK * ls.DT_CTRL, ls.GAS_JERK * ls.DT_CTRL))
+      a = plant.step(command, a, v)
+      v = max(v + a * ls.DT_CTRL, 0.0)
+    if there:
+      theirs = min(theirs + gains * DT_MDL, max(theirs, 60 * MPH))
+      gap += (theirs - v) * DT_MDL
+    rows.append((t - OPENS_AT, v, a, gap, planner.slowdowns.slowed_by == "mergeRoom"))
+  return np.array(rows)
+
+
+class TestWithThePlanner(OpenpilotTestCase):
+  def test_merges(self):
+    """Softer and with more room than without it, however that car comes, and back at the set speed or behind it afterwards"""
+    for name, scene in {"like 22:24, but it comes in": {}, "like 57:46": {"speed": 63.0, "other": 50.0, "ahead": 50.0, "comes_in": (3.0, 6.2)},
+                        "far slower": {"other": 45.0, "ahead": 70.0}, "keeps its speed": {"other": 55.0, "gains": 0.0},
+                        "quickly in": {"comes_in": (1.5, 3.0)}}.items():
+      with_it, without = with_the_planner(True, **scene), with_the_planner(False, **scene)
+      for what, r in (("with", with_it), ("without", without)):
+        print(f"{name}, {what}: hardest {r[:, 2].min():.2f} m/s2, least gap {r[:, 3].min():.1f} m, "
+              + f"slowest {r[:, 1].min() / MPH:.1f} mph, at the end {r[-1, 1] / MPH:.1f} mph {r[-1, 3]:.0f} m, "
+              + f"made room for {r[:, 4].sum() * DT_MDL:.1f} s")
+      assert with_it[:, 4].any() and not without[:, 4].any(), name
+      assert with_it[:, 2].min() >= without[:, 2].min() - 0.1 and with_it[:, 3].min() >= without[:, 3].min() - 0.5, name
+      assert with_it[:, 1].min() > without[:, 1].min() - 2.0 * MPH, name
