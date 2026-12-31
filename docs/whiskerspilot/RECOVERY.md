@@ -1,5 +1,10 @@
 # Restore point and recovery plan — 2026-12-30 21:14 ET
 
+> **Update 2026-12-31, 00:10 ET: the version to come back to is now home13, `92ca095d3f59c825098efb8048418c622e51f2f9`.** Everything below was written for home12.
+> After a test, with the car parked and off and the result saved: `device.py deploy --ref 92ca095d3f59c825098efb8048418c622e51f2f9`, then `bash settings/apply.sh drive` in
+> `whiskers-lab/release`, then check the version, 0 changed files and the settings. No plain `rollback`, and not `home12.sh`: that one only knows home12.
+> home12 `feea26500` is now the first fallback.
+
 **Where the car is now (the point we come back to):**
 
 - 3X: **home12 `feea265003240213fe7f4ee723d1c9398e6b6b94`** (`whiskerspilot-home12`), clean tree, parked and off, `IsOffroad=1`. All checks green.
