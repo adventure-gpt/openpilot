@@ -5,11 +5,11 @@ Decided on 2026-12-24, the last one on 2026-12-29, and steering after braking on
 | Option | Decision | In this version |
 |---|---|---|
 | Work the Car's Own Cruise Control | **Approved**, after the parked check below | Yes, off by default |
-| Keep Steering After Braking | **Approved** on 2026-12-30: "bring it up to today's version so it can go into a coming install" | Yes, off by default. It is already on in Bryan's 3X, where the switch did nothing before |
+| Keep Steering After Braking | **Withdrawn** on 2026-12-31 after driving with it: "I think I will never want that". The brake has to switch everything off | No switch, only the simulator can turn it on. With it on, the engine pushed against the brake, up to full throttle |
 | More Steering Power Below 40 mph | **Approved**: "fix these turn limits, including the car's limit" | Yes, off by default, slow speeds only |
 | Quicker Steering Below 34 mph | **Not decided**, built 2026-12-30 on `whiskerspilot-panda-deep` | On that branch only, off by default |
 
-None has been tried in a car.
+Only Keep Steering After Braking has been driven with. More Steering Power was tried once in a driveway. The others haven't been tried in a car.
 
 ## 1. Work the car's own cruise control
 
@@ -39,6 +39,8 @@ The check can't press the buttons: panda allows that only while the car's cruise
 an empty one, one curve. The set speed has to step down by 1 and come back. If it jumps by 5, or does nothing, turn the option off.
 
 ## 2. Keep steering after braking
+
+**Not in the car since 2026-12-31, see the table.** What follows describes how it works in the simulator.
 
 Without this, any touch of the brake switches everything off. With it, the brake ends only the speed control. The steering pauses while your foot is on
 the brake and comes back when you let go. **Set** (the speed now) or **Resume** (the speed from before) brings the speed control back.

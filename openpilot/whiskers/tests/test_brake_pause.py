@@ -1,4 +1,5 @@
 """Keep Steering After Braking: the rule, the set speed, what is said, and the real selfdrived with it. panda's side is in opendbc's safety tests."""
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -12,7 +13,8 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.selfdrive.selfdrived.events import AudibleAlert
 from openpilot.tools.whiskers.lead_scenarios import sonata
-from openpilot.whiskers.brake_pause import PARAM, REFUSED, BrakePause, SteeringRefused, allow
+from openpilot.whiskers import features
+from openpilot.whiskers.brake_pause import REFUSED, SIMULATED, BrakePause, SteeringRefused, allow
 from openpilot.whiskers.steering_only import SteeringOnly, braking_needed
 
 ButtonType = car.CarState.ButtonEvent.Type
@@ -35,20 +37,24 @@ def cs(brake=False, button=None, pressed=False, v=20.0, a=0.0, gas=False) -> car
 
 
 class TestSetting(OpenpilotTestCase):
-  def test_off_unless_chosen(self):
+  def test_never_in_a_car(self):
+    """The engine pushed against the driver's brake with it, and the driver wants the brake to end everything: also where an older version left it on."""
+    Params().put_bool("WhiskersSteerWhileBraking", True, block=True)
     CP = sonata()
     before = CP.safetyConfigs[-1].safetyParam
-    self.assertFalse(allow(CP, Params()))
+    self.assertFalse(allow(CP) or steers_after_braking(CP))
     self.assertEqual(CP.safetyConfigs[-1].safetyParam, before)
-    Params().put_bool(PARAM, True, block=True)
-    self.assertTrue(allow(CP, Params()))
-    self.assertEqual(CP.safetyConfigs[-1].safetyParam, before | HyundaiSafetyFlags.STEER_AFTER_BRAKING)
+    self.assertNotIn("WhiskersSteerWhileBraking", [feature.param for feature in features.FEATURES])
 
-  def test_only_with_openpilots_gas_and_brake(self):
-    Params().put_bool(PARAM, True, block=True)
-    CP = sonata()
-    CP.openpilotLongitudinalControl, CP.pcmCruise = False, True
-    self.assertFalse(allow(CP, Params()) or steers_after_braking(CP))
+  def test_in_the_simulator(self):
+    with patch.dict(os.environ, {SIMULATED: "1"}):
+      CP = sonata()
+      before = CP.safetyConfigs[-1].safetyParam
+      self.assertTrue(allow(CP))
+      self.assertEqual(CP.safetyConfigs[-1].safetyParam, before | HyundaiSafetyFlags.STEER_AFTER_BRAKING)
+      CP = sonata()
+      CP.openpilotLongitudinalControl, CP.pcmCruise = False, True
+      self.assertFalse(allow(CP) or steers_after_braking(CP))
 
 
 class TestRule(unittest.TestCase):

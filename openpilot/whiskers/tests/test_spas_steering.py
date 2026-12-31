@@ -43,8 +43,8 @@ class Car:
     self.eps, self.saved, self.sent, self.refused = eps or Eps(), None, [], []
     self.angle, self.t, self.echo, self.hand, self.torque = 0.0, 0, [], 0.0, 0
     self.paused = False
-    self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, brakePressed=False, steeringPressed=False, canValid=True, steerFaultTemporary=False,
-                              steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0)
+    self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, brakePressed=False, gasPressed=False, steeringPressed=False, canValid=True,
+                              steerFaultTemporary=False, steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0)
     self.cc = SimpleNamespace(enabled=False, latActive=False, actuators=SimpleNamespace(curvature=0.0))
     self.vp = SimpleNamespace(stiffnessFactor=1.0, steerRatio=15.0, roll=0.0, angleOffsetDeg=0.0)
     self.panda = libsafety_py.libsafety
@@ -185,6 +185,22 @@ class TestSpasSteering(OpenpilotTestCase):
       car.cs.vEgo = 20.0
       car.run(1)
       assert car.spas.state == "steer" and car.spas.max_speed == math.inf
+
+  def test_not_started_by_the_gas_pedal(self):
+    # creeping at a light: a tap of the gas is no reason to steer by angle
+    car = Car(v=1.0)
+    car.cs.gasPressed = True
+    assert not car.engage().run(5).sent
+    car.cs.gasPressed = False
+    car.run(1)
+    assert car.spas.state == "steer"
+
+  def test_panda_keeps_refusing(self):
+    car = Car(v=12.0)
+    car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in ("safety_rx_hook", "set_timer", "safety_a", "safety_b", "set_controls_allowed")},
+                                safety_tx_hook=lambda m: (m[0].data[0] & 0xF) in (0, 1, 2, 7))
+    car.engage().run(60)
+    assert car.happened().count("ask") == 3 and car.torque > 3000
 
   def test_dropping_out_at_speed(self):
     # once can be a bump: any speed again after a minute. The second time it stays slower
