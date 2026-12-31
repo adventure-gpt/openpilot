@@ -141,20 +141,13 @@ Net *signs_load(const int32_t *plan, const float *numbers, uint32_t cores) {
   if (cores) {
     pthread_barrier_init(&net->begin, NULL, 2);
     pthread_barrier_init(&net->end, NULL, 2);
-    pthread_attr_t attr;  // ordinary priority, whatever the caller has: nothing on these cores may wait for this
-    struct sched_param usual = {0};
-    pthread_attr_init(&attr);
-    pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
-    pthread_attr_setschedpolicy(&attr, SCHED_OTHER);
-    pthread_attr_setschedparam(&attr, &usual);
     cpu_set_t allowed;
     CPU_ZERO(&allowed);
     for (int c = 0; c < 32; c++) if (cores >> c & 1) CPU_SET(c, &allowed);
-    if (pthread_create(&net->helper, &attr, help, net) == 0) {
+    if (pthread_create(&net->helper, NULL, help, net) == 0) {
       net->threads = 2;
       pthread_setaffinity_np(net->helper, sizeof(allowed), &allowed);
     }
-    pthread_attr_destroy(&attr);
   }
   return net;
 }
@@ -351,7 +344,8 @@ static void work(Net *net, int thread) {
 }
 
 static void *help(void *of) {
-  struct sched_param none = {0};  // only when nothing else wants the core, see signsd.py. pthread_attr_setschedpolicy doesn't know SCHED_IDLE
+  struct sched_param none = {0};  // only when nothing else wants the core, see signsd.py. It does that itself: a thread that has
+  // SCHED_IDLE may not start one with ordinary priority (EPERM without CAP_SYS_NICE), and then there was no second thread
   sched_setscheduler(0, SCHED_IDLE, &none);
   Net *net = of;
   for (;;) {
