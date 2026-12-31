@@ -537,3 +537,25 @@ driver has set. It can only make the car slower, by 5 % at most, and does nothin
 It has learned most of it after 40 to 80 seconds above 30 mph. In the virtual car of `test_dash_speed.py` the dash then shows exactly the set number at 40, 65, 70 and 80 mph, without
 hunting for it. The car is 1 to 2 mph slower on the highway than before with the same number. **Not driven yet.** How the car's own cruise control does it isn't known: no drive with it
 was recorded.
+
+## Steadier behind cars on the highway (2026-12-31)
+
+Over 104 recorded minutes behind cars above 45 mph (five drives) the car swayed as much as the car ahead, 0.45 against 0.41 mph (what is slower than 20 s taken out), with 1.3 changes
+between gas and brake a minute that can be felt. It sped up after every little gain of that car, and had to brake for the next loss.
+
+**Steadier Behind Cars** (`steady_follow.py`, on by default) limits the gas to what takes the car to the average speed of the car ahead over 8 s and to the usual distance. It never
+brakes, never brakes less and never asks for more. It lets go when that car really drives off, with much room, with a turn signal, and below highway speed.
+
+The 60 recorded cars ahead, followed by the real planner in `lead_scenarios.simulate`:
+
+| | Without | With |
+|---|---|---|
+| Our speed sways, theirs 0.42 mph | 0.40 mph | 0.31 mph |
+| Changes between gas and brake a minute | 0.74 | 0.35 |
+| Hardest braking | 2.39 m/s² | 2.27 |
+| Gap, average / least / most | 2.05 / 1.12 / 2.73 s | 2.18 / 1.12 / 2.73 s |
+| The car ahead goes from 45 to 65 mph in 15 s: at its speed after, largest gap | 16 s, 2.1 s | 15 s, 2.3 s |
+| From 55 to 63 mph | 8 s, 2.0 s | 8 s, 2.2 s |
+| From 60 to 64 mph | 6 s, 2.0 s | 14 s, 2.4 s |
+
+**Not driven yet.** The driving model's own wish isn't in that simulation. A little more room behind cars may bring a few more cut-ins.
