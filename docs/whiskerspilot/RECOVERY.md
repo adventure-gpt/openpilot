@@ -8,7 +8,7 @@
 **Where the car is now (the point we come back to):**
 
 - 3X: **home12 `feea265003240213fe7f4ee723d1c9398e6b6b94`** (`whiskerspilot-home12`), clean tree, parked and off, `IsOffroad=1`. All checks green.
-- Settings (as on the car): Auto Set Speed 1, LimitOver 5, UnansweredStop **0** (Bryan turned it off), SignalPause 10, SignalAtStop 1, RouteLaneChange 1, LimoStop 1, LowSpeedTorque 1, LowSpeedTorqueRate 1, SteerWhileBraking 1, SignCamera 1, SeenStops 2, DrivingModel auto, FastGps 1, KeepSpeed 1, CurveSpeed 1; off: TryTurns, AutoLaneChange, LearnedStops, FactoryCameraLead, AttentionCheck, SpokenDirections.
+- Settings (as on the car): Auto Set Speed 1, LimitOver 5, UnansweredStop **0** (Bryan turned it off), SignalPause 10, SignalAtStop 1, RouteLaneChange 1, LimoStop 1, LowSpeedTorque 1, LowSpeedTorqueRate 1, SteerWhileBraking **0, never 1** (with it the engine pushed against the brake, 2026-12-31), SignCamera 1, SeenStops 2, DrivingModel auto, FastGps 1, KeepSpeed 1, CurveSpeed 1; off: TryTurns, AutoLaneChange, LearnedStops, FactoryCameraLead, AttentionCheck, SpokenDirections.
 - Next build (not installed): `da89637c9` (as Improvements showed at 21:13 ET).
 - Params snapshot, all 201 files: `C:\Users\brobb\whiskers-lab\release\backups\params-home12-feea26500.tgz` and on the 3X `/data/whiskers-params-backup/params-home12-feea26500.tgz`. Also `/data/whiskers-params-backup/d/` on the 3X.
 

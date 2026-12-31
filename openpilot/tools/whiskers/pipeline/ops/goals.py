@@ -33,7 +33,7 @@ GOALS = [
     ("The gas waves it through", "gas-waves"),
     ("Stops where you always stop", "learned-stops"), ("Traffic lights at night", "night-lights"), ("The camera also with a destination", "signs-on-route")]},
   {"id": "steering", "title": "Steering, up to lock to lock", "topic": "turns", "pieces": [
-    ("More power at low speed", "power"), ("Quicker steering", "quicker-steering"), ("Keeps steering after you brake", "steer-after-brake"),
+    ("More power at low speed", "power"), ("Quicker steering", "quicker-steering"),
     ("Keeps right without lines", "keep-right"), ("Test of the full strength, standing still", "lot-test"),
     ("Full strength for tight turns", "full-steering")]},
   {"id": "radar", "title": "Radar and emergency braking", "topic": "", "pieces": [
@@ -50,7 +50,7 @@ GOALS = [
 # entries that are finished or belong to none of the goals. What isn't here and in no goal is new
 APART = set("""second-sign needless-stop modes camera-pauses route-lag split-road keep-up long-drive behind-cars route-model take-control you-steer
   cyclists nudges training cameras compute gps-lost continue-trip route-kept captive-wifi your-settings address mapbox map-holes limit-sign one-press cancel
-  quiet-directions start-screen road-memory gps-file no-late-signal route-model-time agents-page improvements-page""".split())
+  quiet-directions start-screen road-memory gps-file no-late-signal route-model-time agents-page improvements-page steer-after-brake""".split())
 
 
 def stage(names: tuple[str, ...], status: dict[str, str], driven: set[str], parts: dict[str, str], off: set[str]) -> str:

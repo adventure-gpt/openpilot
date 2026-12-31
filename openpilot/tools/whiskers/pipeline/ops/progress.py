@@ -35,6 +35,7 @@ OWNER = "adventure-gpt/openpilot"
 BEGAN = "2026-12-20"  # nothing of ours is older
 SETTINGS = RELEASE / "settings" / "apply.sh"  # what is switched on for a drive
 MEANT_OFF = {"quiet-directions"}  # what got better there is that it is off
+OFF_FOR_GOOD = {"steer-after-brake"}  # the driver never wants it again: a version without its switch must not show it as there
 DAYS = 4  # a branch that nobody touched for longer isn't being worked on
 SHA = re.compile(r"(?<![0-9A-Za-z-])(?:\d{9}|(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{9,40})(?![0-9A-Za-z-])")  # GitHub's runs have eleven digits
 STAMP = re.compile(r"^(?:- |## )(?:(\d{4}-\d\d-\d\d)[ T])?(\d\d):(\d\d)(?::\d\d)?Z")
@@ -455,7 +456,9 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
     built = max((git_.at.get(c, 0) for c in some), default=0)
     first = next((n for n, v in enumerate(installed) if place(some, [("car", v["commit"])], holds)[0] == "car"), 0) if status[i] in ("car", "back") else 0
     since[i] = installed[first]["at"] if first else built  # what the oldest known version had came before it, nobody knows when
-  off = {i["id"] for i in items if status[i["id"]] == "car" and answer.get("set", {}).get(i.get("switch", "")) == "off"} - MEANT_OFF
+  is_set = {i["id"]: answer.get("set", {}).get(i.get("switch", "")) for i in items if status[i["id"]] == "car"}
+  off = {i for i, value in is_set.items() if value == "off" or (i in OFF_FOR_GOOD and value != "on")} - MEANT_OFF
+  wrong += [f"Switched on on the 3X, though you want it off for good: {i['title']}." for i in items if i["id"] in OFF_FOR_GOOD and is_set.get(i["id"]) == "on"]
   parts = {p["id"]: p["status"] for p in read_json(hardware.FILE).get("projects", [])}
   mended = lambda commits: place(commits, steps, holds)[0]  # noqa: E731
   value = {

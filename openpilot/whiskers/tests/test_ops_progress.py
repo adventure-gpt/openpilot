@@ -183,6 +183,14 @@ class TestProgress(unittest.TestCase):
     self.assertIn("a version that isn't known here", self.seen(self.on_it("f" * 40, was + 7200))["mismatch"][0])
     self.assertIn("until it restarts", self.seen(self.on_it(self.car, was, running="e" * 40))["mismatch"][0])
 
+  def test_off_for_good(self):
+    """2026-12-31: the engine pushed against the driver's brake with it. A version without the switch has no value to read."""
+    self.log(f"- 2026-12-29 21:55Z INSTALLED {self.car[:9]}")
+    self.items({"id": "steer-after-brake", "title": "Steering after you brake", "commits": [self.car[:9]], "switch": "WhiskersSteer"})
+    for is_set, off in (({}, ["steer-after-brake"]), ({"WhiskersSteer": "off"}, ["steer-after-brake"]), ({"WhiskersSteer": "on"}, [])):
+      got = self.seen(self.on_it(self.car, 1798600000.0) | {"set": is_set})
+      self.assertEqual((got["off"], any("off for good" in m for m in got["mismatch"])), (off, not off))
+
   def test_only_what_moved_was_a_drive(self):
     """2026-12-31: four recordings of ten minutes in the driveway made 28 improvements count as driven that never were on a road."""
     self.log(f"- 2026-12-29 21:55Z INSTALLED {self.car[:9]}", f"- 23:55Z INSTALLED {self.next[:9]}")

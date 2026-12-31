@@ -30,6 +30,10 @@ class TestGoals(unittest.TestCase):
     got = look({"gas-turn": "car"}, ["gas-turn"], off=["gas-turn"])["route"]
     self.assertEqual((stages(got)["Turns when you press the gas"], got["counts"]["car"] + got["counts"]["driven"]), ("off", 0))
 
+  def test_what_was_given_up_is_part_of_no_goal(self):
+    given_up = {"id": "steer-after-brake", "title": "Steering after you brake", "topic": "turns"}
+    self.assertEqual(look({"steer-after-brake": "car"}, items=[given_up]), look())
+
   def test_the_version_for_the_lot_is_no_measurement(self):
     text = "Test of the full strength, standing still"
     self.assertEqual(stages(look({"lot-test": "car"})["steering"])[text], "next")

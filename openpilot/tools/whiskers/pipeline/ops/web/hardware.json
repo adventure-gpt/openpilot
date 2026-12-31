@@ -2512,7 +2512,7 @@
    ],
    "free": "$0",
    "need": "Find what else could be changed or pushed further at the panda, with the car as it is.",
-   "gist": "Two are in the car, not driven yet. Two parked tests are worth doing. More than 409 is ruled out. All software.",
+   "gist": "One is in the car, one is off for good. Two parked tests are worth doing. More than 409 is ruled out. All software.",
    "text": [
     "panda is the 3X's guard between the software and the car. Every option has a switch of its own and its own permission in panda. Without it, panda does what it did."
    ],
@@ -2529,8 +2529,8 @@
       [
        "**Keep Steering After Braking**",
        "Steering comes back when you let go of the brake. Today it takes 6.6 s, in the middle",
-       "Medium: you think it is off and it steers",
-       "**On** in the car since December 30, not driven yet"
+       "Shown on December 31: the engine went to full throttle against your brake, three times",
+       "**Off for good** (you, December 31). The brake switches everything off"
       ],
       [
        "**Quicker Steering Below 34 mph**",
@@ -2590,7 +2590,7 @@
     }
    ],
    "decided": [
-    "Keep Steering After Braking goes in (you, December 30).",
+    "Keep Steering After Braking stays off for good (you, December 31): the brake switches everything off.",
     "Up to 6 m/s² of braking and the set-speed buttons were approved on December 24.",
     "Your hand always wins."
    ],
