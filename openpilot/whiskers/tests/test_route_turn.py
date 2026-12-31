@@ -421,7 +421,7 @@ class TestYourTurn(OpenpilotTestCase):
     msg.whiskersLaneChange.turnWaits = True
     drive.sm.put('whiskersLaneChange', msg)
     alert = notice.update(drive.sm, drive.sm['carState'], True, "", False)
-    assert alert.alert_text_1 == "Press the Gas to Turn Left Once Clear"
+    assert (alert.alert_text_1, alert.alert_text_2) == ("Press the Gas to Turn Left", "Once the way is clear")
     assert notice.update(drive.sm, drive.sm['carState'], False, "", False) is None
 
   def test_not_turning(self):

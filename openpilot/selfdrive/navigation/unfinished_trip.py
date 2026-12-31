@@ -14,6 +14,7 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.navigation.route import local_meters
 
 PARAM = "NavUnfinishedTrip"
+GOES_ON = "NavTripGoesOn"  # there while the destination is the one from before the stop, once the car's position is known. The driver is told
 SETTING = "WhiskersContinueTrip"
 STOP = 90 * 60.0     # s. After a longer one it was a destination of its own, and the next drive may well be the way back
 THERE = 500.0        # m as the crow flies: near enough to have arrived, parking lots are large
@@ -32,6 +33,7 @@ class UnfinishedTrip:
     self.noted: dict | None = None  # the destination in the note
     self.updates = self.without = 0
     self.back: dict | None = None  # the destination that was put back, until there is a position
+    self.going_on: dict | None = None  # and from then on, while it is the destination
 
   def go_on(self, wanted: bool) -> bool:
     """Once, when navd starts: puts the destination of the trip back."""
@@ -53,6 +55,7 @@ class UnfinishedTrip:
     """Every second. position and the route are (longitude, latitude)."""
     destination = self.params.get("NavDestination")
     if destination is None:
+      self._say(None)
       self.noted = None
       self.without += 1
       if self.without == ENDED_AFTER:
@@ -63,12 +66,16 @@ class UnfinishedTrip:
     if self.back is not None and position is not None:
       put_back, self.back = self.back, None
       # it was reached without a position, and the route would lead back to where the car stood. Not one that was chosen since
-      if destination == put_back and self.near(position, destination):
-        self.params.remove("NavDestination")
-        forget(self.params)
-        return
+      if destination == put_back:
+        if self.near(position, destination):
+          self.params.remove("NavDestination")
+          forget(self.params)
+          return
+        self._say(destination)
     # a way that was chosen goes through places that may lie behind the car by now
     place = {k: v for k, v in destination.items() if k != "via"}
+    if place != self.going_on:
+      self._say(None)
     if place == self.noted and self.updates % NOTE_EVERY:
       return
     self.noted = place
@@ -76,6 +83,14 @@ class UnfinishedTrip:
       forget(self.params)
     else:
       self.params.put(PARAM, {"place": place, "time": self.clock()})
+
+  def _say(self, place: dict | None) -> None:
+    if place != self.going_on:
+      self.going_on = place
+      if place is not None:
+        self.params.put_bool(GOES_ON, True)
+      else:
+        self.params.remove(GOES_ON)
 
   @staticmethod
   def near(position: tuple[float, float], place: dict) -> bool:

@@ -68,7 +68,7 @@ Standing 2 m earlier or later decided whether the model made it alone: it begins
 Not known: how it feels when the steering comes back, and corners other than these. 3 m is a lane's width: be ready to steer.
 
 **At a sign or a light, your gas is the go-ahead (2026-12-30).** With Try Tight Turns on, signal as early as you like: the signal is for the others. The car keeps its lane, stops as
-before, and says "Press the Gas to Turn Right Once Clear". When you have looked and press the gas, it tries the turn, however tight it is. Details:
+before, and says "Press the Gas to Turn Right, Once the way is clear". When you have looked and press the gas, it tries the turn, however tight it is. Details:
 
 - At a stop sign the gas counts once the car has stood. At a light it also counts while the car rolls up to a green one. A foot that has been on the gas all the way says nothing.
 - If the car stands again, as in a queue, it takes the gas again. Rolling along behind another car is no go-ahead.

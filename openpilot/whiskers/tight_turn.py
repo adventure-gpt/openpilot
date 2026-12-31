@@ -116,6 +116,14 @@ class TightTurnWarning:
     return alert
 
 
+def press_gas(side: int) -> Alert:
+  """In two lines: in one it was small print beside the navigation, just when the driver looks for traffic."""
+  alert = Alert(f"Press the Gas to Turn {'Left' if side < 0 else 'Right'}", "Once the way is clear", AlertStatus.normal, AlertSize.small, PRIORITY,
+                VisualAlert.none, AudibleAlert.none, .2)
+  alert.alert_type, alert.event_type = PRESS_GAS, ET.WARNING
+  return alert
+
+
 class YourTurn:
   """The car is at a turn of the route and is about to drive straight on."""
 
@@ -132,10 +140,7 @@ class YourTurn:
     signal = signal_side(CS)
     if engaged and sm.valid['whiskersLaneChange'] and sm['whiskersLaneChange'].turnWaits:
       self.missing, self.saying = 0.0, False
-      alert = Alert(f"Press the Gas to Turn {'Left' if turn.side < 0 else 'Right'} Once Clear", "", AlertStatus.normal, AlertSize.small, PRIORITY,
-                    VisualAlert.none, AudibleAlert.none, .2)
-      alert.alert_type, alert.event_type = PRESS_GAS, ET.WARNING
-      return alert
+      return press_gas(turn.side)
     planned = max(planned_share(sm['modelV2'], turn), 0.0) > PLANNED or turn.side * sm['modelV2'].action.desiredCurvature > 0.02
     if not engaged or CS.steeringPressed or CS.standstill or planned or not sm.valid['modelV2'] or signal == -turn.side or turn.start < -HERE:
       self.missing, self.saying = 0.0, False
