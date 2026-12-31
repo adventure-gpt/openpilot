@@ -100,7 +100,8 @@ class KnownStops:
       return stops
     out, at_line = [], False
     for stop in stops:
-      if stop.kind == md.STOP and stop.basis == md.GUESSED:
+      # behind a ramp's fork the line ends, and nobody knows the place yet
+      if stop.kind == md.STOP and stop.basis == md.GUESSED and stop.distance <= line[1][-1] + 1.0:
         latitude, longitude, heading = where(line, stop.distance)
         place = self.find(latitude, longitude, heading)
         if place is not None and place.likely:
