@@ -6,6 +6,8 @@
   run ... --from SECOND --for SECONDS             from that second of the drive on a virtual car does what the plan asks, without the driver's feet.
                                                   Others drive as recorded. --off A,B switches settings off, to see which one makes the difference.
                                                   Its set speed is the driver's, or with --follow the one that Set Speed Follows the Limit makes of it.
+                                                  --map FOLDER asks the version's own map service. Without it the rules for curves, stops and limits
+                                                  get what the map service of that day said, mistakes that have been mended since included.
   limits OUT.npz                                  every time that the set speed would have followed the limit, and what the driver had set and drove after it
   changes OUT.npz                                 where the new plan differs from the one that drove, with the reason that each of them named
   feet OUT.npz [MOMENTS.json]                     every time the driver took a pedal while engaged, and what the two plans asked for just before
@@ -14,7 +16,7 @@
 SETTINGS.json is {name: value} as in the car. Take them from a record's initData, without tokens and keys: this file only wants the switches.
 A drive has 80 minutes in about 6 on one core. "run" needs Linux and a built tree of that version on PYTHONPATH, the others only numpy.
 What it can't show: the pictures are those of the drive as it went. A virtual car that is much slower or faster than the recorded one sees a road that is
-too far on: trust its first 10 to 15 seconds. Steering is as recorded, and so is what the map said: older records don't know the highway behind a ramp.
+too far on: trust its first 10 to 15 seconds. Steering is as recorded.
 A plan that hardly differs in 80 minutes is no proof that nothing changed: look at the places where something had to change."""
 
 import argparse
@@ -23,13 +25,15 @@ import os
 import sys
 import time
 import traceback
+from pathlib import Path
 
 import numpy as np
 
 MPH = 2.237
 KEPT = ("t v a set on gas brake new new_stop new_src new_by old old_stop old_src old_by ld lv old_ld old_lv model follows limit").split()
 NOT_FED = {"can", "sendcan", "radarState", "initData", "carParams", "narrowRoadEncodeIdx"}
-MOVED = {"carState", "modelV2", "radarTracks", "selfdriveState", "controlsState", "carControl"}
+MOVED = {"carState", "modelV2", "radarTracks", "selfdriveState", "controlsState", "carControl", "whiskersMapInfo"}
+ASKED = {"gpsLocation", "gpsLocationExternal", "navRoute", "whiskersRoadMemory"}  # what the map service listens to
 ANSWERS = .4  # s until the car does what is asked, as measured on the Sonata
 
 
@@ -91,6 +95,19 @@ class Follows:
     return self.speed
 
 
+class Map:
+  """The version's own map service over the recorded GPS and route, with a details file of today. Not in it: the stops that the 3X has learned."""
+  def __init__(self, new_message, folder, learned):
+    from openpilot.selfdrive.navigation import mapinfod
+    self.service, self.map, self.learned = mapinfod, mapinfod.MapInfo(Path(folder)), learned
+    self.feed = Feed(new_message)
+
+  def message(self):
+    ahead = self.service.with_learned(self.map.update(self.feed), self.feed, self.learned)
+    self.feed.updated = Otherwise(False)
+    return self.service.message(ahead)
+
+
 class Virtual:
   """The car without the driver's feet: everything that was measured from the recorded one is moved to where this one is."""
   def __init__(self, now, cs, set_speed):
@@ -118,6 +135,13 @@ class Virtual:
     elif kind == "radarTracks":
       for q in x.points:
         q.dRel, q.vRel = max(q.dRel - self.ahead, .1), q.vRel + self.recorded - self.v
+    elif kind == "whiskersMapInfo":
+      for q in x.stops:
+        q.distance -= self.ahead
+      for q in x.curves:
+        q.start, q.end = q.start - self.ahead, q.end - self.ahead
+      x.nextSpeedLimitDistance = max(x.nextSpeedLimitDistance - self.ahead, 0.)
+      x.highwayDistance = max(x.highwayDistance - self.ahead, 0.)
     else:
       for q in x.leadsV3:
         if len(q.x):
@@ -157,6 +181,7 @@ def run(args):
     print("settings that this version doesn't take:", put_settings(params, settings) or "none", flush=True)
     feed, sent, recorded, failed, rows = Feed(messaging.new_message), Sent(), {}, {}, []
     radar = planner = virtual = follows = None
+    roads = Map(messaging.new_message, args.map, features.on(params, "WhiskersLearnedStops")) if args.map else None
     set_speed, clock, now_ns, began = 0., time.monotonic, [None], time.monotonic()
     time.monotonic = lambda: now_ns[0] * 1e-9 if now_ns[0] else clock()  # rules that wait some seconds wait the drive's seconds
     for minute in range(args.first, args.last + 1):
@@ -187,6 +212,10 @@ def run(args):
           break
         if kind == "carState":
           his = m.carState.vCruise
+        if roads is not None and kind in ASKED:
+          roads.feed.put(kind, getattr(m, kind), now_ns[0], m.valid)
+        if roads is not None and kind == "whiskersMapInfo":
+          m = roads.message().as_reader()
         if virtual is not None and kind in MOVED:
           m, message = virtual.moved(kind, m, now)
         else:
@@ -349,6 +378,7 @@ def main():
   p.add_argument("--for", dest="seconds", type=float, default=15.)
   p.add_argument("--off", default="")
   p.add_argument("--follow", action="store_true")
+  p.add_argument("--map", help="folder with the map's details file: ask the version's own map service instead of believing what was recorded")
   p.set_defaults(do=run)
   p = what.add_parser("changes")
   p.add_argument("out")
