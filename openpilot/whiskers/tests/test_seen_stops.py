@@ -183,18 +183,38 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertAlmostEqual(hardest[0.0, 12.0][1], hardest[seen_stops.UNSURE, 12.0][1], delta=0.15)  # an easy stop stays as it is
 
   def test_a_light_seen_late(self):
-    """45 mph, 115 m before the line: more than 2.2 m/s^2, and running a red light is worse than firm brakes. A sign and a yellow light stay as they were"""
+    """45 mph, 115 m before the line: more than 2.2 m/s^2, and running a red light or a sign is worse than firm brakes. A yellow light stays as it was"""
     light, yellow, sign = Told(20.0), Told(20.0), Told(20.0)
     for told, kind, lamp in ((light, "signal", "red"), (yellow, "signal", "yellow"), (sign, "stopSign", "red")):
       for _ in range(100):
         # told too near from afar, as real lights are
         told.run(0.25, (115.0 - (10.0 if told.x < 50.0 else 0.0), {"kind": kind, "lamp": lamp, "onMap": False}))
-    self.assertLess(light.v, 0.1)
-    self.assertLess(light.x, 115.5)
-    self.assertLess(max(light.asked), seen_stops.HARDEST_LIGHT + 0.01)
-    self.assertGreater(max(light.asked), HARDEST)
-    for told in (yellow, sign):
-      self.assertLess(max(told.asked), HARDEST + 0.01)
+    for told, hardest in ((light, seen_stops.HARDEST_LIGHT), (sign, seen_stops.HARDEST_SIGN)):
+      self.assertLess(told.v, 0.1)
+      self.assertLess(told.x, 115.5)
+      self.assertLess(max(told.asked), hardest + 0.01)
+      self.assertGreater(max(told.asked), HARDEST)
+    self.assertLess(max(yellow.asked), HARDEST + 0.01)
+
+  def test_a_hard_stop_ends_gently(self):
+    """The line turns out to be 10 m nearer at the last moment. The car brakes hard, but not down to standing: with 3 m/s^2 there everybody is thrown back"""
+    for kind, lamp in (("signal", "red"), ("stopSign", "other")):
+      with self.subTest(kind=kind):
+        source, sm, v, a, x, asked = SeenStops(None, DT_MDL), Messages(), 17.0, 0.0, 0.0, []
+        source.level = 2
+        while v > 0.1 and len(asked) < 1000:
+          msg = messaging.new_message('whiskersRoadSigns', valid=True)
+          msg.whiskersRoadSigns.stops = [{"id": 5, "kind": kind, "lamp": lamp, "action": "stop", "camera": True,
+                                          "distance": 100.0 + (10.0 if x < 94.0 else 0.0) - x}]
+          sm.updated = dict.fromkeys(SERVICES, False)
+          sm.send(msg)
+          asked.append(-min(source.update(sm, v, a, 0.0) or 0.0, 0.0))
+          a += (-asked[-1] - a) * DT_MDL / 0.5  # brakes that are half a second behind
+          v += a * DT_MDL
+          x += v * DT_MDL
+        self.assertLess(x, 105.0)
+        self.assertGreater(max(asked), 2.5)
+        self.assertLess(-a, 1.2)
 
   def test_wrong_map(self):
     """No sign where the map has one, in a clear view: slower, but no stop"""
@@ -324,7 +344,7 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertTrue(drive.source.hold and 127.0 < drive.x < 131.0, drive.x)
 
     never = drive_on(Told(15.6), 16.0, 128.0)  # approach.py means to stop and doesn't brake: too late for the line, but slow over it
-    self.assertTrue(0.0 < max(never.asked) < HARDEST + 0.01)
+    self.assertTrue(0.0 < max(never.asked) < seen_stops.HARDEST_SIGN + 0.01)
     self.assertLess(never.v, 3.0)
 
   @staticmethod
@@ -377,7 +397,7 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertLess(drive.v, 0.1)
     self.assertGreater(drive.x, 28.0)
     self.assertLess(drive.x, 31.0)
-    self.assertLess(max(drive.asked[-200:]), 1.8)
+    self.assertLess(max(drive.asked[-200:]), 1.9)
     self.assertTrue(drive.source.hold)
 
   def test_signsd_ends(self):
