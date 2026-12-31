@@ -398,6 +398,30 @@ class Copies(unittest.TestCase):
       self.assertEqual(json.loads((self.root / encode.STATE).read_text())["state"], state)
 
 
+class Touched(unittest.TestCase):
+  """Which presses count as the driver taking hold while WhiskersPilot was driving."""
+
+  def one(self, kind: str, *stretches: list, engaged: tuple = ([10, 20],)) -> list:
+    return [t[:2] for t in story.touched({kind: list(stretches)}, list(engaged))]
+
+  def test_only_while_it_was_driving(self):
+    self.assertEqual(self.one("gas", [5, 6], [12, 13], [25, 26]), [[12, 13]])
+    self.assertEqual(self.one("brake", [9, 15]), [])  # held before it was switched on
+
+  def test_the_brake_that_ends_it_counts(self):
+    self.assertEqual(self.one("brake", [20.3, 22]), [[20.3, 22]])
+    self.assertEqual(self.one("brake", [20.8, 22]), [])
+
+  def test_a_tap_is_seen_and_a_brush_of_the_wheel_is_not(self):
+    self.assertEqual(self.one("gas", [12, 12]), [[12, 12.1]])
+    self.assertEqual(self.one("steering", [12, 12.1]), [])
+    self.assertEqual(self.one("steering", [12, 12.3]), [[12, 12.3]])
+    self.assertEqual(self.one("steering", [9, 10.5]), [[10, 10.5]])
+
+  def test_close_ones_are_one(self):
+    self.assertEqual(self.one("gas", [12, 13], [13.5, 14], [16, 17]), [[12, 14], [16, 17]])
+
+
 class Log(unittest.TestCase):
   """What story.py reads, against cereal's own definitions. Not on the server box, which has no Cap'n Proto."""
 
@@ -444,6 +468,24 @@ class Log(unittest.TestCase):
       self.assertEqual((first.which(), first.logMonoTime), ("selfdriveState", 100_000_000_000))
     said = [m.selfdriveState.enabled for m in self.log.Event.read_multiple_bytes(data)]
     self.assertEqual(said, [10 <= i < 25 for i in range(40)])
+
+  def test_the_wheel_and_pedals_are_where_cereal_puts_them(self):
+    """A real CarState with each one pressed by itself."""
+    for kind, field in (("gas", "gasPressed"), ("brake", "brakePressed"), ("steering", "steeringPressed")):
+      parts = []
+      for i in range(30):
+        for which in ("selfdriveState", "carState"):
+          msg = self.messaging.new_message(which, valid=True)
+          msg.logMonoTime = int((100 + i / 10) * 1e9)
+          if which == "selfdriveState":
+            msg.selfdriveState.enabled = True
+          else:
+            setattr(msg.carState, field, 10 <= i < 20)
+          parts.append(msg.to_bytes())
+      with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "qlog"
+        path.write_bytes(b"".join(parts))
+        self.assertEqual(story.read_minute(path)["pressed"], {**{k: [] for k in story.TOUCHES}, kind: [[101.0, 101.9]]}, kind)
 
   def test_junk(self):
     for junk in (b"", b"\xff" * 1000, bytes(1000), bytes(range(256)) * 20):

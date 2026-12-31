@@ -248,13 +248,18 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .cinema .past .engaged { opacity: 1; }
 .cinema .past { clip-path: inset(0 calc(100% - var(--at, 0%)) 0 0); }
 .cinema .unsure { background: repeating-linear-gradient(-45deg, var(--edge) 0 2px, transparent 2px 5px); }
+/* the driver's touches: a mark above the line, told apart by shape as well as color: round wheel, pointed gas, square brake */
+.cinema .touch { position: absolute; top: 9px; height: 8px; min-width: 8px; border-radius: 4px; background: #ffc247; }
+.cinema .touch.gas { background: #52d273; clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; }
+.cinema .touch.brake { background: #ff5d5d; border-radius: 1px; }
+.cinema .sample-of.touch { width: 9px; height: 9px; min-width: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 0 18px 8px; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
 .legend > span, .by-now { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .by-now { margin-left: 10px; color: var(--muted); font-size: 14px; }
 .by-now.on { color: var(--cyan); font-weight: 600; }
 .cinema .sample-of { position: static; flex: none; display: inline-block; width: 18px; height: 12px; min-width: 0; border-radius: 3px; opacity: 1; }
 @media (forced-colors: active) {  /* the browser takes every background away that isn't one of its own colors */
-  .timeline > *, .engaged, .sample-of { forced-color-adjust: none; }
+  .timeline > *, .engaged, .sample-of, .touch { forced-color-adjust: none; }
   .whole, .have { background: GrayText; }
   .now { background: CanvasText; }
   .engaged { background: Highlight; }

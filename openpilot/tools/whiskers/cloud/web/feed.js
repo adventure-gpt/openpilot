@@ -579,6 +579,7 @@ class Ensemble {
 // quiet: without sound, whatever the video has
 // An arrangement of several cameras takes the server longer to make than somebody takes to watch it. Until it is made, each camera is played by itself, out of
 // what the server has anyway, and they are put where they belong here: so another format is there at once.
+const TOUCHED = {steering: "Wheel nudged", gas: "Gas touched", brake: "Brake touched"};
 let legends = 0;
 function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const tool = (name, label, act) => el("button", {class: "tool", type: "button", "aria-label": label, title: label, onclick: act}, icon(name));
@@ -586,13 +587,14 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const trouble = el("div", {class: "trouble", hidden: ""}, el("p", {}), el("button", {type: "button", onclick: () => { trouble.hidden = true; feed.tries = 0; load(feed.position); }}, "Try again"));
   // it tries again by itself as well, and then goes on as it was
   let feed = null, total = 0, wants = false, dragging = false, told = -1, retold = 0, muted = Boolean(quiet), target = 0, following = null, sought = 0;
-  let ways = null, on_ = null;  // where WhiskersPilot was driving, in seconds of this video, and whether it is at this moment
+  let ways = null, on_ = null, did_ = "";  // where WhiskersPilot was driving, in seconds of this video, and whether it is at this moment
   let sides = [], place_ = "", keeping = null, made = false;  // the cameras beside the first one, below which address all of it is, and whether the video itself is made by now
 
   const time = el("span", {class: "time"}), now = el("div", {class: "now"}), seen = el("div", {class: "have seen"});
   const by = el("span", {class: "by-now", hidden: ""}), legend = el("p", {class: "legend", id: "legend" + ++legends, hidden: ""}), bubble = el("span", {class: "bubble", hidden: ""});
   const bars = el("div", {class: "bars"}), past = el("div", {class: "bars past"});  // the same ones, brighter up to where the video is
-  const slider = el("div", {class: "timeline", role: "slider", tabindex: "0", "aria-label": "Position", "aria-valuemin": 0}, el("div", {class: "whole"}), seen, bars, past, now, bubble);
+  const dots = el("div", {class: "bars touches"});  // where the driver took hold of wheel or pedals
+  const slider = el("div", {class: "timeline", role: "slider", tabindex: "0", "aria-label": "Position", "aria-valuemin": 0}, el("div", {class: "whole"}), seen, bars, past, dots, now, bubble);
   const play = tool("play", "Play", () => toggle()), sound = tool("sound", "Sound off", () => { muted = !muted; hear(); });
   const full = tool("full", "Full screen", () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -652,7 +654,9 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
 
   const among = (stretches, t) => stretches.some(([a, b]) => t >= a && t < b);
   // true, false, or null where nobody can say
-  const driven = (t) => !ways || among(ways.unsure, t) ? null : among(ways.engaged, t);
+  const driven = (t) => !ways?.engaged || among(ways.unsure, t) ? null : among(ways.engaged, t);
+  // what the driver did at this moment, or a second ago, so that a tap can be read while it plays
+  const hand = (t) => [...new Set((ways?.touches || []).filter(([a, b]) => t >= a - 0.1 && t < b + 1).map((one) => TOUCHED[one[2]]))].join(", ");
   const word = (on) => on === null ? "" : on ? "WhiskersPilot on" : "WhiskersPilot off";
   const sample = (kind) => el("i", {class: "sample-of " + kind, "aria-hidden": "true"});
 
@@ -663,20 +667,33 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
       bar.style.width = 100 * (Math.min(b, total) - a) / total + "%";
       return bar;
     };
-    fill(bars, known ? [...ways.unsure.map(stretch("unsure")), ...ways.engaged.map(stretch("engaged"))] : null);
-    fill(past, known ? ways.engaged.map(stretch("engaged")) : null);
+    const engaged = known && ways.engaged || [], touches = known && ways.touches || [];
+    fill(bars, known ? [...ways.unsure.map(stretch("unsure")), ...engaged.map(stretch("engaged"))] : null);
+    fill(past, known ? engaged.map(stretch("engaged")) : null);
+    fill(dots, touches.map(([a, b, kind]) => {
+      const mark = stretch("touch " + kind)([a, b]);
+      mark.title = TOUCHED[kind] + " at " + clock(a);
+      return mark;
+    }));
     const sum = (stretches) => stretches.reduce((all, [a, b]) => all + b - a, 0);
     const missing = known ? sum(ways.unsure) : 0;
     legend.hidden = by.hidden = !known || missing > total - 1;  // no log at all: then nothing is said
-    if (known) fill(legend, ways.engaged.length ? el("span", {}, sample("engaged"), "WhiskersPilot on, " + clock(sum(ways.engaged)) + " of " + clock(total)) : el("span", {}, "WhiskersPilot wasn't on in this video"),
-      missing ? el("span", {}, sample("unsure"), "Not recorded, " + clock(missing)) : null);
+    if (known) {
+      const did = Object.entries(TOUCHED).map(([kind, text]) => [kind, text, touches.filter((one) => one[2] === kind).length]).filter((one) => one[2]);
+      fill(legend,
+        !ways.engaged ? null : engaged.length ? el("span", {}, sample("engaged"), "WhiskersPilot on, " + clock(sum(engaged)) + " of " + clock(total)) : el("span", {}, "WhiskersPilot wasn't on in this video"),
+        did.map(([kind, text, times]) => el("span", {}, sample("touch " + kind), text + " " + times + (times === 1 ? " time" : " times"))),
+        ways.touches && !did.length && (!ways.engaged || engaged.length) ? el("span", {}, "No touches of wheel, gas or brake while WhiskersPilot was on") : null,
+        missing ? el("span", {}, sample("unsure"), "Not recorded, " + clock(missing)) : null);
+    }
     box.classList.toggle("told", !legend.hidden);
+    box.classList.toggle("touched", touches.length > 0);
     if (legend.hidden) slider.removeAttribute("aria-describedby"); else slider.setAttribute("aria-describedby", legend.id);
     told = -1;
   }
 
   function peek(event) {  // what is there, before anybody goes there
-    const t = under(event), said_ = word(driven(t));
+    const t = under(event), said_ = hand(t) || word(driven(t));
     bubble.textContent = clock(t) + (said_ ? "  " + said_ : "");
     bubble.hidden = !total;
     const half = bubble.offsetWidth / 2, x = event.clientX - slider.getBoundingClientRect().left;
@@ -685,17 +702,18 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
 
   // times here are those of the video itself, from its beginning
   function place(t) {
-    const on = driven(t);
+    const on = driven(t), did = hand(t);
     now.style.left = seen.style.width = (total ? Math.min(100, 100 * t / total) : 0) + "%";
     slider.style.setProperty("--at", now.style.left);
-    if (Math.floor(t + 0.01) !== told || on !== on_) {
+    if (Math.floor(t + 0.01) !== told || on !== on_ || did !== did_) {
       told = Math.floor(t + 0.01);
       on_ = on;
+      did_ = did;
       time.textContent = clock(t) + " / " + clock(total);
-      by.textContent = word(on);
-      by.classList.toggle("on", Boolean(on));
+      by.textContent = did || word(on);
+      by.classList.toggle("on", Boolean(on) && !did);
       slider.setAttribute("aria-valuenow", told);
-      slider.setAttribute("aria-valuetext", clock(t) + (on === null ? "" : ", " + word(on)));
+      slider.setAttribute("aria-valuetext", clock(t) + [on === null ? "" : word(on), did].filter(Boolean).map((text) => ", " + text).join(""));
     }
     box.dispatchEvent(new CustomEvent("moved", {detail: feed ? feed.outside(t) : 0}));
   }
@@ -838,9 +856,9 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const everywhere = (event) => { if (!document.activeElement?.matches("input, select, textarea, button, a, summary, [role=slider]") && key(event)) event.preventDefault(); };
   if (keys) document.addEventListener("keydown", everywhere);
   if (title && "mediaSession" in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({title, artist: "WhiskersCloud"});
-  // {engaged, unsure}: stretches in seconds of the video. Without them nothing is said about it
+  // {engaged, unsure, touches}: stretches in seconds of the video. Without engaged nothing is said about WhiskersPilot, without touches nothing about the driver
   function drove(told_) {
-    const next = told_?.engaged ? {engaged: told_.engaged, unsure: told_.unsure || []} : null;
+    const next = told_?.engaged || told_?.touches ? {engaged: told_.engaged || null, unsure: told_.unsure || [], touches: told_.touches || null} : null;
     if (JSON.stringify(next) === JSON.stringify(ways)) return;
     ways = next;
     paint();

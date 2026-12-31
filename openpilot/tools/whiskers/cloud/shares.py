@@ -208,7 +208,7 @@ class Shares:
     share = {"token": secrets.token_urlsafe(16), "secret": secrets.token_hex(32), "made": now(), "title": self.titled(fields.get("title")), "source": source,
              "drive": drive, "seconds": round(facts["seconds"], 2), "videos": videos, "sound": facts["sound"], "hasSound": facts["hasSound"],
              "expires": self.until(fields.get("expires", 0)), "download": bool(fields.get("download", True)), "password": self.hashed(fields.get("password")),
-             "engaged": bool(fields.get("engaged", True)),
+             "engaged": bool(fields.get("engaged", True)), "touches": bool(fields.get("touches", False)),
              "views": 0, "seen": None}
     with self.lock:
       if sum(not self.ended(s) for s in self.shares.values()) >= MOST:
@@ -231,10 +231,13 @@ class Shares:
       changes["expires"] = self.until(fields["expires"])
     if "download" in fields:
       changes["download"] = bool(fields["download"])
-    if "engaged" in fields:
-      changes["engaged"] = bool(fields["engaged"])
+    for switch in ("engaged", "touches"):
+      if switch in fields:
+        changes[switch] = bool(fields[switch])
     if "password" in fields:
       changes["password"] = self.hashed(fields["password"])
+    if "videos" in fields:  # another part or other cameras, saved in one go: if that can't be, nothing of the rest changes either
+      self.again(name, {k: fields[k] for k in ("videos", "sound") if k in fields}, move=True)
     with self.lock:
       share = self.shares.get(name)
       if share is None:
@@ -245,9 +248,9 @@ class Shares:
       self.save()
       return self.told(name, share)
 
-  def again(self, name: str, fields: dict) -> dict:
-    """Makes the videos of a link once more, at the same address and of the same part: in another format, with the cameras that were missing, or with
-    or without sound. The sound stays as it was unless its owner says so."""
+  def again(self, name: str, fields: dict, move: bool = False) -> dict:
+    """Makes the videos of a link once more, at the same address: in another format, with the cameras that were missing, with or without sound, or of
+    with move, of another part of the drive: the one that the first video's recipe says. A format by itself never moves the part."""
     with self.lock:
       share = self.shares.get(name)
       if share is None:
@@ -263,18 +266,20 @@ class Shares:
       given = [{"name": v["name"], "own": v.get("own", False), "recipe": {**v["recipe"], **v.get("wanted", {})}} for v in old]
     else:
       self.formats_in(given)
-    # the same part with the same sound: a format never brings sound in by itself
+    # the same sound: a format never brings sound in by itself
     sound = fields["sound"] if isinstance(fields.get("sound"), bool) else first["sound"]
     given = [{**v, "recipe": {**v["recipe"], "sound": sound}} for v in given]
-    facts, videos, size = self.worked_out(source, drive, given, {k: first[k] for k in WHEN if k in first})
-    if share.get("lost") and facts["seconds"] < share["seconds"] - 1:
+    kept = {k: first[k] for k in WHEN if k in first}
+    moved = move and "start" in given[0]["recipe"]
+    facts, videos, size = self.worked_out(source, drive, given, part(given[0]["recipe"]) if moved else kept)
+    if share.get("lost") and not moved and facts["seconds"] < share["seconds"] - 1:
       raise Refused(409, "Not all of this part of the drive is back yet. The 3X sends what it still has.")
     with self.lock:
       if self.shares.get(name) is not share or self.ended(share):
         raise Refused(409, "This link has ended. Make a new one.")
       if share["videos"] is old and not share.get("lost") and [v["recipe"] for v in videos] == [v["recipe"] for v in old]:
         # the cameras that are asked for aren't there yet: then the video stays, and the link knows what it is meant to show
-        share["videos"] = [{**v, "recipe": o["recipe"]} for v, o in zip(videos, old)]  # noqa: B905 - Python 3.8
+        share["videos"] = [{**{k: o[k] for k in ("engaged", "touches") if k in o}, **v, "recipe": o["recipe"]} for v, o in zip(videos, old)]  # noqa: B905
         self.save()
         return self.told(name, share)
       if source == "cloud":
@@ -339,13 +344,16 @@ class Shares:
       lacking = [c for c in video.get("wanted", {}).get("cameras", ()) if c not in video["recipe"]["cameras"]]
       videos.append({"name": video["name"], **{k: video["recipe"][k] for k in ("layout", "cameras", "width", "height", "fps", "codec")}, **state,
                      **({"lacking": lacking} if lacking else {}), **({"seconds": video["seconds"]} if "seconds" in video else {}),
-                     **({"parts": len(video["recipe"].get("then", ())) + 1} if video.get("own") else {})})
+                     **({"parts": len(video["recipe"].get("then", ())) + 1} if video.get("own") else {}),
+                     # for the editor, when its owner changes the link: all of it, with the cameras that it is meant to show
+                     "recipe": {**video["recipe"], **video.get("wanted", {})}, "own": video.get("own", False)})
     first = share["videos"][0]["recipe"]
     why = self.ended(share)
     ended = share.get("ended") or ({"at": share["expires"], "why": why} if why else None)
     return {"id": name, **({"token": share["token"]} if not why else {}), "ended": ended, "videos": videos, "password": share["password"] is not None,
             "start": first["start"], "end": first["end"], "then": first.get("then", []), "muted": first["muted"], "cameras": first["cameras"],
             **({"lost": True} if share.get("lost") else {}), "engaged": share.get("engaged", True),  # older links have nothing about it: shown
+            "touches": share.get("touches", False),
             **{k: share[k] for k in ("made", "title", "source", "drive", "seconds", "sound", "hasSound", "expires", "download", "views", "seen")}}
 
   def list(self) -> list:
@@ -506,17 +514,18 @@ class Shares:
                # a format is named after what it shows. Without one of its cameras its name would promise what nobody sees
                **({"name": " and ".join(c.capitalize() for c in v["cameras"])} if "lacking" in v else {}),
                **({"seconds": v["seconds"]} if "seconds" in v else {})} for v in self.told(name, share)["videos"]]
-    shown = share.get("engaged", True)
+    shown, hands = share.get("engaged", True), share.get("touches", False)
+    wanted = (*(("engaged",) if shown else ()), *(("touches",) if hands else ()), *(("unsure",) if shown or hands else ()))
     for n, video in enumerate(videos):
       if share["source"] == "cloud" and video["made"] < max(1, video["of"]):
         video.update(tracks=self.tracks(share, n), fit=share["videos"][n]["recipe"]["fit"])
-      if share["source"] == "cloud" and shown:
-        video.update(self.engaged(name, share, n))
+      if share["source"] == "cloud" and wanted:
+        video.update({k: v for k, v in self.engaged(name, share, n).items() if k in wanted})
     if share["source"] == "archive":
       for n, video in enumerate(videos):
         try:
           said = self.desktop.json(self.there(share, n, "state.json") + ("?make=1" if share["download"] else ""))
-          video.update({k: said[k] for k in ("made", "of", "size", *(("engaged", "unsure") if shown else ())) if k in said})
+          video.update({k: said[k] for k in ("made", "of", "size", *wanted) if k in said})
           value = share["videos"][n]["recipe"]
           video.update(tracks=[] if hides(value) else said.get("tracks", []), fit=value["fit"])
         except Refused as e:
@@ -560,11 +569,12 @@ class Shares:
       raise unnamed(e) from None
 
   def engaged(self, name: str, share: dict, n: int) -> dict:
-    """Where WhiskersPilot was driving in one of its videos, in that video's own time. Kept with the link once all of it is known, as the drive can be
-    deleted before the link ends."""
+    """Where WhiskersPilot was driving in one of its videos, and where the driver touched wheel or pedals, in that video's own time. Kept with the link
+    once all of it is known, as the drive can be deleted before the link ends."""
     video = share["videos"][n]
-    known = video.get("engaged", {})
-    if (known and not known["unsure"]) or share.get("lost") or not self.store.meta(share["drive"]):
+    known = {**video.get("engaged", {}), **({"touches": video["touches"]} if "touches" in video else {})}
+    whole = "engaged" in known and not known["unsure"] and "touches" in known
+    if whole or share.get("lost") or not self.store.meta(share["drive"]):
       return known
     try:
       one = self.cutter.cut(share["drive"], video["recipe"])
@@ -577,7 +587,9 @@ class Shares:
     if found and found != known:
       with self.lock:
         if self.shares.get(name) is share and share["videos"][n:n + 1] == [video]:  # it may have ended, or be another video by now
-          video["engaged"] = found
+          video["engaged"] = {k: found[k] for k in ("engaged", "unsure")}  # apart, so that an older version of this program never sends the touches
+          if "touches" in found:
+            video["touches"] = found["touches"]
           self.save()
     return found or known
 

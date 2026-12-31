@@ -71,11 +71,13 @@ async function linksPage(alive) {
     const password = el("input", {type: "text", id: "change-password", maxlength: 128, autocomplete: "off", autocapitalize: "none", placeholder: "At least 6 characters", "aria-label": "New password", hidden: ""});
     download.checked = s.download;
     shows.checked = s.engaged !== false;
+    const marks = el("input", {type: "checkbox", id: "change-touches"});
+    marks.checked = Boolean(s.touches);
     secret.addEventListener("change", () => { password.hidden = secret.value !== "new"; });
     const problem = el("p", {class: "problem", role: "alert"});
     const box = el("dialog", {"aria-labelledby": "change", onclick: (event) => { if (event.target === box) box.close(); }, onclose: () => box.remove()}, el("form", {class: "inside form", onsubmit: async (event) => {
       event.preventDefault();
-      const fields = {title: title.value, download: download.checked, engaged: shows.checked};
+      const fields = {title: title.value, download: download.checked, engaged: shows.checked, touches: marks.checked};
       if (until.value !== "") fields.expires = Number(until.value);
       if (secret.value) fields.password = secret.value === "new" ? password.value : "";
       if (secret.value === "new" && !password.value) { problem.textContent = "Type the new password."; return; }
@@ -87,9 +89,12 @@ async function linksPage(alive) {
         toast(made?.share.videos.some((v) => v.made < v.of || !v.of) ? "Saved. Its video is being made again." : "Saved.");
         load();
       } catch (error) { problem.textContent = error instanceof Offline ? "No connection, so it isn't saved." : error.message; }
-    }}, el("h2", {id: "change"}, "Change this link"), el("label", {for: "change-title"}, "Title"), title, el("label", {for: "change-until"}, "Works until"), until,
+    }}, el("h2", {id: "change"}, "Edit this link"),
+    el("a", {class: "button", href: "#/edit/" + s.source + "/" + s.drive + "?link=" + s.id, onclick: () => box.close()}, icon("film"), "Change the part or cameras"),
+    el("label", {for: "change-title"}, "Title"), title, el("label", {for: "change-until"}, "Works until"), until,
     el("label", {for: "change-secret"}, "Password"), secret, password, formats.length ? [el("label", {for: "change-format"}, "Format"), format, effect] : null, el("label", {class: "check", for: "change-download"}, download, el("span", {}, "They can save the video")),
-    el("label", {class: "check", for: "change-engaged"}, shows, el("span", {}, "They see where WhiskersPilot was on")), problem,
+    el("label", {class: "check", for: "change-engaged"}, shows, el("span", {}, "They see where WhiskersPilot was on")),
+    el("label", {class: "check", for: "change-touches"}, marks, el("span", {}, "They see where you touched the wheel, gas or brake")), problem,
     el("div", {class: "actions"}, el("button", {type: "button", onclick: () => box.close()}, "Cancel"), el("button", {class: "main", type: "submit"}, "Save"))));
     document.body.append(box);
     box.showModal();
@@ -134,12 +139,12 @@ async function linksPage(alive) {
       fill(about, el("h2", {}, s.title || "Shared video"), el("p", {class: "soft"}, el("a", {href: from.drive + s.drive}, driveName(s)), ", " + (s.then?.length ? count(s.then.length + 1, "part") + " from " + moment(s.start) + " to " + moment(s.then[s.then.length - 1][1]) : moment(s.start) + " to " + moment(s.end))),
       el("p", {class: "muted"}, what(s) + ". " + s.videos.map((v) => v.name + ([v.parts ? clock(v.seconds) + " with cuts of its own" : null, v.size ? bytes(v.size) : null].filter(Boolean).join(", ").replace(/.+/, " ($&)"))).join(", ") + "."),
       el("div", {class: "tags"}, el("em", {class: "tag" + (s.source === "archive" ? "" : " cyan")}, s.source === "archive" ? "Archive" : "Cloud"), s.password ? el("em", {class: "tag"}, "Password") : null, s.download ? null : el("em", {class: "tag"}, "Only watching"),
-        el("em", {class: "tag"}, s.expires ? "Until " + dated(s.expires) : "Never ends"), el("em", {class: "tag"}, s.views ? "Opened " + count(s.views, "time") + ", last " + ago(s.seen, data.now) : "Not opened yet")), incomplete(s), being(s));
+        el("em", {class: "tag"}, s.expires ? "Until " + dated(s.expires) : "Never ends"), s.touches ? el("em", {class: "tag"}, "Shows touches") : null, el("em", {class: "tag"}, s.views ? "Opened " + count(s.views, "time") + ", last " + ago(s.seen, data.now) : "Not opened yet")), incomplete(s), being(s));
     };
     update(first);
     const node = el("article", {class: "panel link"}, picture, el("div", {class: "grow"}, about,
       el("div", {class: "actions"}, el("button", {class: "main", type: "button", onclick: (event) => copied(url, event.currentTarget)}, icon("copy"), "Copy link"), send(s.title, url), el("a", {class: "button", href: url, target: "_blank", rel: "noopener"}, icon("open"), "Open"),
-        el("button", {type: "button", onclick: () => change(s)}, icon("edit"), "Change"),
+        el("button", {type: "button", onclick: () => change(s)}, icon("edit"), "Edit"),
         el("button", {class: "danger", type: "button", onclick: async () => {
           if (await question({title: "End this link?", text: "It stops working at once, also for who is watching right now. This can't be undone.", action: "End link", danger: true})) act(s.id + "/end", null, "The link has ended.")();
         }}, icon("close"), "End link"))));

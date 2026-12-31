@@ -31,7 +31,7 @@ The 3X sends the small video of the road first, and the full videos of all camer
 several cameras can only show the road. The editor says so under the formats, the missing cameras are striped in the little pictures, also in the player.
 
 A link keeps the cameras that it was made with. When the missing ones arrive, the Share page says it and has a button to **add** them: the address stays, and the video is made
-again. Nothing is added by itself, because whoever has the link would suddenly see the cabin. **Change** can also give a link that was sent another **format**.
+again. Nothing is added by itself, because whoever has the link would suddenly see the cabin. **Edit** can also give a link that was sent another **format**.
 
 ### Going to another moment
 
@@ -45,12 +45,25 @@ The line below a link's video is thicker and cyan where WhiskersPilot was engage
 next to the time whether it is on at that moment. The mouse, or a finger that drags, shows the same for the place that it is at, and screen readers are told too. Where
 a part of the drive has no log, the line is striped and it says **Not recorded**, not off. **Result** in the editor shows it as well.
 
-It is on for every link, also for those that were sent before there was this. **They see where WhiskersPilot was on**, in the editor and under **Change**, turns it off for a link. It is
+It is on for every link, also for those that were sent before there was this. **They see where WhiskersPilot was on**, in the editor and under **Edit**, turns it off for a link. It is
 not in the video itself: a saved file, the small floating window, and the full screen of an iPhone, which is Apple's own player, don't have it.
+
+### Where you took over
+
+**They see where you touched the wheel, gas or brake**, when you make a link or edit one, puts a mark above the line at each of those moments: a round one for the wheel, a
+pointed one for the gas, a square one for the brake, with how many there were below. While the video is at one, or the mouse is over it, the words say which it was.
+It is off unless you turn it on.
+
+Only what happened while WhiskersPilot was on is marked: the pedals of somebody who drives themselves say nothing about it. A press of the brake or the gas counts when it
+begins while it was on or in the 0.7 s after (the brake switches it off), the wheel when a hand is on it for 0.3 s while it is on. Presses less than a second apart are one.
+It comes from `carState` in the drive's small logs, ten times a second, so it also works for drives that are in the cloud already. A drive of the archive needs the PC's
+service from this version or later; an older one says nothing about touches.
 
 ## Looking after links
 
-The Share page lists them: what each shows, until when, and how often it was opened. **Change** sets another title, time, password or format, and what visitors may see and save. **End link** stops it at once, also for
+The Share page lists them: what each shows, until when, and how often it was opened. **Edit** changes a link without changing its address: title, time, password, format, and
+what visitors may see and save. **Change the part or cameras** there opens the editor as the link is, with its parts, muted parts and formats; **Save the link** makes its
+video again if any of that changed, and needs the drive to be still there (for the archive, the PC to be on). **End link** stops it at once, also for
 who is watching right now. An ended link can't be brought back; make a new one.
 
 | | From the cloud | From the archive |

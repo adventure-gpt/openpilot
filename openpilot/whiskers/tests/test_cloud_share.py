@@ -842,6 +842,107 @@ class TestEngaged(Doors):
     self.assertEqual(said["unsure"], [])
 
 
+class TestTouches(Doors):
+  """Where the driver took hold of wheel or pedals, on the line below a link's video, for those who were told to."""
+
+  def setUp(self):
+    super().setUp()
+    held = {"steering": [[7, 8]], "gas": [[8.5, 9], [30, 31]], "brake": [[9.5, 10]]}  # seconds of the videos' clock, five ahead of the drive's
+    for minute in (0, 1):
+      (self.store.drives / DRIVE / "files" / str(minute) / "qlog.bz2").write_bytes(
+        made.qlog([[5 + 1, 5 + 7]], 60 * minute + 5, (8, 6)[minute], touches=held))
+
+  def about(self, token: str) -> dict:
+    return json.loads(self.stranger(f"/s/{token}/about.json")[1])["videos"][0]
+
+  def test_off_unless_chosen(self):
+    share = self.link()
+    self.assertEqual((share["touches"], "touches" in self.about(share["token"])), (False, False))
+
+  def test_in_the_video_s_own_time(self):
+    said = self.about(self.link(touches=True)["token"])  # seconds 1 to 5 of the drive
+    self.assertEqual([t[2] for t in said["touches"]], ["steering", "gas", "brake"])
+    for found, right in zip(said["touches"], ([1, 2], [2.5, 3], [3.5, 4])):  # noqa: B905 - Python 3.8
+      self.assertAlmostEqual(found[0], right[0], delta=0.11)
+      self.assertAlmostEqual(found[1], right[1], delta=0.11)
+
+  def test_without_the_engaged_line(self):
+    said = self.about(self.link(touches=True, engaged=False)["token"])
+    self.assertEqual((len(said["touches"]), "engaged" in said, said["unsure"]), (3, False, []))
+
+  def test_switched_for_a_link_that_was_sent_and_kept_without_the_drive(self):
+    share = self.link()
+    self.finish()
+    self.assertTrue(self.owner(f"/api/shares/{share['id']}", {"touches": True})["share"]["touches"])
+    before = self.about(share["token"])["touches"]
+    self.assertEqual(len(before), 3)
+    self.owner(f"/api/drives/{DRIVE}/delete", {})
+    self.private.cutter._cuts.clear()
+    self.assertEqual(self.about(share["token"])["touches"], before)
+    self.owner(f"/api/shares/{share['id']}", {"touches": False})
+    self.assertNotIn("touches", self.about(share["token"]))
+
+
+class TestEditingALink(Doors):
+  """Another part, other cameras, another password: at the same address."""
+
+  def videos(self, share: dict, **recipe) -> list:
+    return [{"name": v["name"], "own": v["own"], "recipe": {**v["recipe"], **recipe}} for v in share["videos"]]
+
+  def test_the_owner_is_told_all_of_it_and_a_stranger_is_not(self):
+    share = self.link(recipe={"muted": [[2, 3]]})
+    said = share["videos"][0]["recipe"]
+    self.assertEqual((said["start"], said["end"], said["muted"], said["width"]), (1, 5, [[2, 3]], SMALL["width"]))
+    self.assertNotIn("recipe", json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])["videos"][0])
+
+  def test_another_part_at_the_same_address(self):
+    share = self.link()
+    self.finish()
+    changed = self.owner(f"/api/shares/{share['id']}", {"videos": self.videos(share, start=2, end=4), "title": "Shorter"})["share"]
+    self.assertEqual((changed["token"], changed["start"], changed["end"], changed["title"]), (share["token"], 2, 4, "Shorter"))
+    self.assertAlmostEqual(changed["seconds"], 2, delta=0.1)
+    self.finish()
+    video, _ = self.play(share["token"])
+    self.assertEqual(len(self.numbers(video)), 40)  # two seconds at 20 a second, made again
+
+  def test_other_cameras(self):
+    share = self.link()
+    changed = self.owner(f"/api/shares/{share['id']}", {"videos": self.videos(share, cameras=["wide"])})["share"]
+    self.assertEqual(changed["cameras"], ["wide"])
+    self.finish()
+    self.assertEqual({camera for camera, _ in self.numbers(self.play(share["token"])[0])}, {"wide"})
+
+  def test_password_and_expiry_and_switches_together(self):
+    share = self.link()
+    changed = self.owner(f"/api/shares/{share['id']}", {"password": "open sesame", "expires": DAY, "touches": True, "engaged": False,
+                                                          "videos": self.videos(share)})["share"]
+    self.assertEqual((changed["password"], changed["touches"], changed["engaged"]), (True, True, False))
+    self.assertGreater(changed["expires"], 0)
+    self.assertEqual(json.loads(self.stranger(f"/s/{share['token']}/about.json")[1]), {"locked": True})
+    self.assertFalse(self.owner(f"/api/shares/{share['id']}", {"password": ""})["share"]["password"])
+
+  def test_saving_unchanged_keeps_the_video(self):
+    share = self.link()
+    self.finish()
+    piece = self.shares.folder / share["id"] / "0" / "0.m4s"
+    stamp = piece.stat().st_mtime_ns
+    self.owner(f"/api/shares/{share['id']}", {"videos": self.videos(share), "title": "Same"})
+    self.assertEqual(piece.stat().st_mtime_ns, stamp)
+
+  def test_what_cannot_be_leaves_everything_as_it_was(self):
+    share = self.link()
+    self.owner(f"/api/shares/{share['id']}", {"title": "New", "videos": self.videos(share, start=500, end=600)}, right=404)
+    after = self.owner("/api/shares")["shares"][0]
+    self.assertEqual((after["title"], after["start"], after["end"]), (share["title"], 1, 5))
+    self.owner(f"/api/shares/{share['id']}/end", {})
+    self.owner(f"/api/shares/{share['id']}", {"videos": self.videos(share)}, right=409)
+
+  def test_a_stranger_cannot(self):
+    share = self.link()
+    status, _, _ = self.stranger(f"/api/shares/{share['id']}", {"title": "Mine now"})
+    self.assertIn(status, (401, 403, 404))
+
+
 @unittest.skipIf(archive_service is None or FFMPEG is None, "the PC's service needs a newer Python, and ffmpeg")
 class TestArchiveLinks(Doors):
   """A drive that is only on the operator's PC, with the service that really runs there."""

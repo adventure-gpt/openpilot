@@ -373,8 +373,14 @@ const DRAFTS = "whiskers-edit:";
 
 async function editorPage(alive, source, name, query) {
   const from = source === "archive" ? ARCHIVE : CLOUD, base = from.base, here_ = DRAFTS + source + "/" + name;
-  const [d, {formats, favorite}] = await Promise.all([get(base + "/api/drives/" + name), formatList()]);
+  const editing = new URLSearchParams(query).get("link");  // a link that is changed: the editor begins as the link is, and saves to it
+  const [d, {formats, favorite}, links] = await Promise.all([get(base + "/api/drives/" + name), formatList(), editing ? get("/api/shares") : null]);
   if (!alive()) return;
+  const link = editing ? links.shares.find((s) => s.id === editing && !s.ended && s.source === source && s.drive === name) : null;
+  if (editing && !link) return lost("This link isn't there anymore.");
+  // the link's own videos can be chosen like formats, so that none of them is lost by saving
+  const theirs_ = link ? link.videos.map((v, i) => ({...recipeOf(v.recipe), id: "link-" + i, name: v.name})) : [];
+  const partsOf = (value) => [[value.start, value.end], ...(value.then || [])];
   d.base = base;
   const total = Math.max(1, d.seconds), has = (camera) => Object.values((d.views || {})[camera] || {}).some((n) => n > 0);
   if (!Object.keys(VIEWS).some(has)) return lost("There is no video of this drive here.");
@@ -391,16 +397,28 @@ async function editorPage(alive, source, name, query) {
   }
   const cut = {parts: [begin()], muted: [], quiet: false};
   let cuts = {"": cut.parts}, aim = "";  // the parts of the first video, and of the other formats that have their own. aim: whose are on the line now
-  const first = formats.find((x) => x.id === favorite) || formats[0], f = recipeOf(first);  // with all its cameras, also those that this drive has nothing from
+  const first = theirs_[0] || formats.find((x) => x.id === favorite) || formats[0], f = recipeOf(first);  // with all its cameras, also those that this drive has nothing from
   let format = first.id, extra = [], position = cut.parts[0][0], result = null, stale = 0, gone = false, whole = null, told = null, timer = null, looping = null;
   const lacks = (value) => value.cameras.filter((c) => !has(c));
   // What is asked for: the server leaves out a camera that there is nothing from, and says so. With none of them there is still the drive to be seen
   const among = (x, cameras) => { const some = x.cameras.filter((c) => cameras.includes(c)); return {...recipeOf(x), cameras: some.length ? some : cameras.slice(0, 1), ...(some.length < 2 ? {layout: "single"} : {})}; };
+  if (link) {
+    const had = link.videos[0].recipe;
+    cuts = {"": partsOf(had)};
+    link.videos.forEach((v, i) => {
+      if (!i) return;
+      extra.push("link-" + i);
+      if (v.own) cuts["link-" + i] = partsOf(v.recipe);
+    });
+    Object.assign(cut, {parts: cuts[""], muted: (had.muted || []).map((one) => [...one]), quiet: !had.sound});
+    f.sound = had.sound;
+    position = cut.parts[0][0];
+  }
   const fits = (value) => value.cameras.some(has) ? value : {...value, cameras: [Object.keys(VIEWS).find(has)], layout: "single"};
   let touched = false, picked = false;  // whether anything was changed here, and whether the format was chosen here before
   // What somebody changed here is still there after a reload. The format only if it was chosen here, and since then no other one was made the first one
   try {
-    const kept = around === null && JSON.parse(sessionStorage.getItem(here_) || "null");
+    const kept = !link && around === null && JSON.parse(sessionStorage.getItem(here_) || "null");
     if (kept && !kept.cuts && kept.cut) kept.cuts = {"": [[kept.cut.start, kept.cut.end]]};  // from before there were several parts
     if (kept && Object.values(kept.cuts).every((all) => all.length && all.every(([a, b]) => a < b && b <= total + 0.1))) {
       Object.assign(cut, {muted: kept.cut.muted || [], quiet: Boolean(kept.cut.quiet), parts: kept.cuts[""]});
@@ -696,7 +714,7 @@ async function editorPage(alive, source, name, query) {
       if (now_.problem) return fill(progress, el("span", {}, now_.problem));
       const done = now_.made === now_.of;
       if (!aim) facts_(now_, where);
-      result.view.drove(shows.checked ? now_ : null);  // as whoever has the link sees it
+      result.view.drove(seen_(now_));  // as whoever has the link sees it
       if (done) result.view.finished();
       const far = Math.floor(100 * now_.made / now_.of) + " %.";
       fill(progress, el("span", {}, done ? "This is exactly what gets sent: " + bytes(now_.size) + "." : result.view.arranged ? "This is how it looks. The file is being made: " + far : "It plays while it is being made: " + far),
@@ -748,7 +766,7 @@ async function editorPage(alive, source, name, query) {
   }
   function after() {
     if (result) back_();
-    if (touched) try {  // who only looked keeps nothing, or a format that is used first from now on wouldn't be
+    if (touched && !link) try {  // who only looked keeps nothing, or a format that is used first from now on wouldn't be
       const mine = whole.find((x) => x.id === format);
       sessionStorage.setItem(here_, JSON.stringify({cut: {muted: cut.muted, quiet: cut.quiet}, cuts, extra, f, format, first: first.id, chosen: picked || JSON.stringify([f, format]) !== begun, own: !(mine && same(mine))}));
     } catch (error) { /* then it is gone after a reload */ }
@@ -790,7 +808,7 @@ async function editorPage(alive, source, name, query) {
       if (cut.quiet) f.sound = false;  // who left the sound out doesn't get it back with another format
       parts.draw();
       changed();
-    }}, sketch(x, lacks(x)), el("span", {}, x.name, el("small", {}, x.id === format && !as_ ? "changed" : lacks(x).length ? "without " + listed_(lacks(x)) : x.width + " × " + x.height)))),
+    }}, sketch(x, lacks(x)), el("span", {}, x.name, el("small", {}, x.id === format && !as_ ? "changed" : x.id.startsWith("link-") ? "as in the link" : lacks(x).length ? "without " + listed_(lacks(x)) : x.width + " × " + x.height)))),
     el("a", {class: "pick", href: "#/formats/new"}, el("span", {class: "sketch"}, icon("plus")), el("span", {}, "New format")));
     picks.scrollLeft = before;
     if (here_) picks.querySelector("[aria-pressed=true]")?.focus({preventScroll: true});
@@ -803,7 +821,7 @@ async function editorPage(alive, source, name, query) {
       if (!called) return;
       try {
         const answer = learnFormats(await post(FORMATS, {...f, name: called}));
-        whole = answer.formats;
+        whole = [...theirs_, ...answer.formats];
         format = answer.saved;
         changed();
         toast("Saved as a format.");
@@ -827,7 +845,7 @@ async function editorPage(alive, source, name, query) {
     gaps();
   }
   const parts = controls(f, () => { aim = ""; cut.parts = cuts[""]; changed(); }, {views: d.views, inEditor: true});
-  whole = formats;
+  whole = [...theirs_, ...formats];
 
   // *** the sound ***
 
@@ -848,8 +866,19 @@ async function editorPage(alive, source, name, query) {
   const title = el("input", {type: "text", id: "link-title", maxlength: 80, autocomplete: "off", placeholder: "Shared video"});
   const until = el("select", {id: "link-until"}, ENDS.map(([s, text]) => el("option", {value: s, selected: s === 30 * 86400 ? "" : null}, text)));
   const password = el("input", {type: "text", id: "link-password", maxlength: 128, autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "None"});
-  const shows = el("input", {type: "checkbox", id: "link-engaged", checked: "", onchange: () => { if (result) result.view.drove(shows.checked ? told : null); }});
-  const download = el("input", {type: "checkbox", id: "link-download", checked: ""}), others = el("div", {class: "choices"}), theirs = el("div", {class: "rows"}), privacy = el("p", {class: "privacy", hidden: ""}), make = el("button", {class: "main wide", type: "submit"}, icon("link"), "Create link");
+  const redraw = () => { if (result) result.view.drove(seen_(told)); };
+  const shows = el("input", {type: "checkbox", id: "link-engaged", checked: "", onchange: redraw}), marks = el("input", {type: "checkbox", id: "link-touches", onchange: redraw});
+  const seen_ = (now_) => now_ && (shows.checked || marks.checked) ? {engaged: shows.checked ? now_.engaged : null, touches: marks.checked ? now_.touches : null, unsure: now_.unsure} : null;
+  const download = el("input", {type: "checkbox", id: "link-download", checked: ""}), others = el("div", {class: "choices"}), theirs = el("div", {class: "rows"}), privacy = el("p", {class: "privacy", hidden: ""}), make = el("button", {class: "main wide", type: "submit"}, icon("link"), link ? "Save the link" : "Create link");
+  const unprotect = el("input", {type: "checkbox", id: "link-unprotect"});
+  if (link) {
+    title.value = link.title;
+    fill(until, el("option", {value: ""}, link.expires ? "Until " + dated(link.expires) : "Never ends"), ENDS.map(([s, text]) => el("option", {value: s}, s ? text + " from now" : "Never ends")));
+    password.placeholder = link.password ? "Unchanged" : "None";
+    download.checked = link.download;
+    shows.checked = link.engaged;
+    marks.checked = link.touches;
+  }
   const form = el("form", {class: "panel form link-form", onsubmit: async (event) => {
     event.preventDefault();
     warning.textContent = "";
@@ -857,15 +886,25 @@ async function editorPage(alive, source, name, query) {
     try {
       const chosen_ = whole.find((x) => x.id === format), videos = [{name: chosen_ && same(chosen_) ? chosen_.name : "Video", recipe: recipe(fits(f))},
         ...extra.map((id) => whole.find((x) => x.id === id)).filter(Boolean).map((x) => ({name: x.name, recipe: recipe(fits(among(x, f.cameras)), cuts[x.id]), ...(cuts[x.id] ? {own: true} : {})}))];
-      const answer = await patiently(() => post("/api/shares", {source, drive: name, title: title.value, expires: Number(until.value), password: password.value, download: download.checked, engaged: shows.checked, videos}), () => !gone);
-      try { sessionStorage.removeItem(here_); } catch (error) { /* then it is offered once more */ }
-      if (alive()) linkReady(answer.share, answer.site, password.value);
-    } catch (error) { warning.textContent = error instanceof Offline ? "No connection, so there is no link yet." : error.message; }
+      const settings = {title: title.value, download: download.checked, engaged: shows.checked, touches: marks.checked};
+      if (link) {
+        if (until.value !== "") settings.expires = Number(until.value);
+        if (password.value || unprotect.checked) settings.password = unprotect.checked ? "" : password.value;
+        await patiently(() => post("/api/shares/" + link.id, {...settings, sound: videos[0].recipe.sound, videos}), () => !gone);
+        if (alive()) { toast("Saved. The address is the same."); location.hash = "#/links"; }
+      } else {
+        const answer = await patiently(() => post("/api/shares", {source, drive: name, ...settings, expires: Number(until.value), password: password.value, videos}), () => !gone);
+        try { sessionStorage.removeItem(here_); } catch (error) { /* then it is offered once more */ }
+        if (alive()) linkReady(answer.share, answer.site, password.value);
+      }
+    } catch (error) { warning.textContent = error instanceof Offline ? (link ? "No connection, so nothing is saved." : "No connection, so there is no link yet.") : error.message; }
     make.disabled = false;
-  }}, el("h2", {}, "Link"), summary, el("label", {for: "link-title"}, "Title, seen by whoever has the link"), title,
+  }}, el("h2", {}, link ? "Change the link" : "Link"), summary, el("label", {for: "link-title"}, "Title, seen by whoever has the link"), title,
   el("div", {class: "pair"}, el("div", {}, el("label", {for: "link-until"}, "Works for"), until), el("div", {}, el("label", {for: "link-password"}, "Password"), password)),
+  link?.password ? el("label", {class: "check", for: "link-unprotect"}, unprotect, el("span", {}, "Remove the password")) : null,
   el("label", {class: "check", for: "link-download"}, download, el("span", {}, "They can save the video")),
   el("label", {class: "check", for: "link-engaged"}, shows, el("span", {}, "They see where WhiskersPilot was on")),
+  el("label", {class: "check", for: "link-touches"}, marks, el("span", {}, "They see where you touched the wheel, gas or brake")),
   el("details", {class: "fold"}, el("summary", {}, "Offer other formats too"), el("p", {class: "muted"}, "Whoever has the link can switch between them. They never show a camera or sound that you left out, and the same parts of the drive unless you cut one differently."), others, theirs),
   privacy, warning, make, el("p", {class: "muted"}, source === "archive" ? "It plays from your PC, so only while that is on. You can end it at any time under Share." : "It plays from the cloud at any time, also when the drive is deleted. You can end it at any time under Share."));
 
@@ -893,7 +932,7 @@ async function editorPage(alive, source, name, query) {
   };
 
   const shown = el("div", {class: "segments", role: "group", "aria-label": "What is shown"}, modes);
-  show(el("div", {class: "crumbs"}, el("a", {class: "back", href: from.drive + name}, icon("back"), "The drive"), shown, el("div", {class: "heading"}, el("div", {}, el("h1", {}, "Make a video"),
+  show(el("div", {class: "crumbs"}, el("a", {class: "back", href: from.drive + name}, icon("back"), "The drive"), shown, el("div", {class: "heading"}, el("div", {}, el("h1", {}, link ? "Change a link" : "Make a video"),
     el("p", {class: "soft"}, [d.title, dated(d.time || d.added), source === "archive" ? "archive" : null].filter(Boolean).join(", "))))),
   el("div", {class: "bench editor"}, el("div", {class: "showing"},
     picture, progress, bench, whose, line.box,

@@ -1661,7 +1661,7 @@ class Sharing(Archive):
     page.show_as_is(f"{SITE}/#/links")
     page.wait_for("Opened 1 time")
     ours = "[...document.querySelectorAll('.link')].find((l) => l.innerText.includes('Cloud') && !l.innerText.includes('Just now'))"
-    page.run(f"[...{ours}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Change').click()")
+    page.run(f"[...{ours}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Edit').click()")
     self.until(page, "document.getElementById('change-engaged')?.checked === true", "a link doesn't say that it shows where WhiskersPilot was on")
     page.run("document.getElementById('change-engaged').click()")
     self.look(page, "link_change", "They see where WhiskersPilot was on", tabs=False)
