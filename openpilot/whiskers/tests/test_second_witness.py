@@ -19,7 +19,7 @@ from openpilot.tools.whiskers.lead_scenarios import MPH, Camera, Messages, Scena
 from openpilot.tools.whiskers.sonata_car import FactoryCameraList
 from openpilot.whiskers import second_witness
 from openpilot.whiskers.hard_brake import CONFIRM_FRAMES, HardBrake
-from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, STANDS_FRAMES, Rushes, witnessed
+from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, KNOWN_FRAMES, LEFT_FRAMES, OLD_ENOUGH, STANDS_FRAMES, Rushes, witnessed
 
 V = 20.0
 Point = tuple[float, float, float]  # distance, side (left positive), speed over ground
@@ -361,6 +361,38 @@ class TestAlone(unittest.TestCase):
       lead = drive.step(0.6, (1.45 * gap, 0.0, 21.0), {1: (gap, 0.0, 0.0)}, v=self.V)
     self.assertTrue(lead.radar)
     self.assertAlmostEqual(lead.vLead, 0.0, places=3)
+
+  def test_a_car_pulls_out_and_the_model_stays_sure(self):
+    """It has followed that car for long and goes on being as sure for a moment, but what stands there now is the car behind it (simulated cut-outs, 65 mph)"""
+    for name, side_after, counts in (("it leaves our lane and the radar's sight", 3.6, True),
+                                     ("it drives out of sight, still ahead", None, False), ("it only sways", 1.4, False)):
+      with self.subTest(name):
+        drive = Drive()
+        for _ in range(60):
+          drive.step(0.99, (60.0, 0.0, 23.5), {9: (60.0, 0.0, 23.5)}, v=self.V)
+        for i in range(20):
+          drive.step(0.99, (60.0, 0.0, 23.5), {} if side_after is None else {9: (60.0, side_after * (i + 1) / 20, 23.5)}, v=self.V)
+        since = None
+        for i in range(30):
+          points = {1: (75.0 - self.V * DT_MDL * i, 0.0, 0.0)} | ({9: (60.0, side_after, 23.5)} if side_after == 1.4 else {})
+          lead = drive.step(0.95, (68.0 + (-1) ** i, 0.0, 23.0), points, v=self.V)
+          if lead.radar and lead.radarTrackId == 1 and since is None:
+            since = i
+        if counts:
+          self.assertIsNotNone(since)
+          self.assertLessEqual(since, OLD_ENOUGH)
+        else:
+          self.assertIsNone(since)
+
+  def test_a_car_that_left_is_forgotten_in_time(self):
+    """After LEFT_FRAMES the model may follow the next one, and a sign under that one doesn't count again"""
+    drive = Drive()
+    for i in range(60):
+      drive.step(0.99, (60.0, 0.0, 23.5), {9: (60.0, 3.6 * max(i - 40, 0) / 20, 23.5)}, v=self.V)
+    for i in range(LEFT_FRAMES + KNOWN_FRAMES + STANDS_FRAMES + 5):
+      drive.step(0.99, (75.0 + (-1) ** i, 0.0, 23.5), {}, v=self.V)
+    leads = [drive.step(0.99, (75.0 + (-1) ** i, 0.0, 23.5), {1: (70.0 - self.V * DT_MDL * i, 0.0, 0.0)}, v=self.V) for i in range(25)]
+    self.assertFalse(any(lead.radar for lead in leads))
 
 
 class TestHardBrake(unittest.TestCase):

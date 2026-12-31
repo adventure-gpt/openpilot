@@ -78,6 +78,10 @@ ALONE_STILL = 2.0      # m/s
 # braking for nothing (simulated, 2026-12-31). In the dark the model's certainty came up from nothing within a second, and never was above KNOWN_SURE this long
 KNOWN_SURE = 0.8
 KNOWN_FRAMES = 10      # 0.5 s of that, without its distance shrinking as for a car that stands (STANDS_SHARE)
+# Unless that car has just left our lane, for the radar: then what the model sees may be the car that stands behind it, and it goes on being as sure and as far
+# away as before for a moment. At 65 mph the brakes came up to 0.9 s later than without knowing (simulated cut-outs, 2026-12-31)
+LEFT_BEFORE = 40       # 2 s: it was in the path so short a time ago...
+LEFT_FRAMES = 60       # ...and for so long after that, 3 s, the model has nobody that it knows
 MERGE_FRAMES = 15      # 0.75 s of its way to the side
 MERGES = 0.4           # m/s toward the middle of the path...
 MERGE_SOON = 2.5       # s, ...so that it is in the path by then
@@ -164,6 +168,8 @@ class SecondWitness:
     self.model_distance = 0.0          # one frame ago
     self.distances: deque[float] = deque(maxlen=STANDS_FRAMES + 1)  # the model's, while it is the same car
     self.known = 0                     # frames in a row that the model has followed a driving car, KNOWN_FRAMES from then on
+    self.ahead: dict[int, int] = {}    # by track: frames that are left of LEFT_BEFORE since it drove in the path, where the model has its car
+    self.left = 0                      # frames that are left of LEFT_FRAMES
 
   def choose(self, v_ego: float, model, tracks: Iterable[Any], lead: dict[str, Any]) -> dict[str, Any]:
     """For radard: its lead, or the one to take instead. tracks: radard's"""
@@ -219,6 +225,7 @@ class SecondWitness:
     if not same_car or prob < HINT:
       self.distances.clear()
     self.distances.append(seen[0])
+    self._leaves(tracks, path, seen[0])
     self._know(v_ego, prob, same_car)
     sure = prob >= HINT if self.stands is not None else prob > ALONE_SURE and MOVING < seen[2] < ALONE_SLOWER * v_ego
     alone = sure and self.known < KNOWN_FRAMES and v_ego > ALONE_ABOVE and not any(self._drives_there(t, path) for t in tracks)
@@ -245,9 +252,23 @@ class SecondWitness:
   def _same_car(self, d_model: float) -> bool:
     return abs(d_model - self.model_distance) < max(JUMP[0], JUMP[1] * self.model_distance)
 
+  def _leaves(self, tracks: list[Any], path: Callable[[float], float], d_model: float) -> None:
+    """Whether a car that drove in our lane, where the model has the car ahead, has just gone to the side. One that only drives out of sight hasn't."""
+    ahead = {}
+    for t in tracks:
+      side, before = abs(t.yRel - path(t.dRel)), self.ahead.get(t.identifier, 0)
+      if abs(t.vLead) > ALONE_STILL and self.in_path.get(t.identifier, 0) >= FRAMES and abs(t.dRel - d_model) < max(JUMP[0], JUMP[1] * d_model):
+        ahead[t.identifier] = LEFT_BEFORE
+      elif before > 0 and side > ALONE_SIDE:
+        self.left = LEFT_FRAMES + 1
+      elif before > 1:
+        ahead[t.identifier] = before - 1
+    self.ahead = ahead
+    self.left = max(self.left - 1, 0)
+
   def _know(self, v_ego: float, prob: float, same_car: bool) -> None:
     """Whether the model's car is one that it knows well and that drives. It stays known while the model becomes less sure of it, as of one that drives away."""
-    if not same_car or prob < HINT or self._shrinks() > STANDS_SHARE * v_ego:
+    if self.left > 0 or not same_car or prob < HINT or self._shrinks() > STANDS_SHARE * v_ego:
       self.known = 0
     elif self.known < KNOWN_FRAMES:
       self.known = self.known + 1 if prob > KNOWN_SURE and len(self.distances) > STANDS_FRAMES else 0
