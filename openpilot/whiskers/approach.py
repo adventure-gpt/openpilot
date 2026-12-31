@@ -162,7 +162,7 @@ STOOD = 0.5              # s of standing without anybody ahead that is a stop as
 TAP = 1.0                # s, a shorter press of the gas pedal while moving only moves the car up: the stop stays (0000000e, 17:11)...
 TAP_SPEED = 3.0          # m/s, ...slower than this
 TAP_SLOW = 1.5           # s instead, that slow and that near. He crept with 1.2 s of gas from 5 mph, 8 m before the stop, and the car then pulled off by
-# itself: the stop was gone after a second (0000003a, 2:58). Of 31 recorded presses near a stop none from there that meant "drive on" was under 2.6 s
+# itself: the stop was gone after a second (0000003a, 2:58). Of 31 recorded presses near a stop none of 1.0 to 1.5 s there meant "drive on"
 TAP_NO_GAS = (0.1, 0.3)   # m/s^2: after a tap the plan's gas fades out where stopping there takes this much. It gave 0.5 for half a second with 7 m left
 TAP_NEAR = 10.0          # m, ...and this close to the line. Or at any speed for a sign that is on the map. Any other stop may be a mistake: a press ends it
 AFTER_GAS = 12.0         # m that the driver's gas pedal is good for: the same line doesn't stop the car again
