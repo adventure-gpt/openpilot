@@ -81,5 +81,6 @@ Even then it is worth little: from 409 to 432 is 5.6%, about 0.9 more output. Or
 ## Decisions of 2026-12-30
 
 - 409 stays for driving. 432 is not adopted.
-- Parking steering is out: this unit reports `CF_Mdps_SPAS_FUNC` = 0, so there is no angle mode to switch on.
-- The way to more strength is the [torque interceptor](TORQUE-INTERCEPTOR.md), on a bench. Nothing is ordered; Bryan decides about purchases.
+- Parking steering: ruled out as a simple switch that evening, as the unit reports `CF_Mdps_SPAS_FUNC` = 0. Since then a `SPAS11` test has been prepared to check it directly (session a25bd625, `STEERING-CAN-FINDINGS.md` in the handoff folder). **Its result comes before the next interceptor step.**
+- The [torque interceptor](TORQUE-INTERCEPTOR.md) is otherwise the way to more strength, on a bench. The free steps are approved: photos under the dash, a dealer's parts desk (sensor connector, used column price). **Orders are on hold: no purchase without Bryan's explicit word.**
+- After the 409/432 test Bryan reported no steering light and no heavy wheel. The fault was temporary and cleared itself.
