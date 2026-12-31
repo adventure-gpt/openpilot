@@ -53,6 +53,10 @@ And it goes on drifting until the driver steers back. A car in a 10 ft lane has 
 **A run:** drive straight, press Set, hands around the wheel without holding it, foot over the brake. One pulse to one side, torque back to 0, "Steer back, brake" on the screen. The next run needs Set again.
 Steering is on for about 3 s per run, so 12 s in part 1 and 24 s in part 2. With driving back it takes **5 to 10 minutes, not one** (estimate).
 
+**Torque rises by 3 per message, as in the standing test.** Quicker Steering (4) is on in the drive settings and has to be off here, so that only the speed is different.
+
+**At the end** the test switches WhiskersPilot off by itself, and the screen says "Press Cancel, then shift to Park". The standing test stayed engaged after the fault, so the lever passing R set off the red Reverse Gear alert.
+
 **It ends for good at:** the first steering fault or warning light, output below 70% of what is expected.
 **The torque goes away at once at:** a hand on the wheel, brake, gas, more than 18 mph, more than 2.0 m/s² sideways, more than 20° off the starting direction, 3.5 s since the start of the pulse.
 
