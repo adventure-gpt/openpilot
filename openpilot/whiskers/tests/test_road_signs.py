@@ -388,6 +388,18 @@ class TestLights(unittest.TestCase):
     self.assertEqual(road.drive(145).told[-1][1][0].action, "stop")
     self.assertEqual(Road([self.light(YELLOW), self.light(YELLOW, side=4.0)]).drive(175).actions(), {"nothing"})
 
+  def test_yellow_where_the_map_says_otherwise(self):
+    """The camera has the light 40 m behind the map's place. Whether the car can stop is decided as it turns yellow, so the nearer place has to count"""
+    lights = [self.light(GREEN, place=240.0), self.light(GREEN, side=4.0, place=240.0)]
+    road = Road(lights, [(200.0, "signal", True)]).drive(100)
+    for light in lights:
+      light.lamps = YELLOW
+    road.drive(115)
+    for at, stops in road.told:
+      if at > 60:
+        self.assertAlmostEqual(stops[0].place, 200.0 - rs.MAP_LIGHT_TO_LINE, delta=0.1, msg=at)
+    self.assertEqual([(s.action, s.on_map) for s in road.told[-1][1]], [("stop", True)])
+
   def test_red_arrow_on_the_same_arm(self):
     """Its size makes it seem 40 m nearer than the green ones beside it, but one arm is one junction"""
     lights = [Thing("signal", 220.0, side=side, up=5.5, height=height, lamps=lamps) for side, height, lamps in
