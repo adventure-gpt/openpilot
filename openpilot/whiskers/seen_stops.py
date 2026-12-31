@@ -26,9 +26,8 @@ from openpilot.whiskers import features
 
 START = 0.9          # m/s^2, begin when stopping in time takes this much...
 START_ALONE = 0.8    # ...a little earlier when only one of the two says so, because it may ask for less
-START_LIGHT = 1.2    # ...later for a light: with 0.9 the car slowed for one from 136 m on at 35 mph
-START_PLANNED = 2.05  # and where approach.py makes the stop: that takes up to 1.8 on the way when all is well
-SAME_STOP = 12.0     # m between its place and this one's
+START_PLANNED = 2.05  # ...and where approach.py makes the stop: that takes up to 1.8 on the way when all is well
+SAME_STOP = (12.0, 0.35)  # m between its place and this one's, or this share of the way there: from 110 m the camera had a sign 20 m too near
 HARDEST = 2.2
 ALONE = 1.7
 TOO_LATE = 1.1       # times the hardest: a stop that takes more isn't begun...
@@ -106,7 +105,7 @@ class SeenStops:
       reason.both = stop.camera and stop.onMap
       reason.place = self.odometer + stop.distance
       reason.target = SLOW_SPEED if str(stop.action) == "slow" else 0.0
-      reason.start = START_LIGHT if str(stop.kind) == "signal" else START if reason.both else START_ALONE
+      reason.start = START if reason.both else START_ALONE
       reason.hardest = HARDEST if stop.camera else ALONE
       reason.listed = True
       self.why = f"{stop.kind}: {stop.why}" if reason is self.active else self.why
@@ -127,8 +126,11 @@ class SeenStops:
         continue
       if reason.begun or reason.known < AGREED or (v > FAST and not reason.both):
         continue
+      same = [place for place in self.planned_stops if abs(place - ahead) < max(SAME_STOP[0], SAME_STOP[1] * place)] if reason.target == 0.0 else []
+      planned = len(same) > 0
+      if planned:
+        ahead = max(ahead, *same)
       need = self._need(reason, v, ahead)
-      planned = reason.target == 0.0 and any(abs(place - ahead) < SAME_STOP for place in self.planned_stops)
       # asked again each time: from afar the place may be told too near, or the car slows anyway
       if need >= (START_PLANNED if planned else reason.start) and v > reason.target + 0.5:
         reason.late = self._need(reason, v, ahead - DELAY * v) > (TOO_LATE_BOTH if reason.both else TOO_LATE) * reason.hardest
