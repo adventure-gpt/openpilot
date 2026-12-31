@@ -112,7 +112,9 @@ class TestMergeRoom(OpenpilotTestCase):
 
   def test_a_new_plan_without_new_reports(self):
     source, sm = MergeRoom(sonata(), DT_MDL), FakeSM()
-    sm.valid = dict.fromkeys(sm.valid, False)
+    for name in ('modelV2', 'carState', 'radarState', 'radarTracks'):
+      sm.put(name, messaging.new_message(name), valid=False)
+    sm.updated = dict.fromkeys(sm.updated, False)
     for _ in range(100):
       assert source.update(sm, 30.0, 0.0, 0.0) is None
 
