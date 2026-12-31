@@ -1,5 +1,6 @@
 """What the Improvements page finds out by itself: with a made-up repository, release log and hunt's list."""
 
+import datetime
 import json
 import re
 import subprocess
@@ -244,6 +245,11 @@ class TestProgress(unittest.TestCase):
     clean = progress.readable(redact, known)(text)
     self.assertIn(f"MENDED in {self.car[:9]} for the 2-hour drive", clean)
     self.assertNotIn("hunter", clean)
+
+  def test_a_late_line_around_new_year(self):
+    text = "- 2026-12-31 22:00Z a\n- 23:58Z b\n- 00:01Z c\n- 23:59Z late\n- 00:02Z d\n- 12:30Z e\n- 23:50Z f\n- 00:03Z g"
+    days = [f"{datetime.datetime.fromtimestamp(at, datetime.UTC):%m-%d %H:%M}" for at, _ in progress.dated(text, datetime.date(2026, 12, 31))]
+    self.assertEqual(days, ["12-31 22:00", "12-31 23:58", "01-01 00:01", "12-31 23:59", "01-01 00:02", "01-01 12:30", "01-01 23:50", "01-02 00:03"])
 
   def test_the_day_goes_on_after_midnight(self):
     known = lambda s: s if s in (self.old[:9], self.car[:9]) else ""  # noqa: E731

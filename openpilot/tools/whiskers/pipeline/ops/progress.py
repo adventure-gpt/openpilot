@@ -103,11 +103,16 @@ class History:
 
 
 def dated(text: str, day: datetime.date) -> list[tuple[float, str]]:
-  """The log's lines with their time. Most only say the hour: past midnight that is smaller than before."""
+  """The log's lines with their time. Most only say the hour: past midnight that is smaller than before.
+  Many write at once, so shortly after midnight there may still be a line from before it."""
   out, last, now = [], 0, 0.0
   for line in text.splitlines():
     if m := STAMP.match(line):
       minutes = int(m[2]) * 60 + int(m[3])
+      if not m[1] and out and last < 2 * 60 and minutes >= 22 * 60:  # a late one from yesterday
+        late = datetime.datetime.combine(day, datetime.time(int(m[2]), int(m[3])), datetime.UTC) - datetime.timedelta(days=1)
+        out.append((late.timestamp(), line))
+        continue
       if m[1]:
         day = datetime.date.fromisoformat(m[1])
       elif minutes < last - 12 * 60:
