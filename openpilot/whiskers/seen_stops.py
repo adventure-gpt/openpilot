@@ -45,6 +45,8 @@ DELAY = 1.0          # ...counting the s at full speed that are lost until the c
 JERK_ON, JERK_OFF = 1.5, 2.0  # m/s^3
 JERK_ON_LATE = 3.0   # before a red light or a sign that takes more than HARDEST: with less, a late stop ends in the middle of the junction
 SLOW_SPEED = 4.5     # m/s, about 10 mph, past a sign of the map's that the camera doesn't see
+SAME_PLACE = (8.0, 0.15)  # m between two signs or lights that the driver drives on for at once, or this share of the way there. The camera often has
+                     # one sign as two, or there is one on each side: after a short tap of the gas the car stopped again for the second
 AGREED = 0.25        # s that a reason has to last, and...
 GONE = 0.45          # ...how long it may be gone
 STALE = 1.0          # s without a message
@@ -103,7 +105,8 @@ class SeenStops:
   def reset(self) -> None:
     """The driver has the speed: with the gas pedal, or because WhiskersPilot is off."""
     if self.active is not None:
-      self.dismissed.add(self.active.id)
+      near = max(SAME_PLACE[0], SAME_PLACE[1] * (self.active.place - self.odometer))
+      self.dismissed |= {self.active.id} | {reason.id for reason in self.reasons.values() if abs(reason.place - self.active.place) < near}
       self.why = "the driver drives on"
     self.reasons, self.active, self.accel, self.hold = {}, None, None, False
     self.moving_up = False

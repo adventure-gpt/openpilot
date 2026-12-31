@@ -281,6 +281,32 @@ class TestSeenStops(OpenpilotTestCase):
       self.assertTrue(source.hold and 97.0 < x <= 100.5, (order, x))
       self.assertGreater(min(asked), -HARDEST)
 
+  def test_a_tap_of_the_gas_is_for_both(self):
+    """The camera has one sign as two, as in the drive 0000001f at 25:22: a tap of the gas is for that place, not for one of the two"""
+    for kind in ("stopSign", "signal"):
+      for farther in (0.5, 1.5, 3.0, 6.0):
+        for tap in (0.2, 1.0, 1.5):
+          drive, two = Told(11.0), [(60.0, {"id": 1, "kind": kind}), (60.0 + farther, {"id": 2, "kind": kind})]
+          drive.run(20.0, *two)
+          self.assertTrue(drive.source.hold, (kind, farther))
+          for _ in range(int(tap / DT_MDL)):
+            drive.source.reset()
+            drive.v += 1.2 * DT_MDL
+            drive.x += drive.v * DT_MDL
+          drive.asked.clear()
+          drive.run(5.0, *two, planned=1.0)
+          self.assertFalse(any(drive.asked) or drive.source.hold, (kind, farther, tap))
+
+  def test_the_next_sign_still_counts(self):
+    """Driving on at one stop sign isn't driving on at the one at the next corner"""
+    drive, two = Told(11.0), [(60.0, {"id": 1, "kind": "stopSign"}), (100.0, {"id": 2, "kind": "stopSign"})]
+    drive.run(20.0, *two)
+    self.assertTrue(drive.source.hold)
+    drive.source.reset()
+    drive.v = 6.0
+    drive.run(20.0, *two)
+    self.assertTrue(drive.source.hold and 95.0 < drive.x < 101.0, drive.x)
+
   def test_too_late(self):
     """First seen right in front of a fast car: this isn't the one to slam the brakes"""
     drive = Drive([], [(250.0, "stopSign")], speed=20.0)
