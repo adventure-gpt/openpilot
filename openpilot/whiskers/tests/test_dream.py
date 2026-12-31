@@ -470,9 +470,26 @@ class TestRunner(unittest.TestCase):
     with mock.patch.object(gate, "git", return_value="\n".join(names)):
       self.assertEqual(runner.differs(OLD, NEW), (["openpilot/whiskers/a.py", "openpilot/common/params_keys.h"], ["openpilot/b.cc"]))
     place = runner.Place("server", mock.Mock(), {"GPU": "0"}, 1, 1, facts={"base": OLD, "versions": []})
-    with mock.patch.object(runner, "bundle", return_value=(b"", [], ["openpilot/b.cc"])), self.assertRaises(ValueError):
-      runner.give(place, NEW)
+    for where, changed in (("/ci", "openpilot/b.cc"), ("", "models/driving_supercombo.onnx"), ("", "opendbc_repo (its version 123 isn't here)")):
+      place.env["ROOTFS"] = where
+      with mock.patch.object(runner, "bundle", return_value=(b"", [], [changed])), self.assertRaises(ValueError):
+        runner.give(place, NEW)
     self.assertFalse(place.host.run.called)
+
+  def test_compiled_changes_are_built(self):
+    place = runner.Place("laptop", mock.Mock(folder="/x"), {"GPU": "1", "ROOTFS": ""}, 1, 1, facts={"base": OLD, "versions": []})
+    self.enterContext(mock.patch.object(runner, "bundle", return_value=(b"files", [], ["openpilot/b.cc"])))
+    self.enterContext(mock.patch.object(runner, "sources", return_value=b"code"))
+    name = runner.give(place, NEW)
+    said = [c.args[0] for c in place.host.run.call_args_list]
+    self.assertIn(f"./host.sh build {name} openpilot/common/libparams_c.so", said[2])
+    self.assertIn(".complete", said[-1])
+    place.facts["versions"].clear()
+    place.host.run.side_effect = lambda script, *_, **__: (_ for _ in ()).throw(RuntimeError("error: x")) if "host.sh build" in script else ""
+    with self.assertRaisesRegex(ValueError, "can't be built"):
+      runner.give(place, NEW)
+    self.assertNotIn(".complete", place.host.run.call_args.args[0])
+    self.assertEqual(place.facts["versions"], [])
 
   def test_what_no_replay_runs_refuses_nothing(self):
     """Every version since the sign camera changes these, and for two days nothing could be tried because of them."""

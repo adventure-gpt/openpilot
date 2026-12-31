@@ -5,6 +5,7 @@
 #   host.sh run VERSION JOB.json  one job with VERSION's files laid over that copy. "base" is the copy itself
 #   host.sh start VERSION JOB     the same in the background, with JOB.log and, when it is over, JOB.code. host.sh stop JOB ends it
 #   host.sh begun                 jobs that still run or are done, for somebody who lost the connection
+#   host.sh build VERSION TARGETS  the compiled parts of VERSION, made beside the built checkout, which stays as it is
 #   host.sh status
 #
 # Nothing is written into the checkout, the recordings or the system: the pieces are put together in a mount namespace that ends with the job.
@@ -86,6 +87,22 @@ inside() {
       bash -c "cd \"\$1\" && shift && exec \"\$@\"" _ "$at" "$@"' _ "$ROOTFS" "$TREE" "$over" "$DATA" "$HERE" "$AT" "${LIBS:-}" "$@"
 }
 
+# In an overlay of the checkout, so scons only makes what this version changes. What it makes and a replay loads goes to the version's files
+build() {
+  local v=$HERE/changes/$1
+  shift
+  rm -rf "$v/up" "$v/work"
+  mkdir -p "$v/up" "$v/work"
+  unshare --mount --propagation private bash -euo pipefail -c '
+    v=$1 tree=$2; shift 2
+    mount -t overlay overlay -o "lowerdir=$v/files:$tree,upperdir=$v/up,workdir=$v/work" "$tree"
+    cd "$tree"
+    PATH=$tree/.venv/bin:$PATH PYTHONPATH=$tree timeout 600 nice -n 19 scons -j6 "$@"' _ "$v" "$TREE" "$@" > "$v/build.log" 2>&1 \
+    || { grep -i "error" "$v/build.log" | tail -4 >&2; tail -3 "$v/build.log" >&2; return 5; }
+  (cd "$v/up" && find . -type f -name "*.so" -print0 | tar c --null -T -) | tar x -C "$v/files"
+  rm -rf "$v/up" "$v/work"
+}
+
 run() {
   [ "$(free_mb)" -ge "${LEAST_MB:-2500}" ] || { echo "busy: only $(free_mb) MB of memory free" >&2; exit 75; }
   # a computer that people and others work on: not on top of what is too much already
@@ -129,4 +146,4 @@ status() {
 
 command=${1:-status}
 shift || true
-case $command in setup | run | start | begun | stop | status | inside) "$command" "$@" ;; *) sed -n 2,11p "$0"; exit 2 ;; esac
+case $command in setup | build | run | start | begun | stop | status | inside) "$command" "$@" ;; *) sed -n 2,11p "$0"; exit 2 ;; esac

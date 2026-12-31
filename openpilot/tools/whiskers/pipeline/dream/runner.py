@@ -1,8 +1,8 @@
 """Runs replays where there is a built checkout and the recordings: WhiskersCloud's server, day and night, and where there is a graphics card.
 
-Any version of the software can run there without being built: only its files that differ from the built checkout are sent, and laid over it. A version
-that changes compiled code that a replay uses, or a driving model, can't, and says so. Recordings and the map that a place doesn't have are sent as well.
-Never on the 3X. The places with a graphics card, a laptop and this computer's own Linux, have to be named in
+Any version of the software can run there: only its files that differ from the built checkout are sent, and laid over it. Compiled code that a replay uses
+is built there when a version changes it, in some 20 s. One with another driving model can't run, and says so. Recordings and the map that a place doesn't have
+are sent as well. Never on the 3X. The places with a graphics card, a laptop and this computer's own Linux, have to be named in
 ~/.config/whiskerspilot/dream.json. On this computer nothing begins while the game runs, and everything ends within seconds when it starts.
 """
 
@@ -44,7 +44,14 @@ BUILT_ELSEWHERE = ("SConscript", "SConstruct", "openpilot/whiskers/signs_cpu.c")
 PROGRAMS = ("openpilot/tools/", "openpilot/system/")
 # of the screens only what every text asks for when it is loaded
 ALWAYS = ("openpilot/selfdrive/ui/__init__.py", "openpilot/selfdrive/ui/translations/languages.json", "openpilot/selfdrive/ui/translations/app_en.po")
-PACKED = 2  # another number when what is sent of a version changes
+PACKED = 3  # another number when what is sent of a version changes
+# what a replay loads of the compiled code
+LIBRARIES = (
+  "openpilot/common/libparams_c.so",
+  "openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/acados_ocp_solver_pyx.so",
+  "msgq_repo/msgq/_ipc.cpython-312-x86_64-linux-gnu.so",
+  "msgq_repo/msgq/visionipc/_visionipc.cpython-312-x86_64-linux-gnu.so",
+)
 SIGN_NETWORK = "openpilot/selfdrive/modeld/models/road_signs_"  # small files that need no building here
 SUBMODULE = "opendbc_repo"
 LEAST_HERE = 3000  # MB
@@ -248,6 +255,30 @@ def bundle(base: str, commit: str) -> tuple[bytes, list[str], list[str]]:
   return buffer.getvalue(), send, compiled
 
 
+def sources(base: str, commit: str) -> bytes:
+  """All compiled code that a version changes, also what no replay uses: how things are built names it."""
+  changed = git("diff", "--name-only", "--no-renames", "--diff-filter=d", base, commit).splitlines()
+  names = [n for n in changed if n.endswith(COMPILED) and not n.startswith(("panda/", "openpilot/selfdrive/ui/"))]
+  was, now = (git("rev-parse", "--verify", "--quiet", f"{c}:{SUBMODULE}").strip() for c in (base, commit))
+  tars = []
+  if names:
+    tars.append(subprocess.run(["git", "archive", commit, *names], cwd=hosts.REPO, capture_output=True, check=True, creationflags=hosts.NO_WINDOW).stdout)
+  if was != now:
+    folder = hosts.REPO / SUBMODULE
+    inner = [n for n in git("diff", "--name-only", "--no-renames", "--diff-filter=d", was, now, cwd=folder).splitlines() if n.endswith(COMPILED)]
+    if inner:
+      command = ["git", "archive", f"--prefix={SUBMODULE}/", now, *inner]
+      tars.append(subprocess.run(command, cwd=folder, capture_output=True, check=True, creationflags=hosts.NO_WINDOW).stdout)
+  buffer = io.BytesIO()
+  with tarfile.open(fileobj=buffer, mode="w") as out:
+    for packed in tars:
+      with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
+        for member in tar.getmembers():
+          if member.isfile():
+            out.addfile(member, tar.extractfile(member))
+  return buffer.getvalue()
+
+
 def give(place: Place, commit: str) -> str:
   """Sends a version. Returns its name there."""
   base = place.facts["base"]
@@ -257,10 +288,19 @@ def give(place: Place, commit: str) -> str:
   if name in place.facts["versions"]:
     return name
   packed, _, compiled = bundle(base, commit)
-  if compiled:
-    raise ValueError(f"{commit[:9]} changes compiled code or a model ({', '.join(compiled[:3])}): it can only be tried after a build")
+  if missing := [n for n in compiled if not n.endswith(COMPILED)]:
+    raise ValueError(f"{commit[:9]} changes a model, or something that isn't here ({', '.join(missing[:3])}): it can't be tried")
+  if compiled and place.env.get("ROOTFS"):
+    raise ValueError(f"{commit[:9]} changes compiled code ({', '.join(compiled[:3])}): the {place.name} can't build it")
   folder = f"{place.host.folder}/changes/{name}"
-  place.host.run(f"mkdir -p {folder}/files && tar xf - -C {folder}/files && touch {folder}/.complete", packed, timeout=120)
+  place.host.run(f"rm -rf {folder} && mkdir -p {folder}/files && tar xf - -C {folder}/files", packed, timeout=120)
+  if compiled:
+    place.host.run(f"tar xf - -C {folder}/files", sources(base, commit), timeout=120)
+    try:
+      place.host.run(f"cd {place.host.folder} && ./host.sh build {name} {' '.join(LIBRARIES)}", timeout=700)
+    except RuntimeError as e:
+      raise ValueError(f"{commit[:9]} can't be built: {e}") from e
+  place.host.run(f"touch {folder}/.complete")
   place.facts["versions"].append(name)
   return name
 

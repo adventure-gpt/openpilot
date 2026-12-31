@@ -54,8 +54,8 @@ It says "can't tell" when
 - the replayed model is more than 0.3 m/s² from what the car's own model said on the same pictures, which is checked in every stretch,
 - the change is in code that a replay doesn't run. The report names the changed files that it does run.
 
-A branch that changes compiled code that a replay uses, or a driving model, is refused: that needs a build. What a replay doesn't use refuses nothing: the recorder, tools,
-panda's safety code, and the 3X's own program for the sign camera.
+Compiled code that a replay loads (settings, messages, the speed planner's solver) is built on the laptop when a version changes it, in some 20 seconds beside the built checkout. A
+branch with another driving model is refused, and so is one that doesn't build. The recorder, tools, panda's safety code and the 3X's own program for the sign camera take no part.
 
 The sign camera is part of a replay. Its network looks at the road camera's picture four times a second, and the version's own code decides what to stop for. It runs with
 onnxruntime and never pauses, so a replay doesn't show stops that the car misses because the 3X was too busy to look.
@@ -105,7 +105,7 @@ A laptop also gets the minutes of recordings that it lacks, from the archive int
 an error, never a short result, and is tried once more. A connection that breaks doesn't end a trial: the job goes on there and is picked up again.
 Only one turn or trial runs at a time; the nightly one waits up to 6 hours for the other.
 
-Nothing needs building: only the files in which a version differs from the built checkout are sent. Every replay is kept, so the same version is never driven twice on the same road.
+Only the files in which a version differs from the built checkout are sent. Every replay is kept, so the same version is never driven twice on the same road.
 
 ## Comfort profile
 
