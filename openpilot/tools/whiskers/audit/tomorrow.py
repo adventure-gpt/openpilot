@@ -5,6 +5,8 @@
                                                   FILES/MINUTE/rlog.zst). The car goes as it went, only the plan is new.
   run ... --from SECOND --for SECONDS             from that second of the drive on a virtual car does what the plan asks, without the driver's feet.
                                                   Others drive as recorded. --off A,B switches settings off, to see which one makes the difference.
+                                                  Its set speed is the driver's, or with --follow the one that Set Speed Follows the Limit makes of it.
+  limits OUT.npz                                  every time that the set speed would have followed the limit, and what the driver had set and drove after it
   changes OUT.npz                                 where the new plan differs from the one that drove, with the reason that each of them named
   feet OUT.npz [MOMENTS.json]                     every time the driver took a pedal while engaged, and what the two plans asked for just before
   alone OUT.npz MOMENTS.json RUNS                 those moments beside the virtual car, runs in RUNS/NUMBER.npz
@@ -12,8 +14,8 @@
 SETTINGS.json is {name: value} as in the car. Take them from a record's initData, without tokens and keys: this file only wants the switches.
 A drive has 80 minutes in about 6 on one core. "run" needs Linux and a built tree of that version on PYTHONPATH, the others only numpy.
 What it can't show: the pictures are those of the drive as it went. A virtual car that is much slower or faster than the recorded one sees a road that is
-too far on: trust its first 10 to 15 seconds. Steering is as recorded. A plan that hardly differs in 80 minutes is no proof that nothing changed: look at
-the places where something had to change."""
+too far on: trust its first 10 to 15 seconds. Steering is as recorded, and so is what the map said: older records don't know the highway behind a ramp.
+A plan that hardly differs in 80 minutes is no proof that nothing changed: look at the places where something had to change."""
 
 import argparse
 import json
@@ -25,7 +27,7 @@ import traceback
 import numpy as np
 
 MPH = 2.237
-KEPT = ("t v a set on gas brake new new_stop new_src new_by old old_stop old_src old_by ld lv old_ld old_lv model").split()
+KEPT = ("t v a set on gas brake new new_stop new_src new_by old old_stop old_src old_by ld lv old_ld old_lv model follows limit").split()
 NOT_FED = {"can", "sendcan", "radarState", "initData", "carParams", "narrowRoadEncodeIdx"}
 MOVED = {"carState", "modelV2", "radarTracks", "selfdriveState", "controlsState", "carControl"}
 ANSWERS = .4  # s until the car does what is asked, as measured on the Sonata
@@ -71,6 +73,22 @@ class Sent:
 
   def send(self, kind, message):
     self.last[kind] = getattr(message, kind)
+
+
+class Follows:
+  """The set speed of the driver, as Set Speed Follows the Limit would have changed it. One that the driver chooses is taken over."""
+  def __init__(self, params):
+    from openpilot.whiskers.limit_press import LimitPress
+    self.press, self.his, self.speed = LimitPress(params), 0., 0.
+
+  def update(self, feed, v, his, enabled):
+    if 20 < his < 200:
+      if abs(his - self.his) > .3:
+        self.speed = his
+      self.his = his
+    if self.speed:
+      self.speed = self.press.update(feed, v, self.speed, enabled, False) or self.speed
+    return self.speed
 
 
 class Virtual:
@@ -138,7 +156,7 @@ def run(args):
     params = Params()
     print("settings that this version doesn't take:", put_settings(params, settings) or "none", flush=True)
     feed, sent, recorded, failed, rows = Feed(messaging.new_message), Sent(), {}, {}, []
-    radar = planner = virtual = None
+    radar = planner = virtual = follows = None
     set_speed, clock, now_ns, began = 0., time.monotonic, [None], time.monotonic()
     time.monotonic = lambda: now_ns[0] * 1e-9 if now_ns[0] else clock()  # rules that wait some seconds wait the drive's seconds
     for minute in range(args.first, args.last + 1):
@@ -156,7 +174,7 @@ def run(args):
         params.put("CarParams", CP.as_builder().to_bytes(), block=True)
         radar = radard.RadarD(CP.radarDelay, second_witness=features.on(params, "WhiskersSecondWitness"),
                               crawl_seen=features.on(params, "WhiskersCrawlSeen"))
-        planner = LongitudinalPlanner(CP)
+        planner, follows = LongitudinalPlanner(CP), Follows(params)
         print("reasons that can slow it:", *planner.slowdowns.sources, flush=True)
       for m in messages:
         kind, now_ns[0] = m.which(), m.logMonoTime
@@ -167,6 +185,8 @@ def run(args):
         now = minute * 60 + (m.logMonoTime - began_ns) * 1e-9
         if args.start is not None and now > args.start + args.seconds:
           break
+        if kind == "carState":
+          his = m.carState.vCruise
         if virtual is not None and kind in MOVED:
           m, message = virtual.moved(kind, m, now)
         else:
@@ -176,6 +196,10 @@ def run(args):
             if args.start is not None and now >= args.start:
               virtual = Virtual(now, message, set_speed)
         feed.put(kind, message, now_ns[0], m.valid)
+        if kind == "carState":
+          speed = follows.update(feed, message.vEgo, message.vCruise if virtual is None else his, feed["selfdriveState"].enabled)
+          if virtual is not None and args.follow:
+            virtual.set = speed
         if kind != "modelV2":
           continue
         feed.frame += 1
@@ -200,7 +224,7 @@ def run(args):
         rows.append((now, cs.vEgo, cs.aEgo, cs.vCruise, bool(feed["carControl"].longActive), cs.gasPressed, cs.brakePressed,
                      new.aTarget, new.shouldStop, str(new.longitudinalPlanSource), by[0],
                      old.aTarget if old else np.nan, old.shouldStop if old else False, str(old.longitudinalPlanSource) if old else "", by[1],
-                     *leads, float(message.action.desiredAcceleration)))
+                     *leads, float(message.action.desiredAcceleration), follows.speed, follows.press.limit))
         feed.updated = Otherwise(False)
       print("minute", minute, len(rows), "pictures", f"{clock() - began:.0f} s", failed or "", flush=True)
     time.monotonic = clock
@@ -252,6 +276,22 @@ def changes(args):
       print(" | ".join((f"  {clock_time(t[a]):>7} to {clock_time(t[b]):>7} {D['v'][k] * MPH:3.0f} mph, set {D['set'][k] / 1.609:3.0f}",
                         f"plan {D['old'][k]:5.2f} -> {D['new'][k]:5.2f}, the model alone {D['model'][k]:5.2f}",
                         *(f"{reasons(D['old' + x][r])} -> {reasons(D['new' + x][r])}" for x in ("_by", "_src")), ahead(D, k))))
+
+
+def limits(args):
+  D = load(args.out)
+  t, mine, his = D["t"], D["follows"] / 1.609, D["set"] / 1.609
+  at = [i for i in np.flatnonzero((abs(np.diff(mine)) > .3) & (abs(np.diff(his)) < .3)) + 1 if D["limit"][i]]
+  print(f"{len(at)} times, limit known in {(D['limit'] > 0).mean():.0%} of the drive")
+  for i, end in zip(at, [t[j] for j in at[1:]] + [np.inf][:len(at)], strict=True):
+    r = (t > t[i] + 8) & (t < min(t[i] + 45, end)) & D["on"]
+    line = f"{clock_time(t[i]):>7} {D['v'][i] * MPH:3.0f} mph, limit {D['limit'][i]:.0f}: set {mine[i - 1]:3.0f} -> {mine[i]:3.0f}"
+    if r.sum() < 60:
+      print(line)
+      continue
+    set_then, drove = np.median(his[r]), np.percentile(D["v"][r], 85) * MPH
+    odd = "FASTER than the driver" if mine[i] > max(set_then, drove) + 7 else "SLOWER than the driver" if mine[i] < drove - 4 else ""
+    print(line, f"after it the driver had set {set_then:3.0f} and drove {drove:3.0f}", odd, sep=" | ")
 
 
 def pedals(D):
@@ -308,11 +348,15 @@ def main():
   p.add_argument("--from", dest="start", type=float)
   p.add_argument("--for", dest="seconds", type=float, default=15.)
   p.add_argument("--off", default="")
+  p.add_argument("--follow", action="store_true")
   p.set_defaults(do=run)
   p = what.add_parser("changes")
   p.add_argument("out")
   p.add_argument("--least", type=float, default=.25)
   p.set_defaults(do=changes)
+  p = what.add_parser("limits")
+  p.add_argument("out")
+  p.set_defaults(do=limits)
   p = what.add_parser("feet")
   p.add_argument("out")
   p.add_argument("moments", nargs="?")

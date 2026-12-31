@@ -365,17 +365,22 @@ class TestReview(unittest.TestCase):
     for pedal, a, b in (("brake", 20, 21), ("gas", 30, 32), ("gas", 32.4, 33), ("gas", 45, 46)):
       D[pedal][at(a, b)] = True
     D["on"][at(30, 33)] = D["on"][at(40, 50)] = False
+    D["limit"][:], D["follows"][:] = 65, 110.
+    D["limit"][at(8, 60)], D["follows"][at(8, 60)] = 45, 80.5  # he stays at 67 mph, and the set speed would have gone to 50
     D["new"][at(30, 33)] = -2.  # his foot is on the gas: no difference that counts
     self.assertEqual([(p, round(a), round(s)) for p, a, s in tomorrow.pedals(D)], [("brake", 20, 1), ("gas", 30, 3)])
     with tempfile.TemporaryDirectory() as folder:
       np.savez(os.path.join(folder, "plan.npz"), **D)
       with mock.patch("builtins.print") as said:
         tomorrow.changes(mock.Mock(out=os.path.join(folder, "plan.npz"), least=.25))
+        tomorrow.limits(mock.Mock(out=os.path.join(folder, "plan.npz")))
     said = "\n".join(" ".join(str(x) for x in c.args) for c in said.call_args_list)
     self.assertIn("brakes harder or eases off more: 1\n   0:10.0 to  0:13.0  67 mph", said)
     self.assertIn("another reason: 1", said)
     self.assertIn("goes faster or brakes less: 0", said)
     self.assertIn("nobody ahead", said)
+    self.assertIn("1 times, limit known in 100% of the drive\n 0:08.0  67 mph, limit 45: set  68 ->  50", said)
+    self.assertIn("SLOWER than the driver", said)
 
   def test_the_report(self):
     other = speeds(300, (0, 15), (20, 15), (30, 0), (300, 0))
