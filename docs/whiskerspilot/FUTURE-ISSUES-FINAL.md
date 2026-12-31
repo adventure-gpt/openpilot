@@ -17,13 +17,13 @@
 2. **New: "Steering Only" after braking looks like driving, but nothing brakes (H3).** Not for a car ahead, a sign or a light.
 3. **With a destination the sign camera is off, and the route model still has no time to spare.** Red lights, and signs that the map lacks, are left to the driving model and Bryan.
 4. **A standing car on a 55 mph road is not solved** in any version. Bryan has to brake.
-5. **The steering test is done: 409 is the most this car's power steering takes** from the 3X. At 432 it reported a fault at once, so 409 has little to spare. More turning strength now takes hardware, and the torque interceptor is the main path: on a workbench first, nothing ordered.
+5. **The steering test is done: 409 stays the limit.** At 432 the power steering reported a fault at once, so 409 may have little to spare. More turning strength now takes hardware, and the torque interceptor is the main path: on a workbench first, nothing ordered.
 6. **New: parking can set off a red "TAKE CONTROL IMMEDIATELY / Reverse Gear" (H10).** Harmless, but loud. It is what flashed after the steering test.
 7. **home11 brings many new things at once, all simulated only.** If something feels wrong, it won't be obvious which one it was. The bookmark helps.
 
 ## What changed since 14:00 ET
 
-- Four versions for driving went in: 1f730963f, 1ad143628, 0ae0828d8, 6106bbda7, and now home11. A steering test version was on the 3X for a while and came off unused.
+- Five versions for driving went in: 1f730963f, 1ad143628, 0ae0828d8, 6106bbda7 and home11. The first steering test version came off unused, the second did its one session.
 - **New in the car:** Set Speed Follows the Limit (+5), the signal pauses the steering below 10 mph, lane changes for the route with his nudge, Keep Steering After Braking, Limo Stop, quicker steering below 34 mph, stronger starts behind a car, softer braking behind slower cars, room where our lane ends, fewer slowdowns in wide bends.
 - **Mended since:** no sign camera beside the route model (T1), place search without a signal (T13, 0.2 to 0.6 s on the 3X), Wi-Fi with a sign-in page (T15), wrong limit sign after a skipped turn (N12), the video recorder restarts by itself, 40 mph after a toll plaza (HUNT 94, 95).
 - **Recordings:** all full logs of today's drives are on D:. Video is missing only for 60 of 81 minutes of drive 0x20, and for nearly all of 0x21, where it was never recorded.
@@ -89,8 +89,9 @@ Bryan ran 8a20fe462 at 21:02 ET, standing in the driveway. I read the recording 
 | H6 | **Finish the Turn You Start takes a light grip for letting go:** after 45 degrees of turn and 0.2 s without force on the wheel, it steers, also when he let go to wait for a person | home12 | **Read**, and the team's simulation: 9 of 9 turns when let go at 50 degrees. Real hands were never tried. It doesn't look for oncoming cars or people | Not while his foot is on the brake or the car stands; a short sound when it takes over | navmode |
 | H7 | **A parallel road still slows the car on the highway:** 70 to 50 or 55 when the map shows a 45 or 50 road for 10 s; on a route also 70 to 35 | home11, home12 | **Run** with a made-up map. How often the map does this for so long on real drives: 9.9 hours replayed by the team showed no case besides the toll plazas | Ask for 3 s instead of 1 s, or for the same road name, before a lower limit counts above 55 mph | pipeline |
 | H8 | **C: runs full.** 107 GB free at 14:00 ET, 59 at 20:37, 88 at 21:08 after old Linux copies were deleted | PC | Cause found by pipeline: kept drives from the cloud are saved to the Videos folder, 37 GB there, about 33 GB of it from today, 14 GB more to come | Save them to D:. Moving Bryan's 209 GB Xbox dump to D: is under way, by his word (team) | pipeline, release |
-| H9 | A search started by the DeepSeek Harness on 2026-12-29 at 19:20 is still running, using one full processor core | PC, while he games | Measured. Not ours, so I left it alone | End process 28132 | the lead |
+| H9 | *Over.* A search started by the DeepSeek Harness on 2026-12-29 used one processor core for more than a day | PC | It was gone at 21:10 ET. I didn't stop it | Nothing | |
 | H10 | **Parking sets off the red reverse alarm.** From D to P the lever passes R for about 0.2 s. While WhiskersPilot is on, R means "TAKE CONTROL IMMEDIATELY" for 4 s. Until now his brake had always switched it off before. With Keep Steering After Braking it is still on, unless he pressed Cancel or turned the wheel past 45 degrees by hand | home11, home12, home13 | **Driven:** the test's recording shows R for 0.2 s, and the alert from then until 4 s later, long after P. All six drives of 2026-12-30 that I looked at pass R for 0.2 s with the foot on the brake, and WhiskersPilot was off each time. **Read:** nothing in the three versions handles it. Not yet seen after an ordinary drive | While only the steering is on and the car stands, leaving D ends it quietly | panda session (Keep Steering After Braking), release |
+| H11 | **A reset would turn Stop if Nobody Answers back on.** The software's own default is still on (my S1 of 2026-12-29); only the 3X's setting and `apply.sh` say off | home11, home12, home13 | **Read** | Default off, and Settings says what that means | release |
 
 ## What could go wrong in home12
 
