@@ -19,8 +19,10 @@ By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): th
   now and then, and nobody wants to brake from 70 to 35 there. It is taken once the car is nearly that slow, as at the end of an exit.
 * The other way around, too: on the road beside a highway its limit is only offered, and taken once the car is nearly that fast. On four recorded drives all
   five entries of a highway without a route were at 53 mph or more when the limit changed, and less than 20 mph below the new set speed.
+  Not if the map had said that this road goes on with that limit: then it is no other road, and nobody has to help the car out of a village or a low zone.
 * The low limit of a toll plaza, 65, then 35 for half a mile, then 65 again, is only offered, also on a route. On both recorded drives through one the map
-  had it where the cars were speeding up again: the driver went from 48 to 65 mph in it, and the set speed would have been 40 for 35 s.
+  had it where the cars were speeding up again: the driver went from 48 to 65 mph in it, and the set speed would have been 40 for 35 s. On I 95 it is 65, 25,
+  35, 65. Where a highway ends the limit is low, too, but doesn't rise again within the 1500 m that the map tells of.
 * Where the map knows no limit, the set speed stays.
 """
 from __future__ import annotations
@@ -50,7 +52,8 @@ NEARLY = 10 * CV.MPH_TO_MS          # that the car may be faster than a much low
 HIGHWAY = {True: 90, False: 55}     # by metric: limits from here on, when much higher than what is set, are for a car that is...
 ON_IT = 20 * CV.MPH_TO_MS           # ...at most this much slower
 TOLL_ROAD = {True: 105, False: 65}  # by metric: a limit from here on, then one at least...
-TOLL_ZONE = {True: 40, False: 25}   # ...this much lower, then one like the first again. Real ones go down in steps, and 55 mph roads lead through villages
+TOLL_ZONE = {True: 30, False: 20}   # ...this much lower, then a higher one again. Real ones go down in steps, and 55 mph roads lead through villages
+ANNOUNCED = (30.0, 2.5)  # m, and s at the car's speed: this close to the next limit, the new one is what the map had said
 TAKEN_SHOWN = 6.0        # s that the screen says so
 LIMITS = (15 * CV.MPH_TO_MS, 85 * CV.MPH_TO_MS)
 
@@ -77,6 +80,9 @@ class LimitPress:
     self.limit = self.last = 0       # in mph or km/h, as on the sign: the one that counts, and the one just read...
     self.settled = 0.0               # ...and since when, s
     self.here = self.before = 0      # the limit where the car is, and the one before it
+    self.toll = False                # and whether it is a toll plaza's
+    self.next: tuple[int, float] = (0, 0.0)  # what the map last said comes next, and how far away
+    self.announced = False           # it had said so of the one here
     self.set_speed = 0.0             # km/h, a moment ago
     self.engaged = False
 
@@ -90,7 +96,12 @@ class LimitPress:
     limit, following = road.speedLimit, road.nextSpeedLimit
     here = round(limit * unit)
     if here and here != self.here:
-      self.here, self.before = here, self.here
+      if not (self.toll and self._drops(self.before, here, metric)):  # else its next step
+        self.before = self.here
+      self.here = here
+      self.announced = self.next[0] == here and self.next[1] < ANNOUNCED[0] + ANNOUNCED[1] * v_ego
+    self.next = (round(following * unit), road.nextSpeedLimitDistance)
+    self.toll = self.auto and self.next[0] > self.here and self._drops(self.before, self.here, metric)
     # whether a much lower one is a toll plaza's can only be told once the car is there
     begins = not self.limit and here > 0
     if following > 0.0 and road.nextSpeedLimitDistance < AHEAD_SECONDS * v_ego and \
@@ -102,12 +113,6 @@ class LimitPress:
   def _drops(before: int, after: int, metric: bool) -> bool:
     return before >= TOLL_ROAD[metric] and 0 < after <= before - TOLL_ZONE[metric]
 
-  def _toll_zone(self, sm, limit: int, metric: bool) -> bool:
-    if not self.auto or not limit or limit != self.here:
-      return False
-    following = round(sm['whiskersMapInfo'].nextSpeedLimit * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH))
-    return self._drops(self.before, limit, metric) and self._drops(following, limit, metric)
-
   def update(self, sm, v_ego: float, set_speed: float, enabled: bool, metric: bool) -> float | None:
     """Once a frame, before the buttons. set_speed: km/h, as in carState. Returns the one to take by itself now, or None."""
     if not self.choice and not self.auto:
@@ -118,7 +123,7 @@ class LimitPress:
     limit = self._read(sm, v_ego, metric)
     self.settled = self.settled + DT_CTRL if limit == self.last else 0.0
     self.last = limit
-    toll_zone = self._toll_zone(sm, limit, metric)
+    toll_zone = self.toll and limit == self.here
     began, self.engaged = enabled and not self.engaged, enabled
     chosen = enabled and set_speed != self.set_speed  # by the driver
     if not enabled or chosen:
@@ -144,7 +149,7 @@ class LimitPress:
       if self.auto and self.offer and not self.asks and not (toll_zone and not self.up):
         away = MUCH_LOWER[metric] * (1.0 if metric else IMPERIAL_INCREMENT)
         much = self.offer < set_speed - away or (self.offer > set_speed + away and limit >= HIGHWAY[metric])
-        if not much or sm['whiskersMapInfo'].onRoute or self._nearly(self.offer, v_ego):
+        if not much or sm['whiskersMapInfo'].onRoute or (self.up and self.announced) or self._nearly(self.offer, v_ego):
           return self._take_by_itself(self.offer)
         self.waits = self.offer
     elif self.waits and not toll_zone and self._nearly(self.waits, v_ego) and (limit == self.limit or not self.up):
