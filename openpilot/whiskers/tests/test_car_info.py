@@ -452,18 +452,24 @@ class TestLinesHidden(OpenpilotTestCase):
     assert self.heard == ["Lane Lines Hard to See: Hold the Wheel"]
     assert self.drive(lines_hidden.AGAIN_AFTER - 10) == 1 and self.drive(25) == 2
 
-  def test_dry_and_cold_the_lines_have_to_be_gone(self):
-    assert self.drive(60, wipers="off") == 0
-    assert self.drive(15, wipers="off", left=0.1, right=0.05) == 1
+  def test_the_clear_morning_after_the_snow(self):
+    """The wipers stay off, and the model is as sure of the wheel tracks as while it snows. It has to go on for longer then."""
+    assert self.drive(7.9, wipers="off") == 0 and self.drive(6, wipers="off") == 1
+    self.source, self.shown = LinesHidden(), ""
+    for _ in range(6):  # worn paint, as on a drive without snow
+      self.drive(5, wipers="off")
+      self.drive(12, wipers="off", left=0.97)
+    assert len(self.heard) == 1
 
   def test_snow_that_fell_a_while_ago(self):
     self.drive(1, engaged=False)
     assert self.drive(lines_hidden.WIPED_WITHIN / 2, wipers="off", left=0.95) == 0
-    assert self.drive(15, wipers="off") == 1
+    assert self.drive(7, wipers="off") == 1
     self.source = LinesHidden()
     self.drive(1, engaged=False)
     self.drive(lines_hidden.WIPED_WITHIN, wipers="off", left=0.95)
-    assert self.drive(15, wipers="off") == 1
+    assert self.drive(7, wipers="off") == 1
+    assert self.drive(7, wipers="off") == 2
 
   def test_one_line_is_enough(self):
     for name, how in (("left", {"left": 0.95}), ("right", {"right": 0.95})):

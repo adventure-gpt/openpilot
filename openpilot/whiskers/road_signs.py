@@ -49,6 +49,7 @@ PIXEL_ERROR = (1.5, 0.05)        # of a box's height: pixels, and a share of it
 
 GONE = 1.2                       # s without being seen where it should be, after which a track ends
 CONFIRMED, STRONG = 4.0, 7.5     # evidence, see Track.look
+STRONG_MAP = 5.0                 # the same as STRONG for a light that the map has as well: a far one scores 0.5, and took 4 s to get there
 LOOKS_CONFIRMED, LOOKS_STRONG = 3, 5
 HIT_MOST, MISS = 2.2, 0.9
 EVIDENCE_MOST = 12.0
@@ -67,6 +68,8 @@ SIGN_SIDE_MAP = 11.0             # and to the right with the map: across a turni
 SIDE_ERROR = 0.025               # and this much more for each meter ahead, but on the left only where the map has a stop sign as well: from far away
                                  # one across the road would pass for one on a median
 PROVEN_SIGN, PROVEN_LIGHT = 0.9, 0.9  # how sure its real size has to be, from how it grew while the car moved...
+MAP_HANGS = (-30.0, 50.0)        # m behind the map's point of a light that its lamps may hang. Where one of a usual size would hang there, one that...
+MAP_NO_GIANT = 40.0              # ...is too large for a light, 100 m farther on, is so many times less likely. Boxes 5 pixels too high from afar look like that
 PROVEN_MAP = 0.5                 # ...and where the map has one, or for one that was believed before
 BELIEVED_SIDE = 3.0              # m more to either side for a sign that the car was told to stop for, and...
 BELIEVED_NEAR = 30.0             # m ...from here on it isn't asked: where the car turns at the junction, its way leads away from the sign
@@ -75,6 +78,7 @@ SIGN_UP = (0.8, 5.0)             # m of its middle above the road, and
 UP_GRADE = 0.04                  # this much more either way for each meter ahead, for hills
 LIGHT_UP = 2.2                   # m: brake lights are lower
 LIGHT_SHAPE = (0.2, 0.62)        # width to height: a light is a tall box
+LIGHT_BLUR = 2.0                 # pixels that a light on the map may be wider than that: from 200 m away it is 18 pixels high, and its box 0.63 to 0.75
 LIGHT_FACES_US = 0.33            # and one turned to another road looks narrower
 GREEN_SURE = 0.9                 # how sure the network is of a green lamp that overrules a red one
 LIGHT_SCORE, LIGHT_SCORE_MAP = 0.55, 0.45  # of the network, usually, before a red one counts
@@ -92,6 +96,8 @@ ROW_SIZE, ROW_UP = 1.4, 1.2      # lit lamps in one picture hang on one arm if o
 
 MATCH = 16.0                     # m between the map's place and the camera's, and
 MATCH_SHARE = 0.25               # this much more for each meter ahead
+MATCH_FAR = (150.0, 0.8)         # m to the map's light, and this much for each meter beyond, for a light that seems nearer. Closer than that it may be
+                                 # the light of another junction that the map lacks: its stop was told up to 30 m too far
 ONE_SIGN = 40.0                  # m behind a sign that the car has passed, the map's point is still that sign's
 SIGN_TO_LINE = 2.0               # m that the stop line lies before the sign, without better knowledge
 LIGHT_TO_LINE = 20.0             # m before the light's lamps. At nine lights they seemed 3 m behind the line from afar and 14 m from near, give or
@@ -107,7 +113,8 @@ BAR_LOOKS = 6                    # the last ones count, and two of them have to 
 CLEAR = (18.0, 45.0)             # m, a sign at this distance is large enough and still in the picture
 CLEAR_LOOKS = 7                  # that many looks at the place without a sign contradict the map
 CLEAR_SPEED = 1.5                # m/s
-RED_SECONDS = 0.6                # of red before it counts, or of yellow
+RED_SECONDS = 0.6                # of red before it counts
+YELLOW_SECONDS = 0.0             # of yellow after green, once two looks said so. It lasts 3 to 5 s: at 40 mph 0.3 s more would take 0.5 m/s^2 more
 WAS_GREEN = 6.0                  # s: a yellow that was green this long ago or less is about to be red. One that never was may flash all night
 BLIND = 1.5                      # s without a look, after which nobody knows a light's color any more. signsd pauses when the driving model needs the time
 STILL_RED = 2.0                  # s that a red light stays one while its color can't be made out: a wiper, spray, a car in front
@@ -330,7 +337,7 @@ class Track:
   """One thing, over the pictures in which it was seen."""
   ids = itertools.count(1)
 
-  def __init__(self, look: Look, eye: Eye):
+  def __init__(self, look: Look, eye: Eye, mapped: Sequence[float] = ()):
     self.id = next(self.ids)
     self.kind = look.seen.kind
     self.looks = [look]
@@ -346,9 +353,10 @@ class Track:
     self.on_car: list[bool] = []  # for each look past a car ahead: did it show in that car's body?
     self.proven = 0.0             # how likely its real size is one that a stop sign or traffic light can have
     self.believed = False         # the car was told to stop for it
-    self.look(look, eye, first=True)
+    self.look(look, eye, mapped, first=True)
 
-  def look(self, look: Look, eye: Eye, first: bool = False) -> None:
+  def look(self, look: Look, eye: Eye, mapped: Sequence[float] = (), first: bool = False) -> None:
+    """mapped: the places of the map's lights, on the odometer"""
     p = min(max(look.seen.score, 0.02), 0.98)
     self.evidence = min(self.evidence + min(max(math.log(p / (1 - p)) + 0.6, 0.0), HIT_MOST), EVIDENCE_MOST)
     if not first:
@@ -368,7 +376,7 @@ class Track:
     if self.kind == "signal" and math.isfinite(look.car):
       side, up = eye.beside(look.seen, max(look.car, 1.0))
       self.on_car = [*self.on_car[-11:], abs(side - look.path.side(look.car)) < ON_CAR[0] and up < ON_CAR[1]]
-    self._locate(eye)
+    self._locate(eye, mapped if self.kind == "signal" else ())
 
   def missed(self) -> None:
     self.evidence -= MISS
@@ -378,7 +386,7 @@ class Track:
     best = int(np.argmax(self.lamps))
     return LAMPS[best] if self.lamps[best] > 0.5 else "other"
 
-  def _locate(self, eye: Eye) -> None:
+  def _locate(self, eye: Eye, mapped: Sequence[float]) -> None:
     """The real size and the place on the road that explain the heights of the boxes best"""
     whole = [k for k in self.looks if not k.seen.cut]
     if whole:
@@ -396,6 +404,12 @@ class Track:
       misfit = np.minimum(((expected - height[None]) / error[None]) ** 2, 9.0).sum(1) / max(len(whole) / 8.0, 1.0)
       usual = np.exp(-0.5 * (np.log(HEIGHTS / REAL_HEIGHT[self.kind]) / HEIGHT_SPREAD[self.kind]) ** 2)
       chance = np.exp(-0.5 * (misfit - misfit.min())) * ((1 - OTHER_SIZE) * usual / usual.sum() + OTHER_SIZE / len(HEIGHTS))
+      if len(mapped):  # nothing else is said about the size: the next junction's light must not be taken for this one
+        ahead = (xs - x[-1]) * cos[-1] + (ys - y[-1]) * sin[-1]
+        behind = whole[-1].at + ahead[:, None] - np.array(mapped)[None]
+        there = ((behind >= MAP_HANGS[0]) & (behind <= MAP_HANGS[1])).any(1) & (HEIGHTS >= LIGHT_HEIGHTS[0]) & (HEIGHTS <= LIGHT_HEIGHTS[1])
+        if there.any():
+          chance[HEIGHTS > LIGHT_HEIGHTS[1]] /= MAP_NO_GIANT
       chance /= chance.sum()
       low, high = SIGN_HEIGHTS if self.kind == "stopSign" else LIGHT_HEIGHTS
       self.proven = float(chance[(low <= HEIGHTS) & (high >= HEIGHTS)].sum())
@@ -544,6 +558,7 @@ class Stops:
            path: Path | None = None) -> None:
     """One picture. blocked: m to a car ahead that may hide what is behind it. Without a pose the car has always gone straight"""
     self.looked = time
+    mapped = [n.place for n in self.lines if n.kind == "signal" and n.place > at - KEEP_BEHIND]
     left, pose, path = list(seen), pose if pose is not None else Pose(at), path if path is not None else Path()
     for track in sorted(self.tracks, key=lambda t: -t.evidence):
       expected = track.expects(pose, self.eye)
@@ -560,12 +575,12 @@ class Stops:
           best, best_miss = one, miss
       if best is not None:
         left.remove(best)
-        track.look(Look(at, time, best, pose, path, blocked), self.eye)
+        track.look(Look(at, time, best, pose, path, blocked), self.eye, mapped)
       elif track.place - at < blocked + 5.0:
         track.missed()
     for one in left:
       if one.score >= SURE and not one.cut:
-        self.tracks.append(Track(Look(at, time, one, pose, path, blocked), self.eye))
+        self.tracks.append(Track(Look(at, time, one, pose, path, blocked), self.eye, mapped))
     self.tracks = [t for t in self.tracks if self._keep(t, at, time, pose)]
     self._clear_views(at, speed, blocked)
 
@@ -725,7 +740,9 @@ class Stops:
     for group in sorted(groups, key=lambda g: all(t.lamp == "other" for t in g)):  # lit ones choose first: the unlit are often another road's
       lit = [t for t in group if t.lamp != "other"] or group  # the backs of the other direction's lights hang nearer
       place = self._before(lit)
-      line = min((n for n in lines if -20.0 < place + LIGHT_TO_LINE - n.place < 45.0 + MATCH_SHARE * max(place - at, 0.0)),
+      # from afar its boxes are too high, and it seems to be nearer than it is: up to 75 m at 240 m
+      line = min((n for n in lines if -20.0 - MATCH_FAR[1] * max(n.place - at - MATCH_FAR[0], 0.0) < place + LIGHT_TO_LINE - n.place
+                  < 45.0 + MATCH_SHARE * max(place - at, 0.0)),
                  key=lambda n: abs(n.place - place), default=None)
       if line is not None:
         lines.remove(line)
@@ -801,8 +818,11 @@ class Stops:
     """Those that certainly are traffic lights"""
     # a crossing's red hand can have been believed beside our own red light, which has turned green since: so that alone doesn't help it
     ours = [t for t in lit if stop.on_map or abs(t.beside) < LIGHT_SIDE_ALONE + ALONE_ERROR * max(t.place - t.last.at, 0.0) + BELIEVED_SIDE * t.believed]
-    return [t for t in ours if t.strong and t.proven >= (PROVEN_MAP if stop.on_map or t.believed else PROVEN_LIGHT) and
-            t.score >= (LIGHT_SCORE_MAP if stop.on_map or t.believed else LIGHT_SCORE) and LIGHT_SHAPE[0] <= t.faces <= LIGHT_SHAPE[1]]
+    blur = LIGHT_BLUR if stop.on_map else 0.0
+    return [t for t in ours if (t.strong or (stop.on_map and t.evidence >= STRONG_MAP and len(t.looks) >= LOOKS_STRONG)) and
+            t.proven >= (PROVEN_MAP if stop.on_map or t.believed else PROVEN_LIGHT) and
+            t.score >= (LIGHT_SCORE_MAP if stop.on_map or t.believed else LIGHT_SCORE) and
+            LIGHT_SHAPE[0] <= t.faces <= LIGHT_SHAPE[1] + blur / t.last.seen.height]
 
   @staticmethod
   def _before(lights: list[Track]) -> float:
@@ -841,9 +861,12 @@ class Stops:
     elif "yellow" in lamps:
       stop.lamp, stop.why = "yellow", "yellow"
       # it will be red before the car is there. seen_stops.py doesn't begin a stop that would take hard braking: then the car is through in time
-      clear = Stops._clear_lights(stop, [t for t in group if time - t.turned_yellow >= RED_SECONDS])
+      clear = Stops._clear_lights(stop, [t for t in group if time - t.turned_yellow >= YELLOW_SECONDS])
       if clear and stop.place - at <= REACH:
+        nearest = stop.place
         Stops._stop_for(stop, clear, line)
+        if line is not None:  # whether the car can still stop is decided now, once: with the middle of both it stood in the junction
+          stop.place = min(stop.place, nearest)
         stop.why = "turned yellow, map and camera" if stop.on_map else "turned yellow, camera"
     else:
       stop.why = "color not clear"
