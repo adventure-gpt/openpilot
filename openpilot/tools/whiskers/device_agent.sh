@@ -133,6 +133,14 @@ radar_safe() {  # <version>. With its object reports on, the radar must not meet
     die "$(version_of "$1") can't ignore the radar's object reports, and would brake on them. Take a newer version, or first turn them off with radar_points.py restore"
 }
 
+# Lane changes for the route wait for the driver's nudge only in versions that have them on by default. Older ones do them without, once the setting is on
+route_lanes_safe() {  # for the version in $INSTALL, before it starts
+  [ "$(get WhiskersRouteLaneChange)" = 1 ] || return 0
+  ! grep -qsE '"WhiskersRouteLaneChange", *\{PERSISTENT, BOOL, "1"\}' "$INSTALL/openpilot/common/params_keys.h" || return 0
+  put WhiskersRouteLaneChange 0
+  say "lane changes for the route are off now: this version does them without the driver's nudge"
+}
+
 # the car is on and WhiskersPilot may be driving it. Without its manager nothing drives, and IsOffroad only says how it was when that ended
 in_use() { ! parked && pgrep -f 'manager\.py' > /dev/null; }
 
@@ -302,6 +310,7 @@ ACTIVATING=0
 place() {  # <version>
   mv "$1" "$INSTALL"
   rm -f "$INSTALL/.overlay_init"  # without it, WhiskersPilot's start doesn't replace this version with one that the updater staged before
+  route_lanes_safe
 }
 
 activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>

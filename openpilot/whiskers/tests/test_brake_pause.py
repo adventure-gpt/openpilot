@@ -13,7 +13,7 @@ from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.selfdrive.selfdrived.events import AudibleAlert
 from openpilot.tools.whiskers.lead_scenarios import sonata
 from openpilot.whiskers.brake_pause import PARAM, REFUSED, BrakePause, SteeringRefused, allow
-from openpilot.whiskers.steering_only import SteeringOnly
+from openpilot.whiskers.steering_only import SteeringOnly, braking_needed
 
 ButtonType = car.CarState.ButtonEvent.Type
 SET, RESUME, CANCEL, MAIN = ButtonType.decelCruise, ButtonType.accelCruise, ButtonType.cancel, ButtonType.mainCruise
@@ -128,17 +128,77 @@ class TestSetSpeed(unittest.TestCase):
     self.assertEqual(helper.v_cruise_kph, 99)
 
 
+def road(d=None, v_lead=0.0, v=20.0, a_lead=0.0, wants=0.0, stop=False) -> dict:
+  radar, model = log.RadarState.new_message(), log.ModelDataV2.new_message()
+  if d is not None:
+    radar.leadOne = {"present": True, "dRel": d, "vRel": v_lead - v, "vLead": v_lead, "aLeadK": a_lead}
+  model.action.desiredAcceleration, model.action.shouldStop = wants, stop
+  return {"radarState": radar, "modelV2": model}
+
+
 class TestSaid(unittest.TestCase):
   def test_sounds(self):
-    said = SteeringOnly()
-    self.assertIsNone(said.update(False, True))
-    self.assertEqual((said.update(True, True).alert_text_1, said.update(True, True).audible_alert), ("Speed Control Off", AudibleAlert.disengage))
-    back = [said.update(True, False) for _ in range(300)]
+    said, free = SteeringOnly(), road()
+    self.assertIsNone(said.update(False, cs(brake=True), free))
+    first, second = (said.update(True, cs(brake=True), free) for _ in range(2))
+    self.assertEqual((first.alert_text_1, second.audible_alert), ("Speed Control Off", AudibleAlert.disengage))
+    back = [said.update(True, cs(), free) for _ in range(300)]
     self.assertEqual({alert.alert_text_1 for alert in back}, {"Steering Only"})
     self.assertEqual((back[0].audible_alert, back[-1].audible_alert), (AudibleAlert.engage, AudibleAlert.none))
-    self.assertEqual(said.update(True, True).audible_alert, AudibleAlert.none, "the second time is quiet")
-    said.update(False, False)
-    self.assertEqual(said.update(True, True).audible_alert, AudibleAlert.disengage)
+    self.assertEqual(said.update(True, cs(brake=True), free).audible_alert, AudibleAlert.none, "the second time is quiet")
+    said.update(False, cs(), free)
+    self.assertEqual(said.update(True, cs(brake=True), free).audible_alert, AudibleAlert.disengage)
+
+  def says(self, state, what, seconds=1.0, said=None) -> str:
+    said = said or SteeringOnly()
+    for _ in range(round(seconds / DT_CTRL)):
+      alert = said.update(True, state, what)
+    return alert.alert_text_1
+
+  def test_nothing_brakes_for_the_car_ahead(self):
+    for name, what in (("standing", road(60.0)), ("slower", road(25.0, 12.0)), ("braking", road(30.0, 18.0, a_lead=-3.0)), ("close", road(4.0, 19.0))):
+      self.assertEqual(self.says(cs(), what), "Not Braking for the Car Ahead", name)
+    alert = SteeringOnly()
+    for _ in range(100):
+      last = alert.update(True, cs(), road(60.0))
+    self.assertEqual(last.audible_alert, AudibleAlert.promptRepeat)
+    for name, what in (("none", road()), ("far", road(150.0)), ("as fast", road(20.0, 20.0)), ("faster", road(8.0, 25.0)),
+                       ("a little slower", road(40.0, 18.0))):
+      self.assertEqual(self.says(cs(), what), "Steering Only", name)
+
+  def test_in_time(self):
+    """Driving on toward a standing car: there has to be room to brake comfortably after the warning"""
+    for v in (6.0, 13.0, 20.0, 29.0):
+      said, d = SteeringOnly(), 200.0
+      while said.update(True, cs(v=v), road(d, v=v)).alert_text_1 == "Steering Only":
+        d -= v * DT_CTRL
+      after = v ** 2 / (2 * (d - 3.0 - v))
+      self.assertTrue(0.9 < after < 1.6, f"{v} m/s: {after:.2f} m/s^2")
+
+  def test_nothing_brakes_for_a_stop(self):
+    self.assertEqual(self.says(cs(), road(wants=-1.5)), "Not Braking")
+    self.assertEqual(self.says(cs(), road(stop=True)), "Not Braking")
+    self.assertEqual(self.says(cs(), road(wants=-0.6)), "Steering Only")
+    self.assertEqual(self.says(cs(), road(wants=-1.5), seconds=0.3), "Steering Only", "a moment is no stop")
+
+  def test_quiet(self):
+    self.assertEqual(self.says(cs(v=0.0), road(3.0, v=0.0, stop=True)), "Steering Only", "standing")
+    self.assertEqual(self.says(cs(gas=True), road(wants=-1.5, stop=True)), "Steering Only", "drives on, on purpose")
+    self.assertEqual(self.says(cs(gas=True), road(60.0)), "Steering Only")
+    self.assertEqual(self.says(cs(gas=True), road(30.0)), "Not Braking for the Car Ahead", "but not into a car")
+
+  def test_ends(self):
+    said = SteeringOnly()
+    self.assertEqual(self.says(cs(), road(60.0), said=said), "Not Braking for the Car Ahead")
+    self.assertEqual(self.says(cs(brake=True), road(60.0), DT_CTRL, said), "Speed Control Off", "at once with the brake")
+    self.assertEqual(self.says(cs(), road(), DT_CTRL, said), "Steering Only")
+    self.says(cs(), road(60.0), said=said)
+    self.assertEqual(self.says(cs(), road(), 0.5, said), "Not Braking for the Car Ahead", "no flicker")
+    self.assertEqual(self.says(cs(), road(), 1.0, said), "Steering Only")
+    self.assertIsNone(said.update(False, cs(), road(60.0)), "nothing while it brakes by itself")
+
+  def test_no_car(self):
+    self.assertEqual(braking_needed(log.RadarState.new_message().leadOne, 20.0), 0.0)
 
 
 class TestSelfdrived(OpenpilotTestCase):
@@ -202,6 +262,20 @@ class TestSelfdrived(OpenpilotTestCase):
       self.assertLess(sd.mismatch_counter, 50)
     self.drive(cs(), 3.0)
     self.assertGreater(sd.mismatch_counter, 200, "a real difference still counts")
+
+  def test_says_that_nothing_brakes(self):
+    sd = self.start(with_option())
+    sd.sm.data.update({name: value.as_reader() for name, value in road(60.0).items()})
+    self.drive(cs(), 1.0)
+    self.assertNotIn("Not Braking", sd.AM.current_alert.alert_text_1, "WhiskersPilot has the brake")
+    self.drive(cs(brake=True, a=-2.0), 0.5)
+    self.drive(cs(), 1.0)
+    self.assertEqual(sd.AM.current_alert.alert_text_1, "Not Braking for the Car Ahead")
+    self.assertTrue(sd.enabled, "it only tells")
+    self.drive(cs(button=SET, pressed=True))
+    self.drive(cs(button=SET))
+    self.drive(cs(), 0.5)
+    self.assertNotIn("Not Braking", sd.AM.current_alert.alert_text_1)
 
   def test_what_ends_it(self):
     for name, state in (("cancel", cs(button=CANCEL, pressed=True)), ("main", cs(button=MAIN, pressed=True)), ("hard braking", cs(brake=True, a=-5.0))):
