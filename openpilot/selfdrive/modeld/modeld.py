@@ -636,7 +636,7 @@ def run_modeld(demo=False):
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
 
-      fill_driving_model_data(drivingdata_send, modelv2_send)
+      fill_driving_model_data(drivingdata_send, modelv2_send, model_output)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)
       if DH.settings.any or turn_desire.tries:  # before modelV2, which selfdrived shows it with
         lane_change_send = messaging.new_message('whiskersLaneChange', valid=True)

@@ -209,6 +209,12 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
 - **A slower car far ahead, no harder than it takes** (`lead_ease.py`, part of Keep Up Speed). The lead planner takes a slower car for too close at 3 s already. On 2026-12-30 (drive 0000001d) it
   braked with 0.8 m/s² for one 11 mph slower, where 0.3 were enough, and the driver pressed the gas. For a car that a sensor measures, more than 2.4 s ahead (fully from 3.2), it now asks for the braking that
   ends at the usual distance, or behind that car if it brakes to a stop, plus 15 %. On the bench that is 0.68 instead of 0.80, and 0.55 instead of 0.78. From 1.6 m/s² on nothing changes.
+- **Earlier and stronger starts behind a car** (`start_behind.py`, not in Calm). On drive 00000021 Bryan pressed the gas at nearly every one. Three reasons, measured on three drives: the lead planner's standstill came
+  back and with it the brake (36:25), the car doesn't roll for less than 0.5 m/s², and below 7 mph it gives only 65 to 75 % of what it is asked for. Behind a car that the radar measures it now lets go when that car
+  rolls and the model wants to go too, begins with 0.6, and asks for up to 0.5 more, never over 2. All of that only with 7 m of room should that car stop again, and it ends at 3 m/s:
+  without these limits ours braked with over 3 m/s² in a third of the cases when that car stopped again with 4 m/s² after 5 s. Bench of 12 made-up cars, with this car's weak first meters: 4 s after
+  the car ahead leaves 7.2 instead of 6.1 mph; it stops again with 4 m/s² after 3, 4 or 5 s: 1.94, 2.04, 2.13 on average instead of 1.93, 2.00, 2.02, the hardest 2.3; with 7 m/s² after 5 s: 2.8 instead
+  of 2.3, five of 12 over 3 instead of two. No hits. Simulated only.
 - **Another car is no braking** (`radard.py`). When the lead went from one car to another in the next lane, as far away but slower, the difference in speed was taken for braking: at 64 mph ours braked with
   1.1 m/s² for nothing (drive 0000001a, 37:16). Now a car 2 m to the side, or 4 % of the distance if that is more, is another one. Once in 195 minutes.
 - **A standing or crawling car far ahead on a fast road.** The camera first takes it for a moving one, but the distance it gives falls as it should. Over 38 mph,

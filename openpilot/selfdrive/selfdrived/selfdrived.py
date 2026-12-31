@@ -26,6 +26,8 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
+from openpilot.whiskers.brake_pause import BrakePause, SteeringRefused, TakenOver
+from openpilot.whiskers.steering_only import SteeringOnly
 from openpilot.whiskers.runs_wide import RunsWide
 from openpilot.whiskers.attention import Attention
 from openpilot.whiskers.lane_change_prompt import LaneChangePrompt
@@ -150,6 +152,9 @@ class SelfdriveD:
     self.notices = notices.Notices(self.params)
     self.attention = Attention(self.CP, self.params)  # WhiskersPilot
     self.runs_wide = RunsWide(self.params)  # WhiskersPilot
+    self.brake_pause = BrakePause(self.CP)  # WhiskersPilot: Keep Steering After Braking
+    self.steering_only, self.steering_refused = SteeringOnly(), SteeringRefused()
+    self.taken_over = TakenOver()
     self.lane_change_prompt = LaneChangePrompt()  # WhiskersPilot
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
@@ -279,8 +284,12 @@ class SelfdriveD:
           self.events.add(EventName.pcmEnable)
 
       # Disable on rising edge of accelerator or brake. Also disable on brake when speed > 0
+      # WhiskersPilot: with Keep Steering After Braking the brake only pauses, until the driver takes over for good
+      paused = self.brake_pause.update(CS, self.enabled)
+      if self.taken_over.update(CS, paused):
+        self.events.add(EventName.pedalPressed)
       if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator) or \
-        (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or \
+        (CS.brakePressed and not paused and (not self.CS_prev.brakePressed or not CS.standstill)) or \
         (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill)):
         self.events.add(EventName.pedalPressed)
 
@@ -289,6 +298,13 @@ class SelfdriveD:
         self.startup_cruise_checked = True
         if CS.cruiseState.enabled and not self.events.contains(ET.ENABLE) and not REPLAY:
           self.events.add(EventName.startupCruiseCanceled)
+
+    # WhiskersPilot: also without a valid carState, or the speed control would be back for that moment
+    if self.brake_pause.paused:
+      self.events.add(EventName.gasPressedOverride)
+    blocked = sum(ps.safetyTxBlocked for ps in self.sm['pandaStates'])
+    if self.steering_refused.update(self.brake_pause.paused and not CS.brakePressed, blocked):
+      self.events.add(EventName.controlsMismatch)
 
     # Create events for temperature, disk space, and memory
     if self.sm['deviceState'].thermalStatus >= ThermalStatus.overheated:
@@ -556,11 +572,12 @@ class SelfdriveD:
     # we want to disengage openpilot. However the status from the panda goes through
     # another socket other than the CAN messages and one can arrive earlier than the other.
     # Therefore we allow a mismatch for two samples, then we trigger the disengagement.
-    if not self.enabled:
+    # WhiskersPilot: while only steering, panda rightly says that the speed control isn't allowed. That must not add up over a drive either
+    if not self.enabled or self.brake_pause.paused:
       self.mismatch_counter = 0
 
     # All pandas not in silent mode must have controlsAllowed when openpilot is enabled
-    if self.enabled and any(not ps.controlsAllowed for ps in self.sm['pandaStates']
+    if self.enabled and not self.brake_pause.paused and any(not ps.controlsAllowed for ps in self.sm['pandaStates']
            if ps.safetyModel not in IGNORED_SAFETY_MODES):
       self.mismatch_counter += 1
 
@@ -578,8 +595,11 @@ class SelfdriveD:
                                                                                 self.state_machine.soft_disable_timer, pers])
     # WhiskersPilot: a tight turn, a stop ahead, rain and so on. These only tell the driver
     notice = self.notices.update(self.sm, CS, ET.WARNING in self.state_machine.current_alert_types, self.AM.current_alert.alert_type, self.is_metric)
+    only_steering = self.steering_only.update(self.brake_pause.paused and self.enabled, CS.brakePressed)
     if notice is not None:
       alerts.append(notice)
+    elif only_steering is not None:
+      alerts.append(only_steering)
     # WhiskersPilot: "Are You There?", and a stop if nobody answers a take-over alert
     asks = self.attention.update(self.sm, CS, CS is not self.CS_prev, self.state_machine.state, self.events, self.AM.current_alert.alert_type)
     if asks is not None:

@@ -117,14 +117,17 @@ class TestSource(unittest.TestCase):
 
 
 class TestSetting(OpenpilotTestCase):
-  def test_off_by_default(self):
+  def test_off(self):
     params = Params()
+    for param in ("WhiskersCameraSlowdown", "WhiskersSecondWitness", "WhiskersRadarLead"):
+      params.put_bool(param, False, block=True)
     self.assertNotIn("cameraSlowdown", slowdowns.Slowdowns(camera_car(), DT_MDL, params).sources)
     self.assertFalse(camera_objects.only_for_slowdown(params))
 
   def test_who_gets_the_cars(self):
     """radard gets them only with a setting that takes the lead from them. WhiskersSecondWitness alone changes nothing, as before"""
     params = Params()
+    params.put_bool("WhiskersRadarLead", False, block=True)
     params.put_bool("WhiskersCameraSlowdown", True, block=True)
     params.put_bool("WhiskersSecondWitness", True, block=True)
     self.assertTrue(camera_objects.only_for_slowdown(params))

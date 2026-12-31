@@ -20,14 +20,9 @@ from openpilot.whiskers.features import FEATURES, Place
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 # decided with the operator, or because nobody has tried it in the car: a change here is a decision, not a cleanup
-OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersCameraSlowdown", "WhiskersRadarLead", "WhiskersSecondWitness", "WhiskersEarlySlowdown",
-       "WhiskersIgnoreRadarPoints", "WhiskersDashDistance",
-       "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque", "WhiskersTryTurns", "WhiskersLimitPress",
-       "WhiskersLowSpeedTorqueRate",
-       "WhiskersTurnSpeed", "WhiskersRunsWide", "WhiskersLaneEnds", "WhiskersTailnetPage",
-       "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
-       "WhiskersBookmarkNotes", "WhiskersSideView",
-       "WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"}
+OFF = {"WhiskersFactoryCameraLead", "WhiskersIgnoreRadarPoints", "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque",
+       "WhiskersTryTurns", "WhiskersLowSpeedTorqueRate", "WhiskersTailnetPage", "WhiskersRoadConditions", "WhiskersFastGps",
+       "WhiskersVoiceCommands", "WhiskersBookmarkNotes", "WhiskersLearnedStops"}
 
 
 class TestList(OpenpilotTestCase):
@@ -47,9 +42,13 @@ class TestList(OpenpilotTestCase):
                "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
                "WhiskersLimoStop",  # he asked for it, 2026-12-30
                "WhiskersUnansweredStop",  # the operator's choice, 2026-12-29
+               "WhiskersCrawlSeen",  # takes braking away that only the radar's object reports would add
+               # the operator's choice, 2026-12-30: every drive from now on is a test drive
+               "WhiskersBendSpeed", "WhiskersTurnSpeed", "WhiskersLaneEnds", "WhiskersMapCurves", "WhiskersCameraSlowdown",
+               "WhiskersSecondWitness", "WhiskersEarlySlowdown", "WhiskersRadarLead", "WhiskersLaneGuardRoom", "WhiskersLearnedCurves",
+               "WhiskersLearnedMargin", "WhiskersDashDistance", "WhiskersLimitPress", "WhiskersSeenStops",
                "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"
-               "WhiskersSignalAtStop",  # keeps a lane change from beginning, and never begins one
-               "WhiskersCrawlSeen"}  # takes braking away that only the radar's object reports would add
+               "WhiskersSignalAtStop"}  # keeps a lane change from beginning, and never begins one
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
   def test_complete(self):
@@ -131,15 +130,15 @@ class TestNewDefaults(OpenpilotTestCase):
   def test_the_next_change(self):
     params = Params()
     assert not new_defaults.follow(params), "a new installation has them already"
-    params.put_bool("WhiskersMapCurves", False, block=True)
+    params.put_bool("WhiskersLearnedStops", False, block=True)
     params.put_bool("WhiskersStopAhead", False, block=True)
     params.put_bool("WhiskersStopColors", True, block=True)  # as manager writes it
-    turned = ("WhiskersMapCurves", "WhiskersStopAhead", "WhiskersStopColors")
+    turned = ("WhiskersLearnedStops", "WhiskersStopAhead", "WhiskersStopColors")
     changed = [replace(feature, default=not feature.default) if feature.param in turned else feature for feature in FEATURES]
     with patch.object(new_defaults, "FEATURES", changed):
-      assert set(new_defaults.follow(params)) == {"WhiskersMapCurves", "WhiskersStopColors"}
+      assert set(new_defaults.follow(params)) == {"WhiskersLearnedStops", "WhiskersStopColors"}
       assert params.get("WhiskersStopColors") is False, "on only because that was the default"
-      assert params.get("WhiskersMapCurves") is True and params.get("WhiskersStopAhead") is False
+      assert params.get("WhiskersLearnedStops") is True and params.get("WhiskersStopAhead") is False
       assert not new_defaults.follow(params)
 
   def test_manager_does_it(self):
@@ -156,7 +155,9 @@ class TestProcesses(OpenpilotTestCase):
 
     def running(started: bool) -> set[str]:
       return {name for name in processes.NOT_NEEDED_TO_DRIVE - {"encoderd", "researchd"} if managed_processes[name].should_run(started, params, CP)}
-    assert running(True) == {"mapinfod"} and running(False) == set(), "nothing is said unless somebody turns it on"
+    assert running(True) == {"mapinfod", "roadmemd", "signsd"} and running(False) == set(), "nothing is said unless somebody turns it on"
+    for param, value in (("WhiskersRoadMemory", False), ("WhiskersSignCamera", False), ("WhiskersSeenStops", 0)):
+      params.put(param, value, block=True)
     params.put_bool("WhiskersSpokenDirections", True, block=True)
     assert running(True) == {"mapinfod", "voiced"} and running(False) == set()
     params.put_bool("NavigationEnabled", False, block=True)
@@ -233,7 +234,8 @@ class TestSlowdowns(OpenpilotTestCase):
 
   def test_off(self):
     params = Params()
-    assert set(slowdowns.Slowdowns(long_cp(), DT_MDL).sources) == {"unansweredStop"}, "what is on by default"
+    on = {field for param, field, _ in slowdowns.SOURCES if features.BY_PARAM[param].default}
+    assert set(slowdowns.Slowdowns(long_cp(), DT_MDL).sources) == on, "what is on by default"
     for param, _, _ in slowdowns.SOURCES:
       params.put_bool(param, False, block=True)
     assert slowdowns.Slowdowns(long_cp(), DT_MDL).sources == {}, "with every setting off the plan isn't touched"

@@ -244,7 +244,8 @@ class Stack:
     c.leftBlinker, c.rightBlinker = senses.signal == "left", senses.signal == "right"
     c.steeringPressed, c.steeringTorque, c.gasPressed = bool(senses.nudge) or senses.steered, 150.0 * senses.nudge, senses.gas
     c.gearShifter = "drive"
-    c.cruiseState.enabled, c.cruiseState.available, c.cruiseState.standstill = senses.engaged, True, senses.v < 0.01
+    # the Sonata doesn't report its cruise control's standstill while openpilot has the pedals, and LongControl never lets go of the brake with it
+    c.cruiseState.enabled, c.cruiseState.available, c.cruiseState.standstill = senses.engaged, True, False
     self.mail.put(message)
 
   def _surroundings(self, senses: Senses) -> None:

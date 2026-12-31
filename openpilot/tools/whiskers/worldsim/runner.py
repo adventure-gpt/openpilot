@@ -43,6 +43,11 @@ class Options:
   sign_network: Path | str | None = None  # for the version's sign camera, instead of its own; or signs.PERFECT
 
 
+def sign_network(options: Options) -> Path | str | None:
+  """Perfect sight goes for the sign camera, too, unless a network is chosen."""
+  return signs.PERFECT if options.sign_network is None and options.model == "perfect" else options.sign_network
+
+
 @dataclass
 class Run:
   scenario: Scenario
@@ -268,7 +273,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
   from openpilot.tools.whiskers.worldsim.stack import SUBSTEPS, Senses, Stack
   began, spent = time.perf_counter(), Counter()
   scene = Scene(scenario, options)
-  stack = Stack(model, dict(scenario.settings), scenario.personality, scene.delay, sign_network=options.sign_network)
+  stack = Stack(model, dict(scenario.settings), scenario.personality, scene.delay, sign_network=sign_network(options))
   route = None
   if getattr(model, "takes_route", False) and scenario.route is not False:
     from openpilot.tools.whiskers.worldsim.route import RouteMap
@@ -552,8 +557,8 @@ def software(options: Options, s: Scenario) -> dict:
     from openpilot.tools.whiskers.worldsim.stack import model_path
     path = model_path(name) if name != "perfect" else None
     _models[name] = {"model": path.name if path else "perfect sight", "model_sha256": hashlib.sha256(path.read_bytes()).hexdigest()[:12] if path else ""}
-  signs = {"sign_network": Path(options.sign_network).name} if options.sign_network is not None else {}
-  return _software | _models[name] | signs | {"settings": dict(s.settings)}
+  chosen = sign_network(options)
+  return _software | _models[name] | ({} if chosen is None else {"sign_network": Path(chosen).name}) | {"settings": dict(s.settings)}
 
 
 def save(run_: Run, folder: Path) -> None:

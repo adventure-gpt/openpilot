@@ -23,6 +23,7 @@ this way has less of the model's certainty than HardBrake asks for. HardBrake ha
 
 The objects are radarTracks, whoever reports them: the radar's points, the lead of the radar's own cruise, or the car's camera.
 """
+import math
 from collections import deque
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -66,6 +67,8 @@ def agrees(v_ego: float, d_rel: float, y_rel: float, v_lead: float, d_model: flo
 def seen_by_model(model, i: int, v_ego: float) -> tuple[float, float, float]:
   """Distance from the bumper, side (left positive) and speed over ground of the model's lead number i"""
   lead = model.leadsV3[i]
+  if not (len(lead.x) and len(lead.y) and len(lead.v)):
+    return math.inf, 0.0, 0.0  # nothing agrees with that
   model_v_ego = model.velocity.x[0] if len(model.velocity.x) else v_ego
   return lead.x[0] - RADAR_TO_CAMERA, -lead.y[0], v_ego + lead.v[0] - model_v_ego
 
