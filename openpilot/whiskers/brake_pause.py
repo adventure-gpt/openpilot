@@ -1,5 +1,9 @@
-"""Keep Steering After Braking (WhiskersPilot): WhiskersSteerWhileBraking. The driver's brake ends the speed control and pauses the steering, which comes back
-when the brake is let go. Set or Resume brings the speed control back.
+"""Keep Steering After Braking (WhiskersPilot). The driver's brake ends the speed control and pauses the steering, which comes back when the brake is let go.
+Set or Resume brings the speed control back.
+
+NOT IN THE CAR since 2026-12-31: no setting turns it on anymore, only the simulator does. On a drive with it the engine went to full throttle against the
+driver's brake: the car controller read the option before card had set it, so the car's brake controller was told that the cruise control goes on. And the
+operator doesn't want it: the brake has to switch everything off. A saved WhiskersSteerWhileBraking means nothing.
 
 card decides once per drive and puts it into CarParams' safety parameter. panda, card, selfdrived, controlsd and the car controller all read it from there.
 panda enforces it: after a brake press it lets steering through only while the brake is up, and no gas or braking until Set or Resume.
@@ -10,17 +14,17 @@ And the lever out of Drive while the car stands, without an alarm: from D to P i
 """
 from __future__ import annotations
 
+import os
+
 from opendbc.car.hyundai.values import allow_steer_after_braking, steers_after_braking
 from opendbc.car.structs import car
-from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.swaglog import cloudlog
-from openpilot.whiskers import features
 
 ButtonType = car.CarState.ButtonEvent.Type
 GearShifter = car.CarState.GearShifter
 SPEED_BUTTONS = (ButtonType.accelCruise, ButtonType.decelCruise)
-PARAM = "WhiskersSteerWhileBraking"
+SIMULATED = "WHISKERS_SIM_STEER_AFTER_BRAKING"  # sim_drive.py's scenes with it
 
 HARD_BRAKING = -4.0   # m/s^2: something is wrong, and the wheel is the driver's until they engage again
 BY_HAND = 45.0        # degrees of the wheel, with the driver's hand on it
@@ -28,9 +32,9 @@ BY_HAND_SECONDS = 0.5
 REFUSED = 50          # messages in a second. Steering goes out 100 times a second, and a few are refused at every press of the brake
 
 
-def allow(CP, params: Params) -> bool:
-  """For card, before anything reads CarParams."""
-  allowed = features.on(params, PARAM) and allow_steer_after_braking(CP)
+def allow(CP) -> bool:
+  """For card. Never in a car, see above."""
+  allowed = os.getenv(SIMULATED) == "1" and allow_steer_after_braking(CP)
   if allowed:
     cloudlog.event("steering stays on after braking")
   return allowed

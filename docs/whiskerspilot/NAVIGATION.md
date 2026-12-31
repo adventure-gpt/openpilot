@@ -180,8 +180,8 @@ the route drawn on it, and the next maneuver with its distance.
 - Slowly off the last street, less than 100 m before the route's end, you are parking: no new route is looked for unless you drive faster than 20 mph or
   get more than 250 m away, and the trip ends once you are farther from the street than was left to drive. Before, the screen said to turn around while the car was being parked.
 - In **Auto**, modeld uses the k-model while there is a route and the stock model otherwise. It only ever changes models
-  while nothing of it moves the car, because a model starts with no memory of the last few seconds: while WhiskersPilot is off, or while the car
-  stands with only the steering on (Keep Steering After Braking). Otherwise it waits, and the panel says "Press Cancel once to follow the route".
+  while nothing of it moves the car, because a model starts with no memory of the last few seconds: while WhiskersPilot is off.
+  Otherwise it waits, and the panel says "Press Cancel once to follow the route".
 - If the k-model fails while driving, the stock model takes over at the next frame, and WhiskersPilot says "Driving Model Failed"
   and hands control back to you. If it can't keep up with the camera, or crashed before, modeld uses the stock model instead.
 - The panel says "WhiskersPilot is following the route" only when the k-model is running, has a live map and a live

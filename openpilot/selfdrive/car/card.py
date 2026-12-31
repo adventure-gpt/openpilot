@@ -132,7 +132,7 @@ class Car:
       allow_hard_braking(self.CP)
     allow_set_speed_buttons(self.CP, self.params)  # WhiskersPilot
     steering_torque.allow(self.CP, self.params)  # WhiskersPilot
-    brake_pause.allow(self.CP, self.params)  # WhiskersPilot
+    brake_pause.allow(self.CP)  # WhiskersPilot: only in the simulator
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
