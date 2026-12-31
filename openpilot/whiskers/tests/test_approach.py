@@ -374,6 +374,23 @@ class TestSlower(unittest.TestCase):
     assert asked(12.0, 0.9, leads=((50.0, 5.0),), lead_accels=(-1.0,)) > 0.6
     assert asked(17.0, 0.75) > 0.6, "from fast roads as early as before: the model sees the stop too far away"
 
+  def test_a_light_that_it_already_slows_down_for_is_no_free_road(self):
+    """In the simulator, 30 mph: begun later there it stood 1.2 m nearer to a red light that it had seen, with 1.95 instead of 1.67 m/s^2"""
+    def asked(stopping: bool = False, **state) -> float:
+      rule = Approach(ONLY["even"], DT_MDL)
+      x, speeds = plan_to_stop(10.0, 10.0 ** 2 / (2 * 0.9))
+      for _ in range(20):
+        for name, value in state.items():
+          setattr(rule.demands["sign"] if name == "active" else rule, name, value)
+        with mock.patch.object(rule, "_sign", return_value=(0.0, 0.0)):
+          rule.cap(world(10.0, x=x, speeds=speeds, stopping=stopping), 0.0)
+      return rule.asked["even"]
+    assert asked() == 0.0
+    assert asked(stopping=True) > 0.6, "seen by the camera only: slowdowns.py has it"
+    assert asked(active=True) > 0.6
+    assert asked(stop_at=50.0) > 0.6
+    assert asked(stop_at=50.0, unmapped=True) == 0.0, "a stop that only the plan knows: as on a free road"
+
   def test_a_car_that_stands_far_ahead_in_town(self):
     """Drive 00000035, 1:49: at 20 mph it braked from 84 m on for a car at a stop sign, and the driver pressed the gas five times"""
     def begins(v: float, speed: float = 0.0, **kwargs) -> float:

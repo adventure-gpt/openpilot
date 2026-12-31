@@ -46,6 +46,7 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   there, and nobody is ahead, only a slowdown that the model has planned for 4 s counts in full.
   With nobody ahead and below 29 mph it starts later, at 1.1 m/s² (0.6 again from 37 mph on, on ice and behind a car): in 297 recorded minutes it added
   braking 18 times on a free road, and the driver pressed the gas after 10 of them. Replayed, a stop from 28 mph spends 4 s below 10 mph instead of 8 to 10.
+  Not for a light, sign or line that it already slows down for: there it stood 1.2 m nearer to a red light, braking harder at the end (simulator, 30 mph).
   The same for a car that stands more than 4 s ahead: the braking for it begins at 1.0 m/s² instead of 0.5. At 20 mph that was 9 s before it, and the driver
   pressed the gas five times (drive 00000035). Replayed: 7 s below 10 mph instead of 10.
 - **A stop sign on the map** that faces you is stopped at whether or not the model has seen it: from where the stop takes 1.05 m/s² (0.75 on Gentle, 1.2 on Firm), to 2 m before the map's line. Told so

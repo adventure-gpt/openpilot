@@ -404,6 +404,7 @@ class World:
   lead_accels: tuple = ()           # m/s^2 of the same cars
   a: float = 0.0                    # our own
   hint: float = 0.0                 # the camera's certainty of a car ahead, before radard believes it
+  stopping: bool = False            # slowdowns.py already slows down for a light or sign that the camera sees, or for a learned stop
   follow: float = 1.45              # s that openpilot keeps to the car ahead
   busy: bool = False                # the driver signals, steers or uses the gas, a lane change is under way, or the planner already eases off
   turn: float = math.inf            # m to the route's next maneuver
@@ -1018,7 +1019,10 @@ class Approach:
       self.pull = self.gas = None
 
     far = bool(w.leads) and all(distance > LEAD_FAR * w.v and speed < LEAD_FAR_STANDS for distance, speed in w.leads) and not w.slippery
-    self.demands["even"].start = float(np.interp(w.v, *EVEN_START_FREE)) if far or not (w.leads or w.slippery) else EVEN_START
+    # a light, sign or line that it already slows down for is no free road: begun later there, it stood 1.2 m nearer to a red light, with 1.95 instead of 1.67
+    known = w.stopping or self.demands["sign"].active or (self.stop_at is not None and not self.unmapped)
+    later = far or not (w.leads or w.slippery or known)
+    self.demands["even"].start = float(np.interp(w.v, *EVEN_START_FREE)) if later else EVEN_START
     self.demands["lead"].start = float(np.interp(w.v, *LEAD_START_FAR)) if far else LEAD_START
     self.asked["even"] = min(self.demands["even"].update(self._even(w) if self.on.even else 0.0), HARDEST)
     self.asked["curve"] = self.demands["curve"].update(self._curve(w) if self.on.curve else 0.0)
@@ -1274,10 +1278,12 @@ class PlannerApproach:
     """What the planner makes of 1 m/s too fast for the set speed, in m/s^2"""
     return COAST if self.rule is not None and self.settings.coast else 1.0
 
-  def cap(self, planned: float) -> float:
+  def cap(self, planned: float, stopping: bool = False) -> float:
+    """stopping: slowdowns.py has lowered the plan for a stop"""
     if self.rule is None or self.world is None:
       return planned
     try:
+      self.world.stopping = stopping
       return self.rule.cap(self.world, planned)
     except Exception:
       self._failed()
