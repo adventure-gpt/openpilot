@@ -958,11 +958,11 @@ class TestPictures(unittest.TestCase):
     self.assertGreater(bright(empty[0], 12.0, 0.0), 2 * bright(empty[0], 60.0, 0.0) - 16)
     self.assertGreater(bright(empty[0], 12.0, line), bright(empty[0], 12.0, 0.0) + 60)
 
-    def highest(body, up, ahead=40.0):
-      picture, _ = shapes.draw(empty, NARROW, [shapes.Placed(body, ahead, 0.0, CAMERA_HEIGHT, 0.0, 0.0)], world.light)
-      return bright(picture[0], ahead, 0.0, up)
-    self.assertGreater(highest(shapes.stop_sign(), 2.2), 3 * highest(shapes.person(), 1.2) - 32)  # the white of its rim, 16 is black
-    self.assertLess(highest(shapes.person(), 1.2), 45)
+    def brightest(body):
+      picture, _ = shapes.draw(empty, NARROW, [shapes.Placed(body, 40.0, 0.0, CAMERA_HEIGHT, 0.0, 0.0)], world.light)
+      return int(picture[0][np.abs(picture[0].astype(int) - empty[0]) > 3].max())
+    self.assertGreater(brightest(shapes.stop_sign()), brightest(shapes.person((40, 42, 48))) + 40)
+    self.assertGreater(brightest(shapes.car()), brightest(shapes.person((40, 42, 48))) + 20)
     by_day = shapes.draw(empty, NARROW, [shapes.Placed(shapes.car(), 40.0, 0.0, CAMERA_HEIGHT, math.pi, 0.0)], shapes.Light())[0][0].max()
     dazzled = shapes.draw(empty, NARROW, [shapes.Placed(shapes.car(), 40.0, 0.0, CAMERA_HEIGHT, math.pi, 0.0)], world.light)[0][0].max()
     self.assertGreater(dazzled, by_day)
