@@ -1,4 +1,5 @@
 """The sequence, against panda's real safety code and a pretend power steering that answers as told"""
+from itertools import pairwise
 from types import SimpleNamespace
 
 from opendbc.car.car_helpers import interfaces
@@ -7,7 +8,8 @@ from opendbc.car.structs import CarParams
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.whiskers.spas_test import ATTEMPTS, CHECKSUMS, IDLE, MDPS11, PARAM, SAS11, SPAS11, SpasTest, allow, crc8, spas11
+from openpilot.whiskers.spas_test import (ATTEMPTS, CHECKSUMS, HANDSHAKE, IDLE, MDPS11, PARAM,
+                                          SAS11, SPAS11, STEPS, SpasTest, allow, crc8, spas11)
 
 SONATA = 44036  # what the car had on 2026-12-30
 
@@ -18,7 +20,9 @@ class Car:
     self.stat, self.angle, self.gear, self.panda_brake = 1, -6.0, 0, True
     self.lamp, self.t, self.echo = 0, 0, []
     self.cs = SimpleNamespace(gearShifter="park", standstill=True, vEgo=0.0, brakePressed=True, parkingBrake=True, seatbeltUnlatched=False, doorOpen=False,
-                              steeringPressed=False, canValid=True, steerFaultTemporary=False, steerFaultPermanent=False, steeringTorqueEps=0.0)
+                              steeringPressed=False, canValid=True, steerFaultTemporary=False, steerFaultPermanent=False, steeringTorqueEps=0.0,
+                              steeringRateDeg=0.0)
+    self.follow = 0.0  # of the way to the angle asked for, per message
     self.enabled = self.quiet = False
     self.tuples = True  # the card hands (address, dat, src) tuples, not objects
     self.panda = libsafety_py.libsafety
@@ -53,6 +57,8 @@ class Car:
       if passed:
         self.sent.append(m)
         self.stat = self.eps(m.dat[0] & 0xF)
+        if self.stat == 5:
+          self.angle += self.follow * (int.from_bytes(m.dat[1:3], "little", signed=True) / 10 - self.angle)
       else:
         self.refused += 1
 
@@ -60,6 +66,23 @@ class Car:
     for _ in range(round(seconds * 100)):
       self.step()
     return self
+
+
+FOLLOWS = {0: 2, 1: 2, 2: 2, 3: 3, 4: 4, 5: 5, 7: 7}.get
+UNTIL_STEPS = 5 + sum(s for _, s in (*IDLE, *HANDSHAKE))
+
+
+def cancelled(car, n):
+  after = car.sent[n:]
+  return 48 <= len(after) <= 51 and all(m.dat[0] & 0xF == 7 for m in after)
+
+
+def turning(seconds=0.5):
+  car = Car(FOLLOWS)
+  car.follow = 0.3
+  car.run(UNTIL_STEPS + seconds)
+  assert car.sent and car.test.step is not None and car.test.end is None
+  return car
 
 
 def states(car):
@@ -74,7 +97,7 @@ def trouble(what, value, end):
   car.run(1)
   setattr(car.cs, what, type(value)(0))
   car.run(20)
-  assert car.saved["end"] == end and len(car.sent) == n
+  assert car.saved["end"] == end and cancelled(car, n)
 
 
 def condition(change):
@@ -120,32 +143,77 @@ class TestSpasTest(OpenpilotTestCase):
     car = Car().run(40)
     assert car.saved["end"] == "done" and car.refused == 0
     assert states(car) == [s for s, _ in IDLE] * len(CHECKSUMS)
+    assert {m.dat[0] & 0xF for m in car.sent[:-52]} == {0, 1, 2}
     assert all(p["stat"] == [1] and p["spasFunc"] == [0] and p["blocked"] == 0 and p["fromOthers"] == 0 for p in car.saved["phases"])
-    assert abs(sum(p["sent"] for p in car.saved["phases"]) - len(car.sent)) <= 2 and abs(len(car.sent) - 24 * 50) <= 3
+    assert abs(sum(p["sent"] for p in car.saved["phases"]) - len(car.sent)) <= 3 and abs(len(car.sent) - 6 * 50 - 50) <= 3
     assert [b.dat[4] - a.dat[4] & 0xFF for a, b in zip(car.sent, car.sent[1:], strict=False)] == [1] * (len(car.sent) - 1)
     n = len(car.sent)
     car.run(10)
     assert len(car.sent) == n
 
-  def test_tuples_from_the_card(self):
-    # 2026-12-30: the first car run crashed because read() took card's (address, dat, src) tuples for objects
-    car = Car(lambda state: {2: 2, 3: 3, 4: 4, 5: 5}.get(state, 1))
-    car.tuples = True
-    car.run(40)
-    assert car.saved["end"] == "done" and car.refused == 0
-    assert states(car) == [0, 1, 2, 3, 4, 5, 7]
-    assert {m.dat[1:3] for m in car.sent} == {bytes([0xC4, 0xFF])}
+  def test_wheel_follows_all_steps(self):
+    for tuples in (True, False):  # 2026-12-30: the first car run crashed because read() took card's tuples for objects
+      car = Car(FOLLOWS)
+      car.tuples, car.follow = tuples, 0.3
+      car.run(120)
+      assert car.saved["end"] == "done" and car.refused == 0, (car.saved["end"], car.refused)
+      assert states(car) == [0, 3, 4, 5] + [5] * len(STEPS)
+      assert [p["target"] for p in car.saved["phases"][4:]] == [s[0] for s in STEPS]
+      assert all(p["reached"] is not None and abs(p["last"] + 6.0 - p["target"]) < 1 for p in car.saved["phases"][4:])
+      asked = [int.from_bytes(m.dat[1:3], "little", signed=True) / 10 for m in car.sent]
+      assert (min(asked), max(asked)) == (-426.0, 414.0)
+      assert max(abs(b - a) for a, b in pairwise(asked)) <= 1.91
+      assert abs(car.angle + 6.0) < 1 and car.sent[-1].dat[0] & 0xF == 7
+      n = len(car.sent)
+      car.run(20)
+      assert len(car.sent) == n
 
-  def test_reaction_goes_through_the_handshake_with_the_same_angle(self):
-    car = Car(lambda state: {2: 2, 3: 3, 4: 4, 5: 5}.get(state, 1)).run(40)
-    assert car.saved["end"] == "done" and car.refused == 0
-    assert states(car) == [0, 1, 2, 3, 4, 5, 7]
-    assert {m.dat[1:3] for m in car.sent} == {bytes([0xC4, 0xFF])}
+  def test_wheel_that_stays_ends_it_at_the_first_step(self):
+    car = Car(FOLLOWS).run(40)
+    assert car.saved["end"] == "notReached" and car.saved["phases"][-1]["target"] == 10 and car.refused == 0
+    assert max(int.from_bytes(m.dat[1:3], "little", signed=True) for m in car.sent) == 40
+    assert car.sent[-1].dat[0] & 0xF == 7
+
+  def test_while_the_wheel_turns(self):
+    for change, end in (({"steeringTorqueEps": 81.0}, "motorOutput"), ({"steeringRateDeg": -251.0}, "wheelSpeed"), ({"steerFaultTemporary": True}, "fault"),
+                        ({"steeringPressed": True}, "interrupted"), ({"doorOpen": True}, "interrupted")):
+      car = turning()
+      before = vars(car.cs).copy()
+      n = len(car.sent)
+      vars(car.cs).update(change)
+      car.run(2)
+      vars(car.cs).update(before)
+      car.run(20)
+      assert car.saved["end"] == end and cancelled(car, n), (change, car.saved["end"])
+    car = turning()
+    car.cs.steeringTorqueEps = 79.0
+    assert car.run(1).test.end is None
+
+  def test_brake_or_gear_while_the_wheel_turns(self):
+    for change in ({"brakePressed": False}, {"gearShifter": "drive"}):
+      car = turning()
+      n = len(car.sent)
+      vars(car.cs).update(change)
+      car.gear = 5 if "gearShifter" in change else 0
+      car.run(20)
+      assert car.saved["end"] == "interrupted" and len(car.sent) == n  # panda lets nothing through
+
+  def test_wheel_far_away(self):
+    car = turning()
+    car.follow, car.angle = 0.0, 60.0
+    assert car.run(1).saved["end"] == "notFollowing"
+
+  def test_only_from_straight(self):
+    car = Car()
+    car.angle = 10.5
+    assert not car.run(10).sent and car.saved["missing"] == ["wheelStraight"]
+    car.angle = 9.5
+    assert car.run(6).sent
 
   def test_never_asks_for_steering_without_a_reaction(self):
     for answer in (0, 1, 6, 7, 8):
       car = Car(lambda state, answer=answer: answer).run(40)
-      assert {m.dat[0] & 0xF for m in car.sent} == {0, 1, 2}
+      assert {m.dat[0] & 0xF for m in car.sent} == {0, 1, 2, 7}
 
   def test_eps_leaves_during_the_handshake(self):
     car = Car(lambda state: {2: 2, 3: 3, 4: 8}.get(state, 1)).run(40)
@@ -162,7 +230,7 @@ class TestSpasTest(OpenpilotTestCase):
       n = len(car.sent)
       vars(car).update(change)
       car.run(20)
-      assert car.saved["end"] == end and len(car.sent) == n
+      assert car.saved["end"] == end and cancelled(car, n)
 
   def test_conditions(self):
     for change in ({"gearShifter": "reverse"}, {"standstill": False}, {"brakePressed": False}, {"parkingBrake": False}, {"seatbeltUnlatched": True},
