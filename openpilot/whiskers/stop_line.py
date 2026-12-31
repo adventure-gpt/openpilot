@@ -23,13 +23,16 @@ BESIDE = 0.4                     # m before and behind it that have to be darker
 CONTRAST = 0.10                  # of the road's brightness, and
 LEAST = 7.0                      # this much of 255
 ACROSS = 0.8                     # share of the width that has to have it
+MAYBE = 0.6                      # with this share it may be a line, enough to not drive on over it
 EVEN = 0.35                      # how much the road's brightness may vary beside the line: more is a shadow, a reflection or a car
 SAME = 1.6                       # m between two looks at the same line: the car's nose dips when it brakes
 LOOKS = 2
+NEWEST = 0.5                     # share of the newest look, which is the closest one: at 00000007 2:17 the place came from 5.9 to 3.6 m nearer with each
 SURELY = 0.6                     # of the looks at it
 SIDES = 0.2                      # of its contrast, that the road before and behind a painted line may differ. At four real ones it was up to 0.15. At a
                                  # seam in the asphalt with the sun on one side it was 0.2 to 0.4, and that was taken for a line (0000003d 1:21, 2026-12-31)
-SHOWN_TO = 15.0                  # m: farther away even a good line is too faint to say that there is none
+SHOWN_TO = 10.5                  # m: farther away even a good line doesn't show. Three bright ones first did at 10 to 12 m (00000007 2:17, 6:27, 0000000d 0:49)
+SHOWN_OF = 2.0                   # m of it, at least
 SHOWN_LEAST = 40.0               # of 255, darker than this it is night or shade
 SHOWN_EVEN = 0.9                 # share of the road that has to be even enough for a line to stand out
 
@@ -74,7 +77,7 @@ def find(road: np.ndarray, sure: bool = True) -> float | None:
     share = (contrast > np.maximum(CONTRAST * around, LEAST)).mean(1)
     uneven = np.std(before, axis=1) / np.maximum(level[:, 0], 1.0)
     alike = np.abs(np.median(before, 1) - np.median(behind, 1)) <= SIDES * np.median(line - (before + behind) / 2, 1)
-    good = np.flatnonzero((share >= ACROSS) & (uneven < EVEN) & (alike | (not sure)))
+    good = np.flatnonzero((share >= (ACROSS if sure else MAYBE)) & (uneven < EVEN) & (alike | (not sure)))
     if len(good):
       # the best fit within half a meter of the nearest one
       near = good[good < good[0] + round(0.5 / STEP)]
@@ -89,7 +92,7 @@ def shown(road: np.ndarray) -> tuple[float, float]:
   """m ahead from where to where the picture shows the road so well that a line would have been found, (0, 0) if it doesn't"""
   road = road[:round((SHOWN_TO - NEAREST) / STEP)]
   seen = np.flatnonzero(np.isfinite(road).all(1))
-  if len(seen) < SEEN / STEP or seen[-1] - seen[0] != len(seen) - 1:
+  if len(seen) < SHOWN_OF / STEP or seen[-1] - seen[0] != len(seen) - 1:
     return 0.0, 0.0
   road = road[seen]
   level = np.median(road, 1)
@@ -122,7 +125,7 @@ class StopLine:
     else:
       same.looks += 1
       same.sure += sure
-      same.place += (place - same.place) / same.looks
+      same.place += (place - same.place) * max(1 / same.looks, NEWEST)
 
   @property
   def place(self) -> float | None:

@@ -743,7 +743,10 @@ class TestStopSign(unittest.TestCase):
     for lines, leads in (((Line(5.0, "stopSign", False), Line(6.0, "signal", False)), ()), ((Line(5.0, "stopSign", False),), ((8.0, 0.0),)), ((), ())):
       rule.stop_at, rule.known_from = 1.0, 30.0
       assert rule._roll_on(world(1.5, lines=lines, leads=leads, farther=lambda stop: 1.0)) is None
-    rule.stands_at, there = None, world(1.5, lines=(Line(5.0, "stopSign", False),), farther=lambda stop: 1.0)
+    rule.stands_at, rule.stop_at, line = None, 3.0, (Line(5.0, "stopSign", False),)
+    assert rule._roll_on(world(1.5, lines=line, farther=lambda stop: 0.0)) is None
+    assert rule._roll_on(world(1.5, lines=line, farther=lambda stop: 1.0)) is not None, "the road there came into sight only now"
+    rule.stands_at, rule.stop_at, there = None, 1.0, world(1.5, lines=(Line(5.0, "stopSign", False),), farther=lambda stop: 1.0)
     assert abs(rule._roll_on(there) - 2.0) < 0.01
     rule.stands_at, rule.known_from = None, 3.6
     assert rule._roll_on(there) is None, "0c 2:21, a stop that it settled on just before"

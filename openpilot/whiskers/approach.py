@@ -222,11 +222,12 @@ WAIT_GIVES = ((0.35, 0.6), (0.0, 0.8))
 WAIT_JERK = 1.0          # m/s^3, to let go of what it was braking with
 SIGN_BEFORE = 1.5        # m that it plans to stand before the model's place at such a sign, because the brakes answer late...
 SIGN_BEFORE_SHARE = 0.25  # ...and no more than this share of what is left, so that the last meters don't get harder
-# Where the camera shows that there is room (seen_line.py), the last meters are let go of sooner and the car stands up to 1.5 m farther. Not at lights
+# Where the camera shows that there is room (seen_line.py), the last meters are let go of sooner and the car stands up to 1 m farther. Not at lights
 ROLL_ON_ROOM = 0.3       # m, less isn't worth it
 ROLL_ON_BELOW = 3.0      # m/s. Begun sooner, it only braked later and then harder
 ROLL_ON_MODEL = (-2.4, -1.8)  # m/s^2, over this the model gets its way
 ROLL_ON_LEAST = 0.45     # m/s^2
+ROLL_ON_ASKS = 2.0       # m before it, until then it looks again whether there is room
 ROLL_ON_KNOWN = 8.0      # m before it, at least, the car has to have settled on this stop. At 0c 2:21 he had pressed the gas, and the model's next place,
                          # 3.6 m ahead, was past the crossing road's edge already
 SIGN_STEADY = 0.1        # of each new place that the model sees: from picture to picture it jumps by 1 to 2 m, and close to the line each jump was a jolt
@@ -591,7 +592,7 @@ class Approach:
     if not self.on.line or self.stop_at is None or self.holding or w.leads or w.v > ROLL_ON_BELOW or near != {"stopSign"}:
       self.stands_at = None
       return None
-    if self.stands_at is None:
+    if self.stands_at is None or (self.stands_at < 0.0 and self.stop_at > ROLL_ON_ASKS):  # the road there comes into sight only now
       more = w.farther(self.stop_at) if self.known_from >= ROLL_ON_KNOWN else 0.0
       self.stands_at = self.odometer + self.stop_at + more if more > ROLL_ON_ROOM else -1.0
     return max(self.stands_at - self.odometer, 0.0) if self.stands_at >= 0.0 else None

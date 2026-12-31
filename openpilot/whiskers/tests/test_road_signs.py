@@ -1036,7 +1036,7 @@ class TestStopLine(unittest.TestCase):
     plain = self.picture(eye, lambda x, y: 0 * x)
     near, far = above(plain)
     self.assertLess(near, 7.7)
-    self.assertGreater(far, 14.0)
+    self.assertAlmostEqual(far, stop_line.SHOWN_TO, delta=0.15, msg="farther on even a bright line doesn't show")
     self.assertEqual(above(plain // 4), (0.0, 0.0), "night")
     self.assertEqual(above(self.picture(eye, lambda x, y: 1.0 * (np.sin(9 * y) > 0))), (0.0, 0.0), "shadows")
 

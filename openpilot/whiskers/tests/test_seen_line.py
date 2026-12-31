@@ -21,9 +21,9 @@ def drive(line=None, band=None, road=True, stop=20.0, valid=True) -> float:
   seen, at = SeenLine(), 0.0
   for i in range(int((stop - 4.0) / (4.0 * DT))):
     at += 4.0 * DT
-    ahead = {name: place - at if place is not None and 7.5 < place - at < 14.0 else 0.0 for name, place in (("line", line), ("band", band or line))}
+    ahead = {name: place - at if place is not None and 7.5 < place - at < 10.5 else 0.0 for name, place in (("line", line), ("band", band or line))}
     if i % 5 == 0:
-      seen.update(Mail(valid, roadFrom=7.5 if road else 0.0, roadTo=14.9 if road else 0.0, **ahead), 4.0, DT)
+      seen.update(Mail(valid, roadFrom=7.5 if road else 0.0, roadTo=10.5 if road else 0.0, **ahead), 4.0, DT)
     else:
       seen.update(NS(data={}), 4.0, DT)
   return seen.farther(stop - at)
@@ -36,20 +36,28 @@ class TestSeenLine(unittest.TestCase):
     assert abs(drive(line=20.0 + BUMPER + 0.8) - 0.8) < 0.25
     assert drive(line=26.0) == TO_LINE
 
+  def test_the_nearest_look_counts(self):
+    """00000007 2:17: the same line each look from nearer shows the same line nearer, by 2.3 m in all"""
+    seen = SeenLine()
+    for place in (5.2, 4.1, 3.6, 3.2, 2.9):
+      seen.update(Mail(line=8.0 + place, band=8.0 + place), 0.0, DT)
+    self.assertAlmostEqual(seen.farther(8.0), 2.9 - BUMPER)
+
   def test_a_road_without_one(self):
     assert drive() == NO_LINE
     assert drive(road=False) == 0.0, "the road wasn't shown, as at night"
     assert drive(valid=False) == 0.0
 
   def test_not_clear(self):
-    for after in (-1.5, 0.1, 1.0, 3.0, 6.0):
+    for after in (-1.5, 0.1, 1.0, 3.0, 5.0):
       assert drive(band=20.0 + after) == 0.0, after
 
   def test_too_few_looks(self):
     seen = SeenLine()
     for n in range(LOOKS):
-      assert seen.farther(8.0) == 0.0, n
-      seen.update(Mail(roadFrom=7.5, roadTo=14.9), 0.0, DT)
-    assert seen.farther(8.0) == NO_LINE
+      assert seen.farther(6.3) == 0.0, n
+      seen.update(Mail(roadFrom=7.5, roadTo=10.5), 0.0, DT)
+    assert seen.farther(6.3) == NO_LINE
+    assert seen.farther(5.5) == seen.farther(7.0) == 0.0, "only a part of the road there was seen from close enough"
     assert seen.farther(30.0) == 0.0, "another place"
     assert seen.farther(float("nan")) == 0.0

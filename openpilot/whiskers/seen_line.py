@@ -14,11 +14,11 @@ from openpilot.whiskers.road_signs import BUMPER
 
 SERVICE = 'whiskersRoadSigns'
 NO_LINE = 1.0             # m farther where there is none. Bryan drove on by 1.3 and 3.1 m
-TO_LINE = 1.5             # m farther at the most, up to a line that is seen
+TO_LINE = 1.0             # m farther at the most, up to a line that is seen. With 1.5 it came over a crosswalk's edge at 00000007 2:17 in 9 of 100 tries
 BELONGS = 8.0             # m after the model's place, up to where a line can be this stop's. Before it, too: at 0000000e 4:24 the model's place moved past one
 BEFORE = 5.0              # m, the same for what may be a line
-SHOW = (1.5, 4.0)         # m after the model's place, that a picture has to show: where the bumper is, and what lies before it a meter farther on
-LOOKS = 3                 # such pictures
+SHOW = (1.5, 2.0, 2.5, 3.0, 3.5, 4.0)  # m after the model's place, that the pictures have to show: where the bumper is, and what lies before it a meter on
+LOOKS = 3                 # pictures of a part of it, from close enough (stop_line.SHOWN_TO), and each part on one of them at least
 
 
 class SeenLine:
@@ -47,9 +47,11 @@ class SeenLine:
     place = self.odometer + stop
     if not math.isfinite(place):
       return 0.0
+    near = [band for band in self.bands if -BEFORE < band - place < BELONGS]
     if self.line is not None and self.line - place < BELONGS:
-      return min(max(self.line - BUMPER - place, 0.0), TO_LINE)
-    if any(-BEFORE < band - place < BELONGS for band in self.bands):
+      # the nearest of all looks at it: from farther away it seems to be up to 2 m farther on (00000007 2:17)
+      return min(max(min([self.line, *near]) - BUMPER - place, 0.0), TO_LINE)
+    if near:
       return 0.0
-    shown = sum(near <= place + SHOW[0] and far >= place + SHOW[1] for near, far in self.looks)
-    return NO_LINE if shown >= LOOKS else 0.0
+    shown = [[near <= place + part <= far for part in SHOW] for near, far in self.looks]
+    return NO_LINE if sum(map(any, shown)) >= LOOKS and all(map(any, zip(*shown, strict=True))) else 0.0

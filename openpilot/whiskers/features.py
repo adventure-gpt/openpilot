@@ -57,7 +57,7 @@ FEATURES: tuple[Feature, ...] = (
     "green. Behind other cars it goes on by itself. Also slows down for stop signs that the map on this device knows and the camera may miss; the gas " +
     "pedal waves one through. It can still miss a sign or a light: be ready to brake."), default=True, next_drive=True, untried=False),
   Feature("WhiskersStopAtLine", Place.DRIVING, tr_noop("Stop Closer to the Line"), tr_noop(
-    "Stops up to 5 feet farther ahead at a stop sign when the camera shows that there is room: up to a painted stop line that it sees, or 3 feet " +
+    "Stops up to 3 feet farther ahead at a stop sign when the camera shows that there is room: up to a painted stop line that it sees, or 3 feet " +
     "farther where it sees the road and no line. Otherwise it stops where the driving model wants to. Needs Look for Signs and Lights."),
     default=True, next_drive=True),
   Feature("WhiskersEarlyBraking", Place.DRIVING, tr_noop("Brake Earlier and Evenly"), tr_noop(
