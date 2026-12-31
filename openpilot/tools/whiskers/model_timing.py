@@ -10,6 +10,9 @@ while driving, and off again afterwards. It refuses to run while the car is on, 
 Where the network for stop signs and lights is built, it is timed too ("signs"), and the stock model once more with it at work beside it, four times a
 second: both share the graphics unit. Look for Signs and Lights is worth turning on if the stock model's times hardly change.
 
+A driving model gets its pictures straight out of their buffers where that is built (whiskers/camera_warp.py), as in modeld. "knav+copies" is the
+same model with the copies that upstream makes: the difference is what they cost.
+
 What it can't see: the rest of openpilot also runs while driving (camera, encoders, logging), so real frames are a little
 slower than these. A model fits if 99 frames in 100 stay well under 48 ms, where modeld gives a route model up.
 """
@@ -35,6 +38,7 @@ CAMERAS = ((1928, 1208), (1344, 760))  # the 3X's two sensors; the larger is the
 SKIP = 20  # frames before the timing settles
 FRAME = 0.05
 SIGNS, BESIDE = "signs", "stock+signs"
+COPIES = "copies"
 
 
 def installed_models() -> dict[str, Path]:
@@ -42,6 +46,10 @@ def installed_models() -> dict[str, Path]:
   paths = {STOCK: model_path('driving')} | {name: knav_path(name) for name in ROUTE_MODELS} | {SIGNS: model_path('road_signs_1')}
   if paths[SIGNS].is_file() and paths[SIGNS].stat().st_size >= 1024:
     paths[BESIDE] = paths[STOCK]
+  camera = camera_size()
+  warp = model_path(f"driving_camera_warp_{camera[0]}x{camera[1]}") if camera is not None else None
+  if warp is not None and warp.is_file() and warp.stat().st_size >= 1024:
+    paths |= {f"{name}+{COPIES}": paths[name] for name in (STOCK, *ROUTE_MODELS)}
   return {name: path for name, path in paths.items() if path.is_file() and path.stat().st_size >= 1024}
 
 
@@ -55,15 +63,17 @@ def summarize(times: list[float]) -> dict:
           "max_ms": round(float(ms.max()), 1), "over_48ms": int((ms > SLOW_FRAME_SECONDS * 1e3).sum())}
 
 
-def measure(name: str, path: Path, camera: tuple[int, int], frames: int) -> dict:
+def measure(name: str, path: Path, camera: tuple[int, int], frames: int, copies: bool = False) -> dict:
   """In a process of its own: load one model the way modeld does and time it."""
   from openpilot.selfdrive.modeld.constants import ModelConstants
   from openpilot.selfdrive.modeld.modeld import ModelState
   from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
+  from openpilot.whiskers.camera_warp import CameraWarp
   if COMMA_HARDWARE:
     from openpilot.common.realtime import config_realtime_process
     config_realtime_process(7, 54)  # modeld's core and priority
   start = time.monotonic()
+  ModelState.camera_warp = None if copies else CameraWarp.load(*camera)
   model = ModelState(*camera, False, name)
   loaded = time.monotonic() - start
 
@@ -73,8 +83,7 @@ def measure(name: str, path: Path, camera: tuple[int, int], frames: int) -> dict
 
   size = get_nv12_info(*camera)[3]
   rng = np.random.default_rng(0)
-  pictures = [Buffer(rng.integers(0, 256, size, dtype=np.uint8)) for _ in range(2)]
-  bufs = dict.fromkeys(model.vision_input_names, pictures[0])
+  pictures = [{name: Buffer(rng.integers(0, 256, size, dtype=np.uint8)) for name in model.vision_input_names} for _ in range(2)]
   inputs = {"desire_pulse": np.zeros(ModelConstants.DESIRE_LEN, np.float32), "traffic_convention": np.array([1., 0.], np.float32),
             "action_t": np.array([0.3, 0.9], np.float32)}
   if model.nav is not None:  # the route's two inputs, full as on a real route
@@ -85,7 +94,7 @@ def measure(name: str, path: Path, camera: tuple[int, int], frames: int) -> dict
   times = []
   for i in range(frames + SKIP):
     began = time.perf_counter()
-    model.run(dict.fromkeys(bufs, pictures[i % 2]), transforms, inputs)
+    model.run(pictures[i % 2], transforms, inputs)
     took = time.perf_counter() - began
     times.append(took)
     time.sleep(max(FRAME - took, 0.0))  # at the camera's rate, so the clocks behave as onroad
@@ -175,6 +184,7 @@ def run(params: Params, frames: int, only: list[str] | None = None) -> list[dict
         break
       print(f"{name}...", file=sys.stderr, flush=True)
       command = [sys.executable, __file__, "--one", name.partition("+")[0], str(path), *map(str, camera)]
+      command += ["--copies"] if name.endswith(COPIES) else []
       try:
         other = beside([sys.executable, __file__, "--one", SIGNS, str(path), *map(str, camera)], env) if name == BESIDE else None
       except ChildProcessError as e:  # the other results still count
@@ -212,11 +222,12 @@ def main() -> int:
   p.add_argument("--models", nargs="+", help="only these, such as stock knav")
   p.add_argument("--json", action="store_true")
   p.add_argument("--one", nargs=4, metavar=("NAME", "PATH", "WIDTH", "HEIGHT"), help=argparse.SUPPRESS)
+  p.add_argument("--copies", action="store_true", help=argparse.SUPPRESS)
   args = p.parse_args()
   if args.one:
     name, path, width, height = args.one
     camera = int(width), int(height)
-    print(json.dumps(measure_signs(camera, args.frames) if name == SIGNS else measure(name, Path(path), camera, args.frames)))
+    print(json.dumps(measure_signs(camera, args.frames) if name == SIGNS else measure(name, Path(path), camera, args.frames, args.copies)))
     return 0
   params = Params()
   if onroad(params):

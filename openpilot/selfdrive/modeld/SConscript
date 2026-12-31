@@ -95,7 +95,7 @@ for name in ('driving_knav', 'driving_knav_memory', 'driving_knav_steer'):  # wh
 def warp_optional(target, source, env):
   output_path, cmd = target[0].abspath, source[-1].get_contents().decode()
   if subprocess.run(cmd, shell=True, env=env['ENV']).returncode != 0:
-    print('\033[93mmodeld: no warp for stop signs and lights\033[0m')
+    print(f'\033[93mmodeld: no {os.path.basename(output_path)}\033[0m')
     with open(output_path, 'w') as f:
       f.write('compile failed')
   return 0
@@ -127,6 +127,14 @@ for cam_w, cam_h in camera_configs:
          f'--warp-to {model_w}x{model_h} --layout yuv420 --frames 2 '
          f'--output {warp_path}')
   lenv.Command(warp_path, tinygrad_files + warp_deps + [Value(cmd)], cmd)
+
+  # WhiskersPilot: the same without copying the pictures first (whiskers/camera_warp.py). Optional: without it modeld copies them
+  camera_warp = File(f"models/driving_camera_warp_{cam_w}x{cam_h}_tinygrad.safetensors").abspath
+  script = File('#openpilot/selfdrive/modeld/compile_camera_warp.py')
+  cmd = (f'{tg_flags} {mac_brew_string} {taskset}timeout -k 10 900 python3 "{script.abspath}" '
+         f'--frame {cam_w},{cam_h},{stride},{y_height},{uv_height},{stride * (y_height + uv_height)} '
+         f'--warp-to {model_w}x{model_h} --output "{camera_warp}"')
+  lenv.Command(camera_warp, tinygrad_files + warp_deps + [script, Value(cmd)], Action(warp_optional, "  [WARP, optional] $TARGET"))
 
 dm_w, dm_h = DM_INPUT_SIZE
 for cam_w, cam_h in camera_configs:

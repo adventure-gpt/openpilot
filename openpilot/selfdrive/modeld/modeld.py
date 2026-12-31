@@ -46,6 +46,7 @@ from openpilot.selfdrive.modeld.helpers import chestnut_present, chestnut_compil
 from openpilot.selfdrive.modeld.helpers import knav_path
 from openpilot.selfdrive.modeld.nav_inputs import NavInputs
 from openpilot.common.git import get_commit
+from openpilot.whiskers.camera_warp import CameraWarp
 from openpilot.whiskers.lane_change import LaneChangeAssist
 from openpilot.whiskers.model_guard import ModelGuard
 from openpilot.whiskers.route_turn import TurnDesire
@@ -162,6 +163,7 @@ def compile_copy(tensor: Tensor) -> Callable[[], Tensor]:
 
 class ModelState:
   prev_desire: np.ndarray  # for tracking the rising edge of the pulse
+  camera_warp: CameraWarp | None = None  # WhiskersPilot: set before the models are made, and they don't copy the pictures
 
   def __init__(self, cam_w: int, cam_h: int, chestnut: bool, route_model: str | None = None):
     # WhiskersPilot: route_model is one of ROUTE_MODELS. Whichever it is, everything outside of the loading calls it KNAV
@@ -182,6 +184,7 @@ class ModelState:
 
     stride, y_height, uv_height, _ = get_nv12_info(cam_w, cam_h)
     self.frame_copy_size = stride * (y_height + uv_height)
+    self.camera_warp = None if chestnut else type(self).camera_warp  # its own from here on: pack_inputs depends on it
     self.pack_inputs()
     self.run_warp = load_model(f'driving_warp_{cam_w}x{cam_h}', chestnut)['run']
     self.run_model = jits['run']
@@ -196,7 +199,8 @@ class ModelState:
     shapes = {'tfm': (2, 3, 3)} | {name: shape for name, (shape, _) in self.input_shapes.items()
                                    if name not in self.state_pairs and name != 'new_img'}
     npy_size = sum(round_up(math.prod(shape) * 4, 128) for shape in shapes.values())
-    self.packed_input = np.zeros(npy_size + 2 * self.frame_copy_size, dtype=np.uint8)
+    copied = 2 if self.camera_warp is None else 0
+    self.packed_input = np.zeros(npy_size + copied * self.frame_copy_size, dtype=np.uint8)
     self.input_host = Tensor(self.packed_input, device='NPY')
     self.input_device = self.input_host.to(self.model_device)
     self.copy_inputs = compile_copy(self.input_device)
@@ -207,9 +211,10 @@ class ModelState:
       self.npy[name] = np.ndarray(shape, dtype=np.float32, buffer=self.packed_input, offset=offset)
       self.input_queues[name] = input_view(self.input_device._buffer(), shape, dtypes.float32, offset)
       offset += round_up(self.npy[name].nbytes, 128)
-    self.frames = self.packed_input[npy_size:].reshape(2, self.frame_copy_size)
-    self.warp_inputs = {'input_frame': input_view(self.input_device._buffer(), self.frames.shape, dtypes.uint8, npy_size),
-                        'M_inv': self.input_queues.pop('tfm')}
+    self.warp_inputs = {'M_inv': self.input_queues.pop('tfm')}
+    if self.camera_warp is None:
+      self.frames = self.packed_input[npy_size:].reshape(2, self.frame_copy_size)
+      self.warp_inputs['input_frame'] = input_view(self.input_device._buffer(), self.frames.shape, dtypes.uint8, npy_size)
 
   def slice_outputs(self, model_outputs: np.ndarray, output_slices: dict[str, slice]) -> dict[str, np.ndarray]:
     return {k: model_outputs[np.newaxis, v] for k,v in output_slices.items()}
@@ -217,7 +222,8 @@ class ModelState:
   def run(self, bufs: Mapping[str, VisionBuf | np.ndarray], transforms: dict[str, np.ndarray],
           inputs: dict[str, np.ndarray], after_enqueue: Callable[[], None] | None = None) -> dict[str, np.ndarray]:
     for i, key in enumerate(self.vision_input_names):
-      np.copyto(self.frames[i], np.frombuffer(bufs[key].data, dtype=np.uint8, count=self.frame_copy_size))
+      if self.camera_warp is None:
+        np.copyto(self.frames[i], np.frombuffer(bufs[key].data, dtype=np.uint8, count=self.frame_copy_size))
       self.npy['tfm'][i] = transforms[key]
 
     # Model decides when action is completed, so desire input is just a pulse triggered on rising edge
@@ -235,7 +241,10 @@ class ModelState:
           self.npy[name][:] = value
 
     self.copy_inputs()
-    self.input_queues['new_img'] = self.run_warp(**self.warp_inputs)
+    if self.camera_warp is None:
+      self.input_queues['new_img'] = self.run_warp(**self.warp_inputs)
+    else:
+      self.input_queues['new_img'] = self.camera_warp(*(bufs[key].data for key in self.vision_input_names), **self.warp_inputs)
     self.run_model(output_buffers=self.outputs, **self.input_queues)
     if self.chestnut and (err := Device[cast(str, self.outputs['outputs'].device)].error_state.host.view(fmt='q')[0]):
       raise RuntimeError(f"chestnut failed with {err}")
@@ -400,6 +409,8 @@ def run_modeld(demo=False):
     else:
       params.put_bool("ChestnutActive", model is not None)
 
+  ModelState.camera_warp = CameraWarp.load(cam_w, cam_h) if use_extra_client else None  # it needs two buffers
+  cloudlog.warning(f"the pictures are {'copied' if ModelState.camera_warp is None else 'read where the camera puts them'}")
   small_model = ModelState(cam_w, cam_h, False) if model is None or CHESTNUT else None
   if model is None:
     model = small_model

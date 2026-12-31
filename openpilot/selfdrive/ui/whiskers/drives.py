@@ -68,7 +68,7 @@ def format_start(began: float | None, metric: bool, now: datetime.datetime | Non
     return tr("Yesterday") if days else tr("Today"), clock
   if short and 1 < days < 7:
     return f"{start:%A}", clock
-  year = "" if start.year == now.year else f", {start.year}"
+  year = f", {start.year}" if days > 300 else ""  # not from January 1 on for last week's drives: with it the time doesn't fit on a tile
   return (f"{start:%b} {start.day}" if short else f"{start:%a, %b} {start.day}") + year, clock
 
 
