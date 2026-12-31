@@ -1,0 +1,80 @@
+# The car takes the lane that yields, to the right of the split of an exit ramp. The red light of the lanes to the left is none of its business.
+# Not on the map, as with home16, or told until the split, as whiskerspilot-exit-forks does. HUNT 130. The verdict only knows lines to stop at, and the
+# light has none of ours: read how slow the car became.
+# python -m openpilot.tools.whiskers.worldsim suite openpilot/tools/whiskers/worldsim/exit_beside_light.toml --real-radar --seeds 2
+
+[defaults]
+seconds = 30
+lanes = "1+0"
+
+[[scenario]]
+name = "yield beside a red light, turns off, 25 mph, not on the map"
+speed = "25mph"
+road = "230:0,60:90,400:0"
+add = ["light ahead=270 side=-7 line=no state=red@0"]
+
+[[scenario]]
+name = "yield beside a red light, turns off, 25 mph, told until the split"
+speed = "25mph"
+road = "230:0,60:90,400:0"
+add = ["light ahead=270 side=-7 line=no state=red@0 map=yes until=40"]
+
+[[scenario]]
+name = "yield beside a red light, turns off, 35 mph, not on the map"
+speed = "35mph"
+road = "230:0,60:90,400:0"
+add = ["light ahead=270 side=-7 line=no state=red@0"]
+
+[[scenario]]
+name = "yield beside a red light, turns off, 35 mph, told until the split"
+speed = "35mph"
+road = "230:0,60:90,400:0"
+add = ["light ahead=270 side=-7 line=no state=red@0 map=yes until=40"]
+
+[[scenario]]
+name = "yield beside a red light, turns off, 45 mph, not on the map"
+speed = "45mph"
+road = "230:0,60:90,400:0"
+add = ["light ahead=270 side=-7 line=no state=red@0"]
+
+[[scenario]]
+name = "yield beside a red light, turns off, 45 mph, told until the split"
+speed = "45mph"
+road = "230:0,60:90,400:0"
+add = ["light ahead=270 side=-7 line=no state=red@0 map=yes until=40"]
+
+[[scenario]]
+name = "yield beside a red light, stays beside, 25 mph, not on the map"
+speed = "25mph"
+road = "straight"
+add = ["light ahead=270 side=-7 line=no state=red@0"]
+
+[[scenario]]
+name = "yield beside a red light, stays beside, 25 mph, told until the split"
+speed = "25mph"
+road = "straight"
+add = ["light ahead=270 side=-7 line=no state=red@0 map=yes until=40"]
+
+[[scenario]]
+name = "yield beside a red light, stays beside, 35 mph, not on the map"
+speed = "35mph"
+road = "straight"
+add = ["light ahead=270 side=-7 line=no state=red@0"]
+
+[[scenario]]
+name = "yield beside a red light, stays beside, 35 mph, told until the split"
+speed = "35mph"
+road = "straight"
+add = ["light ahead=270 side=-7 line=no state=red@0 map=yes until=40"]
+
+[[scenario]]
+name = "yield beside a red light, stays beside, 45 mph, not on the map"
+speed = "45mph"
+road = "straight"
+add = ["light ahead=270 side=-7 line=no state=red@0"]
+
+[[scenario]]
+name = "yield beside a red light, stays beside, 45 mph, told until the split"
+speed = "45mph"
+road = "straight"
+add = ["light ahead=270 side=-7 line=no state=red@0 map=yes until=40"]
