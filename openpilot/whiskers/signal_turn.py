@@ -10,6 +10,8 @@ How it slows down, holds the speed in the turn and lets go is TurnSpeed's, also 
   he passes it, and brakes himself if it is that one;
 * driveways and parking lots only if there is no street on that side;
 * the street before the one that he means can be picked, if he signals before it. That was once in 330 recorded minutes, at 30 mph. His gas ends it;
+* none to the right while the camera sees another lane there: nobody turns off across it, he changes lanes. At his 18 signaled right turns it was at most
+  0.09 sure of a line behind the lane's own, before most lane changes to the right 0.5 to 0.99. To the left it says nothing: it may be the oncoming lane;
 * none on a motorway, on a route, in the first seconds of a lane change, or once the signal is off.
 
 SignalExit does the same for a highway's exits: the curves of the ramp, slowed down for as MapCurves does on a route. A lane change is signaled as well, so
@@ -34,6 +36,7 @@ PARAM = "WhiskersSignalTurn"
 SIGNAL_FOR = 0.5       # s
 RADIUS = 18.0          # m, as the map has no line for a turn off the road. 12 mph in route_turn.py; he drove 8 to 19 there
 LONGEST = 15.0         # m from the start of the turn to the middle of the crossing
+LANE_FOR = 2.0         # s, smoothed over: another lane on the right. Also until he has settled in it after a lane change
 LEAST_HEADING = 45.0   # degrees, less is a fork or an exit
 REACHABLE = 1.4        # m/s^2. The turns that he took needed 1.2 at most when he signaled
 SPEED = 5.2            # m/s, for that only
@@ -60,9 +63,10 @@ class SignaledTurn:
     self.branches: list[tuple[float, float, bool]] = []  # m to the crossing, degrees to the right, a driveway
     self.age = math.inf
     self.side, self.signaled = NONE, 0.0
+    self.beside = 0.0  # how much of the last seconds the camera saw another lane on the right
 
   def _choose(self, v_ego: float) -> Turn | None:
-    if self.side == NONE or self.signaled < SIGNAL_FOR:
+    if self.side == NONE or self.signaled < SIGNAL_FOR or (self.side == RIGHT and self.beside > 0.5):
       return None
     found = []
     for distance, heading, service in self.branches:
@@ -80,6 +84,8 @@ class SignaledTurn:
     side = signal_side(sm['carState'])
     self.signaled = self.signaled + self.dt if side == self.side else 0.0
     self.side = side
+    probs = sm['modelV2'].laneLineProbs
+    self.beside += min(self.dt / LANE_FOR, 1.0) * ((len(probs) > 3 and probs[3] >= OUTER_LINE) - self.beside)
     self.branches = [(d - moved, h, s) for d, h, s in self.branches]
     old = self.turn
     if old is not None:

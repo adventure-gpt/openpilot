@@ -119,11 +119,14 @@ without a route nothing told the car, and it kept its speed.
 
 **What it does.** The map on the device knows which roads leave ours, and the signal says on which side. "Slow Down for a Turn You Signal" takes the nearest street there that the car
 can still slow down for gently, and then does what it does for a turn of the route: about 12 mph, held through the turn. A driveway counts only if there is no street. Never on a
-motorway, on a route, or in the first 4 s of a lane change. You steer, and you brake for other cars. Your gas ends it, and so does turning the signal off.
+motorway, on a route, or in the first 4 s of a lane change. To the right also not while the camera sees another lane there: that is a lane change (not in home17). You steer, and you brake for other cars. Your gas ends it, and so does turning the signal off.
 
 **Tested** with the real map service over eight recorded drives (330 minutes, `gd_sigreplay.py`): it started 15 times
 before a corner. 14 times he turned there, 13 of them within 12 m of the map's place. Once it took the street before the one he meant (30 mph); it can't know that, press the gas. Some 20
 more times it began at the corner itself, at walking pace. On highways it never started, through some 40 signaled lane changes. **Never driven.**
+
+**Lane changes in town** (2026-12-31). A signal put in every 2 s along drive 00000021, as if there was no route: with a line on the right and a side street ahead home17 lost more than 3 mph in 6 of 21, now in 2 (`gd_lcsig.py`).
+At his 18 signaled right turns the camera was at most 0.09 sure of such a line. **To the left nothing changes, and it can still happen:** on a two-way street the line there is the oncoming lane's, so it tells nothing. Your gas ends it.
 
 **Exits of a highway.** The map gives the curves of the next ramp on each side before it begins, and `SignalExit` slows down for them as "Slow Down for Curves on the Map" does on a
 route, with 1.5 m/s² at most. A lane change is signaled as well, so the ramp has to be less than 5 s ahead with the signal on for a second, and behind its beginning it counts only if

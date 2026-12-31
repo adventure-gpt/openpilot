@@ -12,8 +12,10 @@ from openpilot.whiskers.tests.test_steering_torque import car_params
 
 class Street(Drive):
   """No route. roads: (m beyond the crossing at `at`, degrees to the right, a driveway)"""
-  def __init__(self, roads=((0.0, 90.0, False), (0.0, -90.0, False)), on_route=False, motorway=False, changing=False, until=None, **kwargs):
+  def __init__(self, roads=((0.0, 90.0, False), (0.0, -90.0, False)), on_route=False, motorway=False, changing=False, until=None, lanes=None,
+               **kwargs):
     super().__init__(**kwargs)
+    self.lanes = lanes  # m to the crossing -> whether there is another lane on either side
     self.roads, self.on_route, self.motorway, self.changing, self.until = roads, on_route, motorway, changing, until
     self.nav_valid = False
 
@@ -30,6 +32,11 @@ class Street(Drive):
       msg = self.sm['carState'].as_builder()
       msg.leftBlinker = msg.rightBlinker = False
       self.sm['carState'] = msg.as_reader()
+    if self.lanes is not None:
+      msg = messaging.new_message('modelV2')
+      msg.modelV2 = self.sm['modelV2'].as_builder()
+      msg.modelV2.laneLineProbs = [0.9 if self.lanes(self.at - self.x) else 0.05] * 4
+      self.sm.put('modelV2', msg)
     if self.changing:
       msg = messaging.new_message('modelV2')
       msg.modelV2 = self.sm['modelV2'].as_builder()
@@ -59,6 +66,15 @@ class TestSignalTurn(OpenpilotTestCase):
                          "too close": {"signal": 25.0}, "over before it counts": {"until": 135.0}}.items():
       street = drive(speed=15.0, **change)
       assert not street.slowed, name
+
+  def test_a_lane_change_before_a_side_street(self):
+    """The camera sees another lane on the right: nobody turns off across it. Once he is in it and the signal stays on, he may well turn"""
+    for speed in (13.0, 17.0):
+      assert not drive(speed=speed, lanes=lambda d: True).slowed, speed
+      assert drive(speed=speed, lanes=lambda d: False).slowed, speed
+    moved = drive(speed=13.0, lanes=lambda d: d > 110.0)
+    assert moved.slowed and max(d for d, _ in moved.slowed) < 100.0 and moved.speed_at(0.0) < 6.5
+    assert drive(speed=13.0, side=LEFT, lanes=lambda d: True).slowed, "to the left that line may be the oncoming lane's"
 
   def test_a_nudge_before_the_corner(self):
     """openpilot takes the signal and a hand on the wheel for a lane change, as long as the signal is on"""
