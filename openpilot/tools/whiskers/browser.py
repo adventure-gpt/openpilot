@@ -104,6 +104,43 @@ class Page:
     self.size(width)
 
 
+def phone_page_faults(page: Page) -> Generator[str]:
+  """What a finger and a bad connection meet on the phone page, which is open with a destination, a favorite and recent places. It asks the 3X
+  every 2 s: a button that is made again in that moment loses the tap that is on it, and questions without an answer must not pile up."""
+  page.run("window.kept = [...document.querySelectorAll('#favorites button, #recents button')]")
+  time.sleep(4.5)
+  if not page.run("kept.length > 1 && kept.every((b) => b.isConnected)"):
+    yield "the phone page makes Home, Work and the recent places again while a finger may be on them"
+  page.run("""(() => { const ask = window.fetch; window.open_ = 0; window.most = 0; window.answers = false;
+    window.fetch = (path, options = {}) => answers ? ask(path, options) : new Promise((_, no) => {
+      most = Math.max(most, ++open_);
+      options.signal?.addEventListener('abort', () => { open_--; no(new Error('aborted')); }); }); })()""")
+  said = page.wait_for("Can't reach the device", 14)
+  if (most := page.run("most")) > 1:
+    yield f"the phone page has {most} questions open when nothing answers"
+  if not said:
+    yield "the phone page doesn't say that the device can't be reached"
+  page.run("answers = true")
+  end = time.monotonic() + 14
+  while not page.run("document.getElementById('error').hidden") and time.monotonic() < end:
+    time.sleep(0.2)
+  if not page.run("document.getElementById('error').hidden"):
+    yield "the phone page doesn't find the device again"
+  # an answer from before the tap arrives after the tap's own
+  page.run("""(() => { const ask = window.fetch; window.late = 0;
+    window.fetch = async (path, options = {}) => { const answer = await ask(path, options);
+      if (path === '/api/status') { late++; await new Promise((done) => setTimeout(done, 1500)); late--; }
+      return answer; }; })()""")
+  end = time.monotonic() + 8
+  while not page.run("late > 0") and time.monotonic() < end:
+    time.sleep(0.02)
+  page.run("document.getElementById('clear').click()")
+  time.sleep(0.8)
+  seen = [page.run("document.getElementById('actions').hidden") for _ in range(12) if not time.sleep(0.1)]
+  if not all(seen):
+    yield "a destination that was cleared on the phone page comes back for a moment"
+
+
 @contextlib.contextmanager
 def chrome(program: str, *options: str) -> Generator[int]:
   """Its debugging port."""

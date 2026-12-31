@@ -273,6 +273,20 @@ class TestFromSelfdrived(OpenpilotTestCase):
       if alert != "disengage":
         assert sounds["soft"].tobytes() == sounds["current"].tobytes(), name
 
+  def test_taking_over_a_turn_is_always_heard(self):
+    """The real TurnTaken's alerts, as selfdrived sends them, with every style and the engage chime's volume at nothing."""
+    from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD  # noqa: F401
+    from openpilot.whiskers.turn_taken import TurnTaken
+    source = TurnTaken()
+    for alert, heard in ((source.heard, True), (source.silent, False)):
+      assert alert.alert_type.startswith(chime_style.ALWAYS) and (alert.audible_alert == AudibleAlert.engage) == heard
+    for style in STYLES:
+      for volume in ("normal", "off_only"):
+        choose(style)
+        Params().put("WhiskersChimeVolume", volume, block=True)
+        assert played(source.heard.audible_alert, source.heard.alert_type).any(), (style, volume)
+    Params().remove("WhiskersChimeVolume")
+
   def test_a_warning_right_after_a_silent_chime(self):
     for style in STYLES:
       warned = self.drive(style, (["buttonEnable"], 0.1), (["*steerUnavailable"], 2.0))[1]

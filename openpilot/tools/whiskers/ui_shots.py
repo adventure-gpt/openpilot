@@ -659,9 +659,13 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
 
   def check_attention(suffix: str):
     """"Are You There?", the stop when nobody answers and the two chimes at a stop, as selfdrived sends them."""
-    from openpilot.whiskers import attention, departures
-    for name, alert in (("ask", attention.ASK), ("again", attention.ASK_AGAIN), ("unanswered", attention.UNANSWERED), ("stopping", attention.STOPPING),
-                        ("stopped", attention.STOPPED), ("held", attention.HELD), ("green_light", departures.GREEN), ("car_left", departures.LEFT)):
+    from openpilot.whiskers import attention, departures, steering_only, turn_taken
+    alerts = {"ask": attention.ASK, "again": attention.ASK_AGAIN, "unanswered": attention.UNANSWERED, "stopping": attention.STOPPING,
+              "stopped": attention.STOPPED, "held": attention.HELD, "green_light": departures.GREEN, "car_left": departures.LEFT,
+              "turn_taken": turn_taken.TurnTaken().heard}
+    for (text, _), alert in steering_only.SteeringOnly().alerts.items():
+      alerts["steering_only" if text == steering_only.STEERING else "speed_control_off"] = alert
+    for name, alert in alerts.items():
       msg = messaging.new_message("selfdriveState", valid=True)
       ss = msg.selfdriveState
       ss.state, ss.enabled, ss.active = "enabled", True, True

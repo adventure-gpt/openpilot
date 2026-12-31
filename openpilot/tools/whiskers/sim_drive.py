@@ -113,6 +113,12 @@ SCENARIOS = {
   # again and then Cancel, which ends everything
   "brake": {"road": [(260, 0), (300, 500), (900, 0)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 40.,
             "brake": [(6., 7.5), (10., 10.5), (30., 31.)], "presses": [(20., "set"), (37., "cancel")]},
+  # Keep Steering After Braking, and a route is set while the driver brakes: the driving model changes once the car stands, although WhiskersPilot is on
+  "new_route": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 40., "brake": [(6., 15.)], "presses": [(20., "set")],
+                "gas": (22., 24.), "route": {"type": "turn", "modifier": "right", "distance": 3000., "lanes": [], "from": 7.}},
+  # the same without a route, to tell what comes from the change
+  "brake_stop": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 40., "brake": [(6., 15.)], "presses": [(20., "set")],
+                 "gas": (22., 24.)},
   # nobody answers "Are You There?": the car stops in its lane and stays there. The question comes after seconds instead of half an hour
   "nobody": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 75.},
   # the map knows curves that are too fast to take at this speed: the car slows down before them and drives on
@@ -193,7 +199,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   for param in LANE_CHANGE_PARAMS.get(name, []):
     params.put_bool(param, True, block=True)
   params.put_bool("WhiskersStrongBraking", strong_braking, block=True)
-  if name == "brake":
+  if name in ("brake", "new_route", "brake_stop"):
     params.put_bool("WhiskersSteerWhileBraking", True, block=True)
   if name == "nobody":
     params.put("WhiskersAttentionCheck", 30, block=True)
@@ -235,6 +241,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   sm = messaging.SubMaster(SERVICES)
   before, during, dm_levels, model_ms = Counter(), Counter(), Counter(), []
   model_t: list[float] = []
+  models: list[list] = []  # when it changed: [seconds, driving model, waiting, WhiskersPilot is on, m/s]
   noticing: list[list] = []  # frame by frame, from when any sensor has a car ahead
   alerts: list[tuple[float, str]] = []
   set_speeds: list[tuple[float, int]] = []  # when it changed: (seconds, mph)
@@ -264,6 +271,11 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         break
       if sm.updated['driverMonitoringState']:
         dm_levels[str(sm['driverMonitoringState'].alertLevel)] += 1
+      if sm.updated['whiskersModelState'] and engaged_at is not None:
+        state = sm['whiskersModelState']
+        if not models or models[-1][1:3] != [str(state.activeModel), str(state.pendingModel)]:
+          on, speed = sm['selfdriveState'].enabled, round(sm['carState'].vEgo, 1)
+          models.append([round(now - engaged_at, 1), str(state.activeModel), str(state.pendingModel), on, speed])
       if sm.updated['modelV2'] and engaged_at is not None:
         model_ms.append(sm['modelV2'].modelExecutionTime * 1e3)
         model_t.append(sm.logMonoTime['modelV2'] * 1e-9)
@@ -380,7 +392,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "model_gap_max_s": round(float(np.diff(model_t).max()), 2) if len(model_t) > 1 else None,
     "model_late_share": round(float(sum(g for g in np.diff(model_t) if g > 0.15) / max(model_t[-1] - model_t[0], 1e-6)), 3) if len(model_t) > 1 else None,
     "dm_messages_by_alert_level": dict(dm_levels), "events_before_engaging": dict(before.most_common(8)), "events_while_driving": dict(during.most_common(6)),
-    "braked_for": dict(brakes_for.most_common()),
+    "braked_for": dict(brakes_for.most_common()), "models": models,
     "approach_s": {reason: round(n * DT_MDL, 1) for reason, n in approach.most_common()},
     "keep_right": {"messages": len(kept_right), "steers_s": round(float(np.sum(np.abs(kept_right) > 0.02)) * DT_MDL, 1),
                    "most": round(float(np.max(np.abs(kept_right))), 2)} if kept_right else None,
@@ -473,8 +485,9 @@ def main() -> int:
   if name == "corner":
     braked = (result["corner"]["frames"] > 20 and result["corner"]["hardest"] >= -2.4 and end.get("speed_min", 99.) < 6.5 and
               result["corner"]["model_turns"] < 0.5 and "You Turn" in [text for _, text in result["alerts"]] and end.get("distance_m", 0.0) > 330)
-  if name == "corner_gas":  # it did slow down for it before the gas, and not below 21 mph after it
-    braked = (result["corner"]["frames"] > 5 and result["corner"]["hardest"] >= -2.4 and (end.get("speed_min_after_gas") or 0.0) > 8.8 and
+  if name == "corner_gas":  # it did slow down for it before the gas. After it GAS_SPEED (9.5) is meant, and the model brakes a bit more at times: 8.6 to 9.4
+    # in 18 drives, and 6.7 to 7.5 in three without that rule. 8.8 failed by chance
+    braked = (result["corner"]["frames"] > 5 and result["corner"]["hardest"] >= -2.4 and (end.get("speed_min_after_gas") or 0.0) > 8.0 and
               end.get("distance_m", 0.0) > 400)
   if name == "stop_signal":
     told = told and not any("Lane" in text for _, text in result["alerts"])
@@ -500,6 +513,11 @@ def main() -> int:
     texts = [text for _, text in result["alerts"]]
     told = told and "Steering Only" in texts and "Speed Control Off" in texts
     blocked, share = {} if sum(blocked.values()) < 40 else blocked, 0.8  # panda feels the driver's foot a moment before WhiskersPilot does
+  if name in ("new_route", "brake_stop"):
+    changes = [m for before, m in zip(result["models"], result["models"][1:], strict=False) if m[1] != before[1]]
+    braked = ([m[1] for m in changes] == ["knav"] * (name == "new_route") and all(m[3] and m[4] < 0.3 and m[0] < 15.0 for m in changes) and
+              all(on for t, on, *_ in result["control"] if t > 0.5) and end["speed_end"] > 5.0)
+    blocked, share = {} if sum(blocked.values()) < 40 else blocked, 0.8
   in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
   held_right = name in HOLDS or not result["approach_s"].get("held")
   ok = (braked and told and answered and held_right and

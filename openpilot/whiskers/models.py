@@ -92,6 +92,16 @@ class RouteModelFailure:
     self.failed = False
 
 
+def drives_the_car(CC, CS, has_speed_control: bool) -> bool:
+  """Whether anything that the driving model says reaches the car (CC: carControl, CS: carState). If not, the model may be changed.
+
+  Off is one such moment. Another is standing with only the steering on (Keep Steering After Braking): no steering while the car stands, and gas and brake
+  are the driver's. Without it a new or an ended route would wait until Cancel, because the brake no longer switches WhiskersPilot off. Standing with the
+  speed control on isn't one: the model may be what holds the car at a light."""
+  only_steering = has_speed_control and CC.enabled and not CC.longActive
+  return CC.enabled and not (only_steering and not CC.latActive and CS.standstill and not CS.gasPressed)
+
+
 class ModelSelector:
   def __init__(self, mode: str, knav_available: bool, initial_route_active: bool = False):
     self.mode = normalize_mode(mode)

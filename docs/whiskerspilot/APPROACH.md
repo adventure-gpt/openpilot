@@ -80,7 +80,7 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   Below 2 mph, within 7.5 m of a car that stands, it ends the stop with 0.55 m/s² instead of rolling up with 0.15 to 0.3: on 2026-12-30 that took 2.4 and 3.4 s. Worked out from that drive's log it takes 1.5 s,
   and the car stands 0.5 to 0.9 m farther back. Recorded video hardly shows it.
 - **After the gas pedal at a stop sign** it sets off with 0.8 m/s² at most, for 12 m or up to 9 mph, because that press may only be to move up and look. For more, stay on the gas.
-- **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, and to 0.7 where 10 mph or more are missing. It never passes the set speed and never overrules cruise. Of the lead planner it only takes needless braking for a slower car far ahead, see below. Behind a car that is no slower it works from 2.4 s on (4 s until 2026-12-30). **It does nothing unless
+- **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, to 0.7 where 10 mph or more are missing, and to 1.0 below 29 mph where 20 mph or more are (his own foot gives as much, see 2026-12-30 below). It begins at 18 mph, and at 15 where 20 mph or more are missing. It never passes the set speed and never overrules cruise. Of the lead planner it only takes needless braking for a slower car far ahead, see below. Behind a car that is no slower it works from 2.4 s on (4 s until 2026-12-30). **It does nothing unless
   the map knows the next 10 s of road.** Any reason to be slow turns it off: a car or a hint of one, a stop, a curve, a turn within 200 m, a sign, light, yield or crossing that
   the car would have to slow down for, your signal, hand or foot, or a plan that slows down. It fades the more the model objects, so the car settles instead of surging. After you let go of the gas it helps at once instead of after 1.5 s.
 - **Fewer False Slowdowns** also raises only the model's request, to −0.2 m/s², for 1.5 to 2.5 s, and never one below −1.0 or one for something near.
@@ -480,3 +480,9 @@ near freezing, nor for half an hour after.
 The recorded moments again, with the car's own speed: on the ramp neither rule brakes any more (1.5 and 1.2 before), nor at an interchange that it had slowed for from 67 to 59 mph (0000001d,
 13:37). The slowdown for a 16 mph corner at the end of a ramp (00000021, 22:34) is as before. **Not driven yet.** On a flat bend as wide as a ramp, 2.5 m/s² would take
 nine tenths of the steering's power: that hasn't been seen on the road.
+
+## A free road, far under the set speed (2026-12-30)
+
+The car ahead turns off, 45 mph is set, and the car stays slow: in the simulator (home13) it gained 0.6 m/s² from 16 mph, and in one of six runs it stayed at 17 mph, because
+Keep Up Speed began at 18. On five drives his own foot gave 1.0 m/s² in the middle from 18 to 25 mph with nothing ahead, 1.1 from 25 to 35, 0.8 to 50 and 0.7 above;
+openpilot gave 0.3 from 18 to 25 (only 9 s of it). So where 20 mph or more are missing the push goes up to 1.0 m/s² below 29 mph, and begins at 15 mph. All reasons to stay slow count as before.

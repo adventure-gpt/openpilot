@@ -1300,6 +1300,21 @@ class TestFloor(unittest.TestCase):
     assert self.least(known(15.0), 20) is None, "the road has to be clear for a while"
     assert self.least(known(15.0, leads=((80.0, 15.0),))) is not None, "a car that is far ahead and no slower"
 
+  def test_far_under_the_set_speed(self):
+    """The car ahead has turned off, 45 mph is set and the road is empty: the model alone stayed at 17 mph"""
+    most = approach.FLOOR_PUSH[1][1] + approach.FLOOR_MORE[1][1]
+    assert abs(self.least(known(10.0)) - most) < 1e-6
+    assert self.least(known(24.0, v_set=34.0)) == approach.FLOOR_PUSH[1][1], "as before on fast roads"
+    assert self.least(known(7.4)) is not None and self.least(known(6.4)) is None
+    assert self.least(known(7.4, v_set=11.0)) is None, "a slow road"
+    for reason in ({"lines": (Line(60.0),)}, {"turn": 150.0}, {"bends": (Bend(30.0, 60.0, 15.0),)}, {"a_model": -0.7}, {"leads": ((15.0, 7.4),)}):
+      assert self.least(known(7.4, **reason)) is None, reason
+    car, speeds = Car(7.2, Settings()), []
+    for _ in range(400):
+      car.step(known(car.v, a_model=0.1), 0.1)
+      speeds.append(car.v)
+    assert speeds[-1] > 18.0 and np.abs(np.diff(car.asked)).max() <= approach.FLOOR_JERK * 2 * DT_MDL + 1e-6, "in 20 s, and evenly"
+
   def test_the_gap_does_not_grow(self):
     """3 s behind traffic that drives on, the model content: with 4 s here the gap grew every time that traffic slowed down for a moment"""
     for v in (15.0, 28.0):
@@ -1342,7 +1357,7 @@ class TestFloor(unittest.TestCase):
                          "model plans less": {"speeds": slower},
                          "no set speed": {"v_set": math.inf}}.items():
       assert self.least(replace(known(15.0), **reason)) is None, name
-    assert self.least(known(approach.FLOOR_SPEED - 0.1)) is None, "slow"
+    assert self.least(known(approach.FLOOR_SPEED - 0.1, v_set=14.0)) is None, "slow"
     assert self.least(known(15.0, reach=0.0)) is None, "no map: a stop sign that the model hasn't seen yet would be sped up to"
     assert self.least(known(15.0, reach=100.0)) is None and self.least(known(15.0, reach=200.0)) is not None, "the map ends soon"
     assert self.least(bend(15.0, 90.0, 40.0, reach=1000.0)) is None, "curve"
