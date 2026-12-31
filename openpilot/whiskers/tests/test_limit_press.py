@@ -274,6 +274,46 @@ class TestByItself(OpenpilotTestCase):
     d.press(DOWN)
     assert d.speed == 59
 
+  def test_a_higher_limit_never_lowers_what_they_set(self):
+    d = self.on_the_road(55)
+    d.set_to(79)
+    for limit, seconds in ((65, 5.0), (70, 60.0), (74, 60.0)):
+      d.limit = limit
+      d.go(seconds)
+      self.assertEqual((d.speed, d.offer), (79, 0), f"{limit}")
+    d.limit = 80
+    d.go(3.0)
+    self.assertEqual(d.speed, 85, "more than what they set")
+    d.set_to(90)
+    d.limit = 65
+    d.go(3.0)
+    self.assertEqual(d.speed, 70, "a lower one counts")
+
+  def test_a_higher_limit_for_a_moment(self):
+    d = self.on_the_road(55)
+    d.set_to(79)
+    for limit in (65, 55):  # the map takes a road beside this one for the car's
+      d.limit = limit
+      d.go(10.0)
+      self.assertEqual(d.speed, 79, f"{limit}")
+    d.limit = 65
+    d.go(60.0)
+    d.limit = 55
+    d.go(3.0)
+    self.assertEqual(d.speed, 60, "a new one, long after")
+
+  def test_a_higher_limit_after_one_that_was_only_offered(self):
+    for own in (False, True):
+      d = self.on_the_road(65)
+      if own:
+        d.set_to(69)
+      d.limit = 35  # much lower, no route: only offered
+      d.go(30.0)
+      self.assertEqual(d.speed, 69 if own else 70)
+      d.limit = 45
+      d.go(3.0)
+      self.assertEqual(d.speed, 50, "70 is not for this road")
+
   def test_another_road_for_a_moment(self):
     d = self.on_the_road()
     for _ in range(4):
@@ -333,6 +373,55 @@ class TestByItself(OpenpilotTestCase):
     assert d.offer
     d.press(UP)
     assert d.speed == 70, "one press takes it"
+
+  def toll(self, on_route: bool, v: float, set_speed: float) -> Drive:
+    """A highway, 100 m before the low limit of a toll plaza"""
+    d = self.on_the_road(65, v=v)
+    d.on_route = on_route
+    d.set_to(set_speed)
+    d.next, d.away = 35, 100.0
+    return d
+
+  def test_toll_plaza(self):
+    for on_route in (False, True):
+      for v in (30, 48, 65):  # out of the toll booth, or past it in the open lanes
+        d = self.toll(on_route, v, 72)
+        d.go(3.0)
+        self.assertEqual((d.speed, d.offer), (72, 0), f"{on_route} {v}")
+        d.limit, d.next, d.away = 35, 65, 900.0
+        for _ in range(35):
+          d.go(1.0)
+          self.assertEqual(d.speed, 72, f"{on_route} {v}")
+        d.limit, d.next = 65, 0
+        d.go(10.0)
+        self.assertEqual(d.speed, 72, "their own speed is still theirs")
+
+  def test_toll_plaza_after_turning_it_on(self):
+    d = self.toll(False, 0.0, 66)
+    d.go(1.0, enabled=False)
+    d.limit, d.next, d.away, d.v = 35, 65, 900.0, 45 * MPH
+    d.go(3.0, enabled=False)
+    d.go(0.1)
+    d.set_to(66)
+    d.go(20.0)
+    self.assertEqual(d.speed, 66)
+
+  def test_toll_plaza_by_a_press(self):
+    d = self.toll(False, 60, 70)
+    d.limit, d.next, d.away = 35, 65, 900.0
+    d.go(3.0)
+    self.assertEqual((d.speed, d.offer), (70, 40))
+    d.press(DOWN)
+    self.assertEqual(d.speed, 40)
+
+  def test_no_toll_plaza(self):
+    # it stays low; it goes down in steps; a village on a slower road
+    for limits, end in (((65, 35, 0), 40), ((65, 45, 35), 50), ((55, 35, 55), 40), ((65, 45, 65), 50)):
+      d = self.on_the_road(limits[0])
+      d.on_route = True
+      d.limit, d.next, d.away = limits[1], limits[2], 900.0
+      d.go(3.0)
+      self.assertEqual(d.speed, end, f"{limits}")
 
   def test_much_lower_is_offered_to_a_press(self):
     d = self.on_the_road(65)
