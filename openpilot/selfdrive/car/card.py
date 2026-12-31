@@ -300,6 +300,7 @@ class Car:
       spas_sends = []
       if self.spas is not None:  # WhiskersPilot: this test version only
         known = self.sm.all_alive(['vehicleParameters']) and self.sm.all_valid(['vehicleParameters'])
+        self.spas.bus(self.sm['pandaStates'])
         spas_sends = self.spas.update(CS, CC, self.sm['vehicleParameters'] if known else None, self.can_now)
         if self.spas.owns:
           CC = CC.as_builder()

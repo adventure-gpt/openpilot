@@ -31,6 +31,7 @@ from openpilot.common.swaglog import cloudlog
 
 MODE, MAX_MPH, RESULT, PASSED = "WhiskersSpasMode", "WhiskersSpasMaxMph", "WhiskersSpasResult", "WhiskersSpasPassed"
 PARKED, ROLLING, PATH, PARKED_SILENCE = 1, 2, 3, 4
+SPEED_TESTS = (5, 6)                 # whiskers/spas_speed.py
 
 SPAS11, MDPS11 = 0x390, 0x381
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
@@ -75,7 +76,7 @@ def spas11(state: int, angle: float, alive: int) -> CanData:
 
 def locked(mode: int, cap: int, passed: dict) -> list[str]:
   """What has to be shown before this step"""
-  if mode in (PARKED, PARKED_SILENCE):
+  if mode in (PARKED, PARKED_SILENCE, *SPEED_TESTS):
     return []
   parked, clean = passed.get("parked", {}), passed.get("cleanMph", 0)
   checks = {
@@ -112,14 +113,19 @@ class Locked:
   def lost_control(self, CS) -> list[CanData]:
     return []
 
+  def bus(self, panda_states) -> None:
+    pass
+
 
 def create(CP, params, say=lambda one, two: None):
   """For card, before anything reads CarParams. None unless a mode is set"""
   mode, cap = params.get(MODE), params.get(MAX_MPH, return_default=True)
   if not mode:
     return None
+  if mode in (ROLLING, PATH):        # this version is only for a parked car
+    return Locked(["notInThisVersion"], say)
   passed = params.get(PASSED) or {}
-  known = mode in (PARKED, ROLLING, PATH, PARKED_SILENCE) and cap in SPAS_CAPS
+  known = mode in (PARKED, PARKED_SILENCE, *SPEED_TESTS) and cap in SPAS_CAPS
   why = locked(mode, cap, passed) if known else ["modeOrCap"]
   cloudlog.event("spas drive", mode=mode, cap=cap, locked=why)
   if why:
@@ -128,7 +134,11 @@ def create(CP, params, say=lambda one, two: None):
   if not allow_spas_test(CP, cap):
     return Locked(["car"], say)
   results = params.get(RESULT) or {}  # the last one of each mode
-  return SpasDrive(CP, mode, cap, lambda result: params.put(RESULT, {**results, str(mode): result}), say, passed, lambda p: params.put(PASSED, p))
+  if mode in SPEED_TESTS:
+    from openpilot.whiskers.spas_speed import SpeedTest as Test
+  else:
+    Test = SpasDrive
+  return Test(CP, mode, cap, lambda result: params.put(RESULT, {**results, str(mode): result}), say, passed, lambda p: params.put(PASSED, p))
 
 
 class SpasDrive:
@@ -150,6 +160,7 @@ class SpasDrive:
     self.VM, self.VM_limits = VehicleModel(CP), VehicleModel(CP)
     self.state = "off"               # off, ask, steer, cancel
     self.frame = self.alive = self.since = self.step = self.left = self.behind = 0
+    self.answers = ANSWERS
     self.stat = self.lamp = -1
     self.silence = SILENT
     self.command = 0.0
@@ -255,14 +266,14 @@ class SpasDrive:
     may_be_behind = max(MIN_BEHIND, min(MAX_BEHIND, math.degrees(self.VM_limits.get_steer_from_curvature(self.behind_accel / v ** 2, v, 0.0))))
     if self.state == "ask":
       self.command = CS.steeringAngleDeg
-      if self.stat in ANSWERS[self.step][1] and self.since >= STEP_MIN:
+      if self.stat in self.answers[self.step][1] and self.since >= STEP_MIN:
         self.since, self.step = 0, self.step + 1
-        if self.step == len(ANSWERS):
+        if self.step == len(self.answers):
           self.go("steer")
           self.note("steers", CS)
       elif self.since > STEP_MAX:
         self.refused += 1
-        self.note(f"refusedAfter{ANSWERS[self.step][0]}", CS)
+        self.note(f"refusedAfter{self.answers[self.step][0]}", CS)
         self.go("cancel")
     elif self.state == "steer":
       self.left = 0 if self.stat == 5 else self.left + 1
@@ -281,7 +292,7 @@ class SpasDrive:
     if self.state == "cancel":
       return [spas11(7, CS.steeringAngleDeg, self.alive)]
     if self.state == "ask":
-      return [spas11(ANSWERS[self.step][0], self.command, self.alive)]
+      return [spas11(self.answers[self.step][0], self.command, self.alive)]
     self.command = apply_steer_angle_limits_vm(target, self.command, CS.vEgoRaw, CS.steeringAngleDeg, True, LIMITS, self.VM_limits)
     ahead = may_be_behind + MAX_AHEAD
     self.command = max(CS.steeringAngleDeg - ahead, min(CS.steeringAngleDeg + ahead, self.command))
@@ -369,6 +380,9 @@ class SpasDrive:
     return sends
 
   # *** parked ***
+
+  def bus(self, panda_states) -> None:
+    pass
 
   def lost(self, CS, CC) -> list[str]:
     checks = {"park": str(CS.gearShifter) == "park", "standing": CS.standstill and CS.vEgo < 0.1, "brakePedal": CS.brakePressed,
@@ -513,7 +527,7 @@ class SpasDrive:
     self.frame += 1
     self.read(can)
     before = self.state
-    if self.mode in (PARKED, PARKED_SILENCE):
+    if self.mode in (PARKED, PARKED_SILENCE, *SPEED_TESTS):
       sends = self.park(CS, CC)
       self.take_over = self.end is not None  # nothing steers before the car has been switched off
     else:
