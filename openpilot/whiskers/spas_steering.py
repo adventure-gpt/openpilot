@@ -1,8 +1,8 @@
 """Steering the 2020 Sonata by angle: parking steering messages (SPAS11) instead of torque (WhiskersPilot). On by default, WhiskersSpasSteering.
 
 The angle of openpilot's path is asked for in state 5, after a handshake that the power steering has to answer step by step. The usual torque steers whenever
-angle steering doesn't: before the handshake, in a bend that has begun, with the driver's hand on the wheel, after the power steering has said no. So a power
-steering that takes no angle, or none at speed, leaves a car that steers as it always did.
+angle steering doesn't: before the handshake, in a tight turn without the driver's gas, with the driver's hand on the wheel, after the power steering has
+said no. So a power steering that takes no angle, or none at speed, leaves a car that steers as it always did.
 
 State 7 lets go. The power steering stays at 7 then, and refuses a new request (0): shown in Park, 2026-12-31. The parking steering of an older Hyundai fork
 answers 7 with 3, "get ready again", and goes on with 4 and 5. That is what is done here. If this one doesn't take that, torque steers until the car is
@@ -12,6 +12,9 @@ disengages and tells the driver.
 It is only asked while the speed that the power steering hears, the engine computer's 0x366, is 0: it took the angle then, and refused it at 3 km/h and
 more (every try of 2026-12-31). So while the car stands, engaged, or in the first moment of driving off. Once taken it goes on as fast as the power
 steering lets it. After the driver's hand it begins again at the next stop.
+
+It has the strength for turns that torque can't make. So it begins only with the wheel near the middle, and goes past TURN_ANGLE only after the driver has
+held the gas for GO_SECONDS, as Try Tight Turns does (route_turn.py): the gas says that the way is clear. Without it torque steers on, as it always did.
 
 No speed is ever faked. panda checks by itself: hyundai_spas_tx_allowed in opendbc's safety/modes/hyundai.h. What happened, by speed: WhiskersSpasResult.
 """
@@ -25,6 +28,7 @@ from opendbc.car.lateral import AngleSteeringLimitsVM, apply_steer_angle_limits_
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.common.constants import CV
 from openpilot.common.swaglog import cloudlog
+from openpilot.whiskers.route_turn import GO_SECONDS
 
 ON, RESULT = "WhiskersSpasSteering", "WhiskersSpasResult"
 
@@ -55,6 +59,8 @@ AFTER_PAUSE = round(0.2 / DT_CTRL)
 SILENT = round(0.3 / DT_CTRL)        # without MDPS11
 ASK_BELOW = 3.5                      # m/s, whatever 0x366 says
 HEARD_AGE = round(0.1 / DT_CTRL)     # 0x366 comes every 10 ms
+TURN_ANGLE = 90.0                    # degrees at the wheel. Faster than some 20 mph no bend needs more
+GO = round(GO_SECONDS / DT_CTRL)
 HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doesn't take it
 TELL = round(2.0 / DT_CTRL)
@@ -99,9 +105,13 @@ class SpasSteering:
     self.heard, self.heard_age = -1, HEARD_AGE  # km/h in 0x366
     self.command = 0.0
     self.hands_off = 0
+    self.gas = 0                     # steps that the driver has held it
+    self.may_turn = False            # it was held long enough, until the next stop or brake
     self.refused = self.wait = 0
     self.max_speed = math.inf        # m/s, lower after the power steering said no or left by itself while rolling
     self.used = False
+    self.tried_here = False          # refused at this stop: once is enough
+    self.ended = False               # and whether the torque is taken after it isn't known yet
     self.dropped_times = self.faster = 0
     self.not_paused = 0
     self.no_torque = self.tell = self.warn = self.asked = 0
@@ -152,6 +162,7 @@ class SpasSteering:
 
   def go(self, state: str) -> None:
     self.state, self.since, self.step, self.left, self.behind = state, 0, 0, 0, 0
+    self.ended = state == "cancel" or (state == "off" and self.ended)
     if state == "ask":
       self.blocked = self.asked = 0
       self.answers = AGAIN if self.stat == 7 else FAILED if self.stat in (6, 8) else FIRST
@@ -163,6 +174,7 @@ class SpasSteering:
       self.faster = TRY_FASTER
     else:
       self.refused += 1
+    self.tried_here = True
     self.note(what, CS)
     self.wait = WAIT_AFTER_REFUSED
     self.go("cancel")
@@ -252,9 +264,19 @@ class SpasSteering:
     self.no_torque = self.no_torque + 1 if self.used and CC.latActive and not self.owns and not torque_taken else 0
     if self.no_torque > NO_TORQUE:
       self.note("noTorque", CS)
+      self.ended = False
       self.no_torque, self.tell = 0, TELL
+    elif self.ended and torque_taken and CC.latActive and not self.owns:
+      self.note("torqueTaken", CS)
+      self.ended = False
 
     self.hands_off = 0 if CS.steeringPressed else self.hands_off + 1
+    self.tried_here = self.tried_here and self.heard == 0
+    self.gas = self.gas + 1 if CS.gasPressed and not CS.brakePressed else 0
+    if self.gas >= GO:
+      self.may_turn = True
+    elif CS.brakePressed or (CS.vEgo < 0.3 and not self.gas):
+      self.may_turn = False
     slow = CS.vEgo < HOLD_BELOW  # it begins, and holds the wheel, while the car stands, where openpilot's steering is off
     healthy = CS.canValid and vp is not None and self.silence < SILENT and not (self.lamp or CS.steerFaultTemporary or CS.steerFaultPermanent)
     may_steer = (CC.latActive or slow) and CC.enabled and self.not_paused >= AFTER_PAUSE
@@ -264,9 +286,15 @@ class SpasSteering:
       target = self.path(CS, CC.actuators.curvature, vp)
     elif self.state != "steer":
       target = CS.steeringAngleDeg
+    if self.state == "steer" and want and not self.may_turn and abs(target) > TURN_ANGLE:
+      if self.gas:                   # not held for long enough yet
+        target = math.copysign(TURN_ANGLE, target)
+      else:
+        self.note("turnWithoutGas", CS)
+        want = False
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
-      want = want and not self.wait and self.refused < MAX_REFUSED and self.heard == 0 and self.heard_age < HEARD_AGE and \
-             not CS.gasPressed and CS.vEgo < ASK_BELOW and abs(CS.steeringAngleDeg - target) < 5.0 and \
+      want = want and not self.wait and not self.tried_here and self.refused < MAX_REFUSED and self.heard == 0 and self.heard_age < HEARD_AGE and \
+             not CS.gasPressed and CS.vEgo < ASK_BELOW and abs(CS.steeringAngleDeg - target) < 5.0 and abs(CS.steeringAngleDeg) < STRAIGHT_ANGLE and \
              abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT_ACCEL
     steered = self.state == "steer"
     sends = self.machine(want, target, CS)

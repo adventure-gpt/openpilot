@@ -111,6 +111,15 @@ class Car:
       self.step()
     return self
 
+  def stops(self, seconds, every=6):
+    """hears more than 0 for a moment, now and then: as if it had driven and stopped again"""
+    for _ in range(round(seconds / every)):
+      hears, self.hears = self.hears, 5
+      self.run(0.1)
+      self.hears = hears
+      self.run(every - 0.1)
+    return self
+
   def happened(self):
     return [e["what"] for e in self.saved["events"]]
 
@@ -142,6 +151,7 @@ class TestSpasSteering(OpenpilotTestCase):
     for mph in (2, 5, 10, 20, 35, 50, 70, 85):
       for sign in (-1, 1):
         car = Car().begin(mph * MPH).run(0.1)
+        car.spas.may_turn = True
         assert car.spas.state == "steer" and car.spas.owns
         curvature = sign * min(0.12, 2.0 / max(car.cs.vEgo, 1) ** 2)
         for i in range(500):
@@ -153,6 +163,7 @@ class TestSpasSteering(OpenpilotTestCase):
   def test_path_that_jumps_is_never_refused_by_panda(self):
     for mph in (3, 8, 20, 45, 80):
       car = Car().begin(mph * MPH)
+      car.spas.may_turn = True
       for i in range(2000):
         car.cc.actuators.curvature = 0.2 * (1 if i // 150 % 2 else -1)
         car.cs.vEgo = max(car.cs.vEgo + 0.01 * (1 if i // 400 % 2 else -1), 0.5)
@@ -212,7 +223,7 @@ class TestSpasSteering(OpenpilotTestCase):
     car = Car(v=3.0)
     car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in ("safety_rx_hook", "set_timer", "safety_a", "safety_b", "set_controls_allowed")},
                                 safety_tx_hook=lambda m: (m[0].data[0] & 0xF) in (0, 1, 2, 7))
-    car.engage().run(60)
+    car.engage().stops(60)
     assert car.happened().count("ask") == 3 and car.torque > 3000
 
   def test_dropping_out_at_speed(self):
@@ -223,8 +234,10 @@ class TestSpasSteering(OpenpilotTestCase):
       car.eps.stat = 1
       car.run(0.2)
       assert not car.spas.dropped and car.happened().count("epsLeft") == n  # the road is straight
+      car.hears = 72
       car.run(70)
       assert car.spas.state == "off" and car.happened().count("ask") == n
+      car.hears = 0
       car.cs.vEgo = 3.0
       car.run(1)
       assert car.spas.state == "steer"
@@ -270,7 +283,7 @@ class TestSpasSteering(OpenpilotTestCase):
       assert not car.run(5).sent, v         # what it heard is old
 
   def test_begun_while_standing_it_drives_off(self):
-    for angle in (0.0, -40.0, 200.0):
+    for angle in (0.0, -20.0, 24.0):
       car = Car(Eps(most=0.6), hears="speed")
       car.angle = angle
       car.cc.enabled = True                 # openpilot's own steering is off while the car stands
@@ -285,6 +298,50 @@ class TestSpasSteering(OpenpilotTestCase):
         car.step()
       assert car.spas.state == "steer" and car.happened() == ["ask", "steers"] and abs(car.angle) < 0.5 and not car.refused, angle
 
+  def test_begins_only_with_the_wheel_near_the_middle(self):
+    for angle in (26.0, -40.0, 200.0):
+      car = Car(hears="speed")
+      car.angle = angle
+      car.cc.enabled = True
+      assert not car.run(10).sent, angle
+
+  def test_a_tight_turn_waits_for_the_gas(self):
+    # held: 0 not at all, 0.7 a tap, 3 as he starts
+    for v in (1.0, 2.5, 4.0):
+      for sign in (-1, 1):
+        for held in (0, 0.7, 3):
+          car = Car(hears="speed")
+          car.cc.enabled = True
+          car.run(2)
+          car.cs.vEgo, car.cc.latActive, car.cc.actuators.curvature = v, True, sign * 0.12
+          car.cs.gasPressed = held > 0
+          most = 0.0
+          for i in range(500):
+            car.cs.gasPressed = i < held * 100
+            car.step()
+            if i < 150:
+              most = max(most, abs(car.angle))
+          assert most < 91 and not car.refused, (v, held, most)
+          if held == 3:
+            assert car.spas.state == "steer" and abs(car.angle) > 250, (v, car.angle)
+          else:
+            assert car.spas.state == "off" and "turnWithoutGas" in car.happened() and abs(car.angle) < 91 and car.torque > 300, (v, held)
+
+  def test_the_go_ends_with_a_stop_or_the_brake(self):
+    for change in ("stop", "brake"):
+      car = Car(v=3.0).engage().run(1.5)
+      car.cs.gasPressed = True
+      car.run(2)
+      car.cs.gasPressed = False
+      car.run(1)
+      assert car.spas.may_turn
+      if change == "stop":
+        car.cs.vEgo = 0.0
+      else:
+        car.cs.brakePressed = True
+      car.run(0.1)
+      assert not car.spas.may_turn
+
   def test_standing_it_needs_an_engaged_car_without_foot_or_hand(self):
     for change in ("off", "brake", "gas", "hand", "paused"):
       car = Car(hears="speed")
@@ -297,6 +354,12 @@ class TestSpasSteering(OpenpilotTestCase):
     car = Car(Eps(never=True), hears="speed")
     car.cc.enabled = True
     car.run(120)
+    assert car.happened().count("ask") == 1   # once at a stop
+    for _ in range(4):
+      car.cs.vEgo = 2.0
+      car.run(1)
+      car.cs.vEgo = 0.0
+      car.run(20)
     assert car.happened().count("ask") == 3 and [e["refusedBefore"] for e in car.saved["events"] if e["what"] == "ask"] == [0, 1, 2]
     car.cs.vEgo, car.cc.latActive = 10.0, True
     car.run(5)
@@ -309,11 +372,11 @@ class TestSpasSteering(OpenpilotTestCase):
       car.hand = 200.0
       car.run(0.5)
       car.hand = 0.0
-      car.run(60)
+      car.stops(60)
       assert "refusedAfter3" in car.happened() and car.happened().count("ask") <= 5 and car.torque > 1000 and not car.spas.take_over, v
 
   def test_takes_no_angle_at_all(self):
-    car = Car(Eps(never=True), v=2.0).engage().run(60)
+    car = Car(Eps(never=True), v=2.0).engage().stops(60)
     assert car.happened().count("ask") == 3 and car.torque > 3000 and not car.spas.take_over
 
   def test_leaves_at_speed_and_comes_back_below(self):
@@ -323,8 +386,10 @@ class TestSpasSteering(OpenpilotTestCase):
     car.eps.stat = 1
     car.run(0.2)
     assert "epsLeft" in car.happened() and not car.spas.owns
+    car.hears = 20
     car.run(10)
     assert car.happened().count("ask") == 1 and car.torque > 900
+    car.hears = 0
     car.cs.vEgo = 3.0
     car.run(8)
     assert car.spas.state == "steer" and not car.spas.take_over
@@ -335,7 +400,7 @@ class TestSpasSteering(OpenpilotTestCase):
     car.run(0.5)
     assert not car.spas.take_over
     car.run(0.3)
-    assert car.spas.take_over and "noTorque" in car.happened()
+    assert car.spas.take_over and "noTorque" in car.happened() and "torqueTaken" not in car.happened()
 
   def test_a_refused_handshake_is_short(self):
     for eps in (Eps(never=True), Eps(most=2.0)):
@@ -383,6 +448,7 @@ class TestSpasSteering(OpenpilotTestCase):
       for curvature, told in ((0.0, False), (0.7 / v ** 2, True)):
         for eps_leaves in (True, False):
           car = Car().begin(v)
+          car.spas.may_turn = True
           car.cc.actuators.curvature = curvature
           car.run(1.5)
           assert car.spas.state == "steer" and not car.spas.dropped
@@ -396,10 +462,11 @@ class TestSpasSteering(OpenpilotTestCase):
           before = car.torque
           car.run(1)
           assert car.torque - before > 90  # torque steers on, whether told or not
+          assert car.happened().count("torqueTaken") == 1 and "noTorque" not in car.happened()
 
   def test_a_wheel_that_is_turned_far_is_told_of_at_walking_pace(self):
     car = Car().begin(2.5)
-    car.cc.actuators.curvature = 0.05      # 20 m, 0.3 m/s^2
+    car.cc.actuators.curvature = 0.03      # 33 m, 0.2 m/s^2
     car.run(3)
     assert car.spas.state == "steer" and abs(car.angle) > 30
     car.eps.stat = 1

@@ -240,7 +240,8 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSpasSteering", Place.DRIVING, tr_noop("Steer by Angle at Low Speed"), tr_noop(
     "While engaged at a stop, or just pulling away, WhiskersPilot asks the power steering for an angle, as a parking assistant does, instead of a " +
     "limited force. That way it may turn the wheel much farther. Once it has begun it goes on as you speed up, for as long as the power steering lets " +
-    "it. Then the usual steering takes over. Holding the wheel or braking ends it until the next stop. If the car ever shows a steering fault, turn it off."),
+    "it. Then the usual steering takes over. A tight turn waits until you have held the gas for a moment. Holding the wheel or braking ends it until " +
+    "the next stop. If the car ever shows a steering fault, turn it off."),
     default=True, next_drive=True, parked=True),
 
   # *** Alerts ***
