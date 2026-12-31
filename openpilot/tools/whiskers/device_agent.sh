@@ -126,7 +126,21 @@ begin() {  # <command> [arguments], called over SSH
 
 # *** WhiskersPilot itself ***
 
-parked() { [ "$(get IsOffroad)" != 0 ]; }
+parked() {
+  # The car is off, or it is on but standing in Park (idling). "Car on" alone is not a reason to refuse an install or a build.
+  [ "$(get IsOffroad)" != 0 ] && return 0
+  PYTHONPATH=/data/openpilot /usr/local/venv/bin/python - <<'P' 2>/dev/null
+import time
+import openpilot.cereal.messaging as messaging
+sm = messaging.SubMaster(["carState"])
+end = time.monotonic() + 1.5
+while time.monotonic() < end:
+  sm.update(100)
+  if sm.seen["carState"] and str(sm["carState"].gearShifter) == "park" and sm["carState"].vEgo < 0.1:
+    raise SystemExit(0)
+raise SystemExit(1)
+P
+}
 
 radar_safe() {  # <version>. With its object reports on, the radar must not meet a version that can't ignore them: it would follow and brake on them
   [ "$(get WhiskersIgnoreRadarPoints)" != 1 ] || grep -qs WhiskersIgnoreRadarPoints "$1/openpilot/common/params_keys.h" ||
