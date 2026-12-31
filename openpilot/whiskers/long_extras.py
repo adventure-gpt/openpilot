@@ -1,14 +1,16 @@
-"""What controlsd adds for Smoother Stops and Real Distance on the Dash (WhiskersPilot).
+"""What controlsd adds for Smoother Stops, Real Distance on the Dash and Steady Speed on Hills (WhiskersPilot).
 
-Both need radarState, which controlsd only subscribes to when one of them is on. With both off nothing here runs and the messages controlsd and card
-send are the same as before. A part that fails is left out for the rest of the drive.
+The first two need radarState, which controlsd only subscribes to when one of them is on. With all of them off nothing here runs and the messages
+controlsd and card send are the same as before. A part that fails is left out for the rest of the drive.
 """
 from __future__ import annotations
 
 from openpilot.common.params import Params
+from openpilot.common.realtime import DT_CTRL
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.whiskers import dash_distance, driving_mode, features
+from openpilot.whiskers.hill_speed import HillSpeed
 from openpilot.whiskers.smooth_stops import LEAD_GOES, SmoothStops, lead_is_close
 
 
@@ -17,6 +19,7 @@ class LongExtras:
     ours = CP.brand == "hyundai" and CP.openpilotLongitudinalControl
     self.smooth = SmoothStops(limo=features.on(params, "WhiskersLimoStop")) if ours and features.on(params, "WhiskersSmoothStops") else None
     self.modes = driving_mode.Modes.create(CP, params)
+    self.hills = HillSpeed(DT_CTRL) if ours and features.on(params, "WhiskersHillSpeed") else None
     self.dash = ours and features.on(params, "WhiskersDashDistance")
 
   @property
@@ -35,6 +38,17 @@ class LongExtras:
 
   def accel(self, sm, CS, wanted: float, active: bool, stopping: bool = False, pitch: float = 0.0) -> float:
     """active: openpilot controls the speed now. stopping: it is to stop. pitch: rad, uphill is positive"""
+    wanted = self._smooth(sm, CS, wanted, active, stopping, pitch)
+    if self.hills is None:
+      return wanted
+    try:
+      return self.hills.update(CS.vEgo, wanted, active and not stopping, pitch)
+    except Exception:
+      cloudlog.exception("steady speed on hills failed, and is off for this drive")
+      self.hills = None
+      return wanted
+
+  def _smooth(self, sm, CS, wanted: float, active: bool, stopping: bool, pitch: float) -> float:
     if self.smooth is None:
       return wanted
     try:
