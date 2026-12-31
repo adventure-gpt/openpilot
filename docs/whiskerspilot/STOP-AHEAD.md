@@ -59,6 +59,7 @@ with one limit and one set speed for 15 s or more, he was over the limit on 28, 
 - A higher limit counts from its sign on, a lower one up to 8 s before it, and the car coasts down to it (Ease Down to the Set Speed).
 - **What you set with + and - stays until the limit changes**, also when you turn WhiskersPilot off and on again. If the map shows another limit for less than 20 s, as
   at a crossing, your own speed comes back with the old limit.
+- **A lower limit never raises the set speed.** If you chose 45 where 65 is allowed, it stays 45 when the limit falls to 55. A higher limit does raise it.
 - A limit that is more than 20 mph below the set speed is only offered, for a press of -, while the car is fast and has no route: the map now and then takes the road
   beside a highway for yours. It is taken once the car is within 10 mph of it, as at the end of an exit. On a route it is taken at once.
 - A limit of 55 mph or more that is more than 20 mph above the set speed is only offered, for a press of +, until the car is within 20 mph of the new set speed: on a road beside a

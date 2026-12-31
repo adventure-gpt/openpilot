@@ -363,6 +363,30 @@ class TestByItself(OpenpilotTestCase):
     d.go(3.0)
     self.assertEqual(d.speed, 70, "a lower one counts")
 
+  def test_a_lower_limit_never_raises_what_they_set(self):
+    d = self.on_the_road(65, v=62 * MPH)
+    d.set_to(45)
+    d.v = 45 * MPH
+    for limit in (55, 50):
+      d.limit = limit
+      d.go(30.0)
+      self.assertEqual((d.speed, d.offer), (45, 0), f"{limit}")
+    d.limit = 35
+    d.go(3.0)
+    self.assertEqual(d.speed, 40, "a lower limit still lowers it")
+    d.limit = 45
+    d.go(3.0)
+    self.assertEqual(d.speed, 50, "and a higher one raises it")
+
+  def test_a_lower_limit_for_a_moment(self):
+    d = self.on_the_road(65, v=62 * MPH)
+    d.set_to(45)
+    d.v = 45 * MPH
+    for limit in (55, 65):
+      d.limit = limit
+      d.go(10.0)
+      self.assertEqual(d.speed, 45, f"{limit}")
+
   def test_a_higher_limit_for_a_moment(self):
     d = self.on_the_road(55)
     d.set_to(79)

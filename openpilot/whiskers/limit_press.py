@@ -11,7 +11,8 @@ By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): th
 * A higher limit counts from its sign on, a lower one AHEAD_SECONDS before it.
 * What the driver sets with the buttons stays until the limit changes, also when they turn WhiskersPilot off and on again in between, and it is back
   if the old limit is back within RETURN_SECONDS: at a crossing the map can take another road for the car's. A higher limit never lowers it either: who
-  drives 79 where 55 is allowed doesn't want 70 because it is 65 now.
+  drives 79 where 55 is allowed doesn't want 70 because it is 65 now. And a lower limit never raises it: who chose 45 where 65 is allowed doesn't want 60
+  because it is 55 now.
 * When WhiskersPilot is turned on, the limit of here counts, not the next one, and a speed taken with Set above it is the driver's own. So is one
   set with + or - just before the limit is known, as at the end of a ramp: from 30 to 80, and the map would have made it 75 after 0.4 s. One press of -
   takes the limit then.
@@ -76,7 +77,7 @@ class LimitPress:
     self.on_for = self.pressed = math.inf  # s since it was turned on, and since the driver changed the set speed where no limit was known...
     self.v_on = 0.0                  # ...and how fast the car was then, km/h
     self.asks = False                # what is offered is lower than that, and only for a press
-    self.kept = False                # and it is still set, because that other limit is a higher one
+    self.kept = False                # and it is still set: a higher limit would lower it, or a lower one raise it
     self.waits = 0.0                 # km/h, a much lower or higher set speed, to be taken once the car is nearly that slow or fast
     self.taken = math.inf            # s since the last one was taken by itself
     self.offer = 0.0                 # km/h, the set speed that a press takes, 0: none
@@ -207,7 +208,8 @@ class LimitPress:
       self.own, self.own_age = (limit, set_speed), 0.0
     self.on_for = self.pressed = math.inf
     # only what they set themselves: a set speed that is still there because a much lower limit was only offered is none of their choice
-    self.kept = self.auto and self.own is not None and self.own[0] < limit and self.own[1] == set_speed and wanted < round(set_speed / unit)
+    self.kept = self.auto and self.own is not None and self.own[1] == set_speed and (
+      self.own[0] < limit and wanted < round(set_speed / unit) or self.own[0] > limit and wanted > round(set_speed / unit))
     if self.kept:
       wanted = round(set_speed / unit)
     away = wanted - round(set_speed / unit)
