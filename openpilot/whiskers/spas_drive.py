@@ -50,7 +50,7 @@ HANDS_OFF = round(1.0 / DT_CTRL)     # before it steers again
 MAX_REFUSED = 2                      # per start of the car
 READY = round(5.0 / DT_CTRL)
 SILENT = round(0.3 / DT_CTRL)        # without MDPS11
-WAITS = round(3.0 / DT_CTRL)         # engaged, and nothing steers
+WAITS = round(0.2 / DT_CTRL)         # engaged, rolling, and nothing steers: long enough for carControl to follow, and refused at once where it can't start
 RELEASE = round(2.0 / DT_CTRL)       # how long the wheel is watched after a cancel
 TURNED = 60.0                        # degrees by the driver's hand in the parked test. Let go, the wheel sprang 27 by itself
 MAX_SPRING = 15.0                    # degrees that the wheel may go by itself after the first release while rolling
@@ -350,7 +350,7 @@ class SpasDrive:
     sends = self.machine(want, target, CS)
     if before in ("ask", "steer") and self.state == "cancel" and CC.enabled:
       self.tried = True              # however it ended: not again before the driver engages again
-    self.waits = self.waits + 1 if self.used and CC.enabled and self.state not in ("ask", "steer") else 0
+    self.waits = self.waits + 1 if self.used and CC.enabled and self.state not in ("ask", "steer") and CS.vEgo >= HOLD_BELOW else 0
     self.take_over = CC.enabled and (self.tried or self.waits > WAITS)
     if self.state == "steer":
       self.by_speed(CS)

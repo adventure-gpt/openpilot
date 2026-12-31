@@ -309,6 +309,38 @@ class TestSpasDrive(OpenpilotTestCase):
     car.run(1)
     assert car.test.state == "steer"
 
+  def test_set_in_a_bend_after_an_end_is_refused_at_once(self):
+    for curvature, hand, refused in ((0.02, 0.0, True), (0.0, 170.0, True), (0.0, 0.0, False)):
+      car_ = Car(PATH, 25, v=9.0)
+      car_.engage()
+      car_.run(2)
+      car_.engage(False)
+      car_.run(2)
+      car_.cc.actuators.curvature, car_.hand = curvature, hand
+      car_.engage()
+      car_.run(0.25)
+      assert car_.test.take_over == refused, (curvature, hand)
+      if not refused:
+        car_.run(1)
+        assert car_.test.state == "steer"
+
+  def test_set_while_it_stands_after_an_end(self):
+    car_ = Car(PATH, 25, v=3.0)
+    car_.engage()
+    car_.run(2)
+    car_.engage(False)
+    car_.cs.vEgo = 0.0
+    car_.run(2)
+    car_.engage()
+    car_.cc.latActive = False
+    car_.run(5)
+    assert not car_.test.take_over
+    for _ in range(300):
+      car_.cs.vEgo += 0.01
+      car_.cc.latActive = car_.cs.vEgo > 0.3
+      car_.step()
+    assert car_.test.state == "steer" and not car_.test.take_over
+
   def test_controls_that_do_not_answer(self):
     car = Car(PATH, 25, v=9.0)
     car.engage()
