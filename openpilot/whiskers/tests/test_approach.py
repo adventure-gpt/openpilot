@@ -212,6 +212,20 @@ class TestStop(unittest.TestCase):
       assert car.t > 25.0 or not car.rule.hold, car.t
     assert stood and car.v == 0.0 and car.rule.hold and 18.0 < car.x < 25.0, car.x
 
+  def test_far_behind_a_car_at_a_light(self):
+    """The model stops 20 m behind the car ahead. That is a queue if the map's light is past that car, and a stop of our own if it is before it, or nowhere"""
+    for lines, held in (((Line(66.0, "signal"),), False), ((Line(46.0, "signal"),), True), ((), True)):
+      with self.subTest(lines=lines):
+        car = Car(8.0, ONLY["stop"])
+        while car.t < 25.0:
+          goes = car.t > 20.0
+          x, speeds = (car.v * T + T ** 2 / 2, car.v + T) if goes else plan_to_stop(car.v, 30.0 - car.x)
+          leads = ((50.0 - car.x + max(car.t - 18.0, 0.0) ** 2, 2 * max(car.t - 18.0, 0.0)),)
+          there = tuple(replace(line, distance=line.distance - car.x) for line in lines)
+          car.step(world(car.v, x=x, speeds=speeds, leads=leads, lead_accels=(0.0,), lines=there, reach=1000.0),
+                   1.0 if goes else -car.v ** 2 / (2 * max(30.0 - car.x, 0.5)))
+        assert car.rule.hold == held and (car.v > 1.0) != held, (car.v, car.x)
+
   def test_moving_up_ends_with_the_gas_pedal(self):
     rule = Approach(ONLY["stop"], DT_MDL)
     rule.cap(world(3.0), 0.0)

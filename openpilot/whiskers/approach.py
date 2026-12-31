@@ -291,6 +291,8 @@ LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is wh
 LEAD_OVER_LINE = 2.0     # m past our place at a sign, or, if it drives faster than this...
 LEAD_LEAVES = 2.5        # m/s
 LEAD_LEAVING = -2.0      # ...this
+QUEUE_FAR = 30.0         # m to a car that stands before a line of the map: that is a queue, however early the model stopped behind it. Held 24 m behind one
+QUEUE_LINE = 30.0        # at a red light, ours stood there on green (simulated). And m from that car to the line: a light is on the map where its pole is
 LEAD_LOST = 3.0          # s that a standing car ahead still counts after the camera lost it. Behind one it did so for up to 1.4 s at a time
 
 # a model that brakes lightly for something far away that nothing else knows of. Of nine brakings for nothing on the first drives four were this: it saw a
@@ -815,6 +817,13 @@ class Approach:
     distance, speed = w.leads[0]
     return distance < PULLS_BEHIND and speed > PULLS_LEAD and not any(line.distance < distance for line in self._ahead(w))
 
+  def _in_a_queue(self, w: World) -> bool:
+    """Whether the car ahead stands before a stop sign or a light of the map, and there is none between it and us"""
+    if not w.leads or w.leads[0][1] >= 1.0 or w.leads[0][0] > QUEUE_FAR:
+      return False
+    lines = [line.distance for line in self._ahead(w) if line.kind in ("stopSign", "signal")]
+    return len(lines) > 0 and w.leads[0][0] < min(lines) < w.leads[0][0] + QUEUE_LINE
+
   def _stop(self, w: World, planned: float) -> float:
     """A stop that the model plans, or the map knows, made complete: once it is settled, the car stands before it goes on."""
     if self.holding:
@@ -834,6 +843,8 @@ class Approach:
       # unless it is over the line already: one that crosses the road, or has just gone, doesn't take the stop away. A car in the queue stands before the line
       standing = LEAD_OVER_LINE if settled else LEAD_NEAR_STOP
       near = [speed for distance, speed in w.leads if distance < line + (LEAD_LEAVING if speed > LEAD_LEAVES else standing)]
+    if not near and w.v < STANDING and self._in_a_queue(w):
+      near = [w.leads[0][1]]
     if near:
       self.lead_left = LEAD_LOST if min(near) < 1.0 else 0.0  # one that drives off is gone
     else:
