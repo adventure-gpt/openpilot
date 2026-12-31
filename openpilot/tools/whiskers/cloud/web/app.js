@@ -36,8 +36,8 @@ function day(t, short) {
   const yesterday = new Date(midnight);
   yesterday.setDate(yesterday.getDate() - 1);
   if (date >= yesterday && date < midnight) return "Yesterday";
-  const how = short ? "short" : "long";
-  return date.toLocaleDateString(undefined, {weekday: how, month: how, day: "numeric", year: date.getFullYear() === midnight.getFullYear() ? undefined : "numeric"});
+  const how = short ? "short" : "long", old = midnight - date > 300 * 864e5;  // or from January 1 on every drive of last week would say its year
+  return date.toLocaleDateString(undefined, {weekday: how, month: how, day: "numeric", year: old ? "numeric" : undefined});
 }
 
 function ago(t, now) {
