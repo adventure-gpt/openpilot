@@ -1,0 +1,249 @@
+"""Angle steering that is always on, against panda's real safety code and a pretend power steering and car"""
+import json
+import math
+from types import SimpleNamespace
+
+from opendbc.car.car_helpers import interfaces
+from opendbc.car.hyundai.values import CAR, SPAS_CAPS, HyundaiSafetyFlags
+from opendbc.car.structs import CarParams
+from opendbc.car.vehicle_model import VehicleModel, calc_slip_factor
+from opendbc.safety.tests.libsafety import libsafety_py
+from openpilot.common.params import Params
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.whiskers.spas_steering import ON, SpasSteering, create
+
+SONATA = 44036
+MPH = 0.44704
+
+
+def params_of_car(name=CAR.HYUNDAI_SONATA):
+  return interfaces[name].get_params(name, {i: {} for i in range(8)}, [], alpha_long=True, is_release=False, docs=False)
+
+
+class Eps:
+  """again: whether 3 makes it ready after a cancel, 0 never does. most: m/s above which it takes no angle. torque: whether it takes torque after a cancel"""
+  def __init__(self, again=True, most=1000.0, never=False, torque=True):
+    self.stat, self.again, self.most, self.never, self.torque = 1, again, most, never, torque
+
+  def hears(self, state, v):
+    if state == 7:
+      self.stat = 7 if self.stat != 1 else 1
+    elif self.stat == 7:
+      self.stat = 3 if state == 3 and self.again and v <= self.most else 7
+    elif self.never or v > self.most:
+      self.stat = 1
+    elif state in (0, 1, 2):
+      self.stat = 2
+    elif self.stat in (2, 3, 4, 5):
+      self.stat = state
+
+
+class Car:
+  def __init__(self, eps=None, v=0.0):
+    self.eps, self.saved, self.sent, self.refused = eps or Eps(), None, [], []
+    self.angle, self.t, self.echo, self.hand, self.torque = 0.0, 0, [], 0.0, 0
+    self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, brakePressed=False, steeringPressed=False, canValid=True, steerFaultTemporary=False,
+                              steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0)
+    self.cc = SimpleNamespace(enabled=False, latActive=False, actuators=SimpleNamespace(curvature=0.0))
+    self.vp = SimpleNamespace(stiffnessFactor=1.0, steerRatio=15.0, roll=0.0, angleOffsetDeg=0.0)
+    self.panda = libsafety_py.libsafety
+    self.panda.set_safety_hooks(CarParams.SafetyModel.hyundai, SONATA | HyundaiSafetyFlags.SPAS_TEST | SPAS_CAPS[90])
+    self.panda.init_tests()
+    self.spas = SpasSteering(params_of_car(), lambda result: setattr(self, "saved", json.loads(json.dumps(result))))
+
+  def engage(self, on=True):
+    self.cc.enabled = self.cc.latActive = on
+    return self
+
+  def rx(self, address, data):
+    self.panda.safety_rx_hook(libsafety_py.make_CANPacket(address, 0, data))
+    return address, data, 0
+
+  def step(self):
+    self.t += 10000
+    self.panda.set_timer(self.t % 2**32)
+    can, self.echo = self.echo, []
+    self.cs.steeringAngleDeg, self.cs.steeringTorque = self.angle, self.hand
+    self.cs.steeringPressed = abs(self.hand) > 150
+    self.cs.standstill, self.cs.vEgoRaw = self.cs.vEgo < 0.05, self.cs.vEgo
+    raw = round(self.angle * 10) & 0xFFFF
+    can.append(self.rx(0x2B0, bytes([raw & 0xFF, raw >> 8, 0, 7, 0, 0])))
+    can.append(self.rx(0x367, bytes([0, 0, 0, 0, 0x85, 0, 0, 0])))
+    can.append(self.rx(0x381, bytes([(self.eps.stat & 1) << 7, 0x30 | self.eps.stat >> 1, 0x40, 0, 0, 0, 0, 5])))
+    self.rx(0x251, ((round(self.hand) + 1024) & 0x7FF).to_bytes(2, "little") + bytes(6))
+    for side in (self.panda.safety_a.state, self.panda.safety_b.state):
+      side.brake_pressed = self.cs.brakePressed
+      side.vehicle_moving = not self.cs.standstill
+      side.vehicle_speed.min = side.vehicle_speed.max = round(self.cs.vEgo * 1000)
+    self.panda.set_controls_allowed(self.cc.enabled)
+    taken = self.torque > 2 and (self.eps.stat == 1 or self.eps.torque)
+    steers = False
+    for m in self.spas.update(self.cs, self.cc, self.vp, can, taken):
+      passed = self.panda.safety_tx_hook(libsafety_py.make_CANPacket(m.address, m.src, m.dat))
+      self.echo.append((m.address, m.dat, 128 if passed else 192))
+      state = m.dat[0] & 0xF
+      if passed:
+        self.sent.append((self.t, state, int.from_bytes(m.dat[1:3], "little", signed=True) / 10))
+        self.eps.hears(state, self.cs.vEgo)
+        steers = self.eps.stat == 5
+      else:
+        self.refused.append((self.t, state))
+    self.torque = self.torque + 1 if self.cc.latActive and not self.spas.owns else 0  # steps for which the usual torque has steered
+    if steers and abs(self.hand) < 150:
+      self.angle += 0.3 * (self.sent[-1][2] - self.angle)
+
+  def run(self, seconds):
+    for _ in range(round(seconds * 100)):
+      self.step()
+    return self
+
+  def happened(self):
+    return [e["what"] for e in self.saved["events"]]
+
+
+class TestSpasSteering(OpenpilotTestCase):
+  def tearDown(self):
+    libsafety_py.libsafety.set_timer(0)
+    super().tearDown()
+
+  def test_on_by_default_and_every_time(self):
+    for _ in range(3):
+      CP = params_of_car()
+      before = CP.safetyConfigs[-1].safetyParam
+      assert create(CP, Params()) is not None and CP.safetyConfigs[-1].safetyParam == before | 32 | SPAS_CAPS[90]
+    Params().put(ON, False, block=True)
+    CP = params_of_car()
+    assert create(CP, Params()) is None and CP.safetyConfigs[-1].safetyParam == before
+
+  def test_only_this_car(self):
+    CP = params_of_car(CAR.HYUNDAI_ELANTRA_2021)
+    before = CP.safetyConfigs[-1].safetyParam
+    assert create(CP, Params()) is None and CP.safetyConfigs[-1].safetyParam == before
+
+  def test_panda_has_the_same_car(self):
+    CP = params_of_car()
+    assert abs(calc_slip_factor(VehicleModel(CP)) + 0.0009086035572501771) < 1e-8 and abs(CP.steerRatio - 15.2605) < 1e-4 and abs(CP.wheelbase - 2.84) < 1e-5
+
+  def test_every_speed(self):
+    for mph in (2, 5, 10, 20, 35, 50, 70, 85):
+      for sign in (-1, 1):
+        car = Car(v=mph * MPH).engage().run(1.5)
+        assert car.spas.state == "steer" and car.spas.owns
+        curvature = sign * min(0.12, 2.0 / max(car.cs.vEgo, 1) ** 2)
+        for i in range(500):
+          car.cc.actuators.curvature = curvature * min(1.0, i / 250)
+          car.step()
+        want = math.degrees(car.spas.VM.get_steer_from_curvature(-curvature, car.cs.vEgo, 0))
+        assert abs(car.angle - want) < 0.5 and not car.refused and car.happened() == ["ask", "steers"], (mph, car.angle, want)
+
+  def test_path_that_jumps_is_never_refused_by_panda(self):
+    for mph in (3, 8, 20, 45, 80):
+      car = Car(v=mph * MPH).engage().run(1.5)
+      for i in range(2000):
+        car.cc.actuators.curvature = 0.2 * (1 if i // 150 % 2 else -1)
+        car.cs.vEgo = max(car.cs.vEgo + 0.01 * (1 if i // 400 % 2 else -1), 0.5)
+        car.step()
+      assert not car.refused, (mph, car.refused[:3])
+
+  def test_hand_torque_then_angle_again_and_again(self):
+    car = Car(v=12.0).engage().run(1.5)
+    for n in range(1, 13):
+      car.hand = 200.0
+      car.step()
+      assert car.spas.state == "cancel"
+      car.run(1)
+      assert car.spas.state == "off" and not car.spas.owns and car.torque > 80 and not car.spas.take_over
+      car.hand = 0.0
+      car.run(1.5)
+      assert car.spas.state == "steer" and car.happened().count("steers") == n + 1 and not car.refused
+    assert car.spas.refused == 0
+
+  def test_brake_and_off_and_set_again(self):
+    car = Car(v=12.0).engage().run(1.5)
+    for _ in range(3):
+      car.cs.brakePressed = True
+      car.cc.enabled = False                            # steering goes on by torque while braking
+      car.run(1)
+      assert car.spas.state == "off" and car.torque > 80
+      car.cs.brakePressed = False
+      car.engage(False).run(1)
+      car.engage().run(1.5)
+      assert car.spas.state == "steer" and not car.refused
+
+  def test_never_again_after_a_cancel(self):
+    # the power steering doesn't take 3 at Stat 7: torque for the rest of the drive, and only a few tries
+    for v in (2.0, 12.0):
+      car = Car(Eps(again=False), v=v).engage().run(1.5)
+      car.hand = 200.0
+      car.run(0.5)
+      car.hand = 0.0
+      car.run(60)
+      assert "refusedAfter3" in car.happened() and car.happened().count("ask") <= 5 and car.torque > 1000 and not car.spas.take_over, v
+
+  def test_takes_no_angle_at_all(self):
+    car = Car(Eps(never=True), v=2.0).engage().run(60)
+    assert car.happened().count("ask") == 3 and car.torque > 3000 and not car.spas.take_over
+
+  def test_leaves_at_speed_and_comes_back_below(self):
+    car = Car(Eps(most=5.0), v=4.0).engage().run(1.5)
+    assert car.spas.state == "steer"
+    car.cs.vEgo = 5.5
+    car.eps.stat = 1
+    car.run(0.2)
+    assert "epsLeft" in car.happened() and not car.spas.owns
+    car.run(10)
+    assert car.happened().count("ask") == 1 and car.torque > 900
+    car.cs.vEgo = 4.0
+    car.run(8)
+    assert car.spas.state == "steer" and not car.spas.take_over
+
+  def test_neither_angle_nor_torque_is_told(self):
+    car = Car(Eps(again=False, torque=False), v=12.0).engage().run(1.5)
+    car.hand = 200.0
+    car.run(0.5)
+    assert not car.spas.take_over
+    car.run(0.3)
+    assert car.spas.take_over and "noTorque" in car.happened()
+
+  def test_starts_only_where_it_is_straight(self):
+    car = Car(v=9.0)
+    car.cc.actuators.curvature = 0.02
+    car.engage().run(3)
+    assert not car.sent and car.torque > 250
+    car.cc.actuators.curvature = 0.0
+    car.run(1)
+    assert car.spas.state == "steer"
+
+  def test_holds_through_a_stop(self):
+    car = Car(v=3.0).engage().run(2)
+    for change in (-0.01, 0.01):
+      for _ in range(400):
+        car.cs.vEgo = min(3.0, max(0.0, car.cs.vEgo + change))
+        car.cc.latActive = car.cs.vEgo > 0.3
+        car.step()
+    assert car.spas.state == "steer" and car.happened() == ["ask", "steers"] and not car.refused
+
+  def test_nothing_before_it_is_engaged_or_known(self):
+    assert not Car(v=5.0).run(5).sent
+    car = Car(v=5.0)
+    car.vp = None
+    assert not car.engage().run(5).sent and car.torque > 400
+
+  def test_everything_that_ends_it_cancels(self):
+    for change in ("invalid", "off", "panda", "controls"):
+      car = Car(v=9.0).engage().run(2)
+      n = len(car.sent)
+      if change == "invalid":
+        car.cs.canValid = False
+        car.run(1)
+      elif change == "off":
+        car.engage(False).run(1)
+      elif change == "panda":
+        car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in ("safety_rx_hook", "set_timer", "safety_a", "safety_b", "set_controls_allowed")},
+                                    safety_tx_hook=lambda m: (m[0].data[0] & 0xF) == 7)
+        car.run(0.5)
+        assert "pandaRefused" in car.happened()
+      else:
+        assert {m.dat[0] & 0xF for _ in range(200) for m in car.spas.lost_control(car.cs)} == {7}
+        continue
+      assert car.sent[n][1] == 7 and {s for _, s, _ in car.sent[n:]} == {7}, change

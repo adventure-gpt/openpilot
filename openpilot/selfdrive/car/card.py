@@ -22,7 +22,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import brake_pause, camera_objects, radar_setting, steering_torque
+from openpilot.whiskers import brake_pause, camera_objects, radar_setting, spas_steering, steering_torque
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.limit_press import LimitPress
@@ -72,7 +72,7 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'whiskersMapInfo'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'whiskersMapInfo', 'vehicleParameters'])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'whiskersCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
@@ -133,6 +133,8 @@ class Car:
     allow_set_speed_buttons(self.CP, self.params)  # WhiskersPilot
     steering_torque.allow(self.CP, self.params)  # WhiskersPilot
     brake_pause.allow(self.CP, self.params)  # WhiskersPilot
+    self.can_now: list = []
+    self.spas = spas_steering.create(self.CP, self.params)  # WhiskersPilot
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
@@ -198,6 +200,10 @@ class Car:
     RD: structs.RadarDataT | None = self.RI.update(can_list)
 
     self.sm.update(0)
+    if self.spas is not None:  # WhiskersPilot
+      self.can_now = [m for _, msgs in can_list for m in msgs]
+      if self.spas.take_over:
+        CS.steerFaultPermanent = True
 
     can_rcv_valid = len(can_strs) > 0
 
@@ -277,10 +283,22 @@ class Car:
     if self.sm.all_alive(['carControl']):
       # send car controls over can
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)
+      spas_sends = []
+      if self.spas is not None:  # WhiskersPilot: by angle where the power steering takes it, by torque otherwise
+        known = self.sm.all_alive(['vehicleParameters']) and self.sm.all_valid(['vehicleParameters'])
+        spas_sends = self.spas.update(CS, CC, self.sm['vehicleParameters'] if known else None, self.can_now, bool(self.CI.CS.steer_state))
+        if self.spas.owns:
+          CC = CC.as_builder()
+          CC.latActive, CC.actuators.torque = False, 0.0
+          CC = CC.as_reader()
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos)
+      can_sends = [*can_sends, *spas_sends]
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 
       self.CC_prev = CC
+    elif self.spas is not None:  # WhiskersPilot
+      if spas_sends := self.spas.lost_control(CS):
+        self.pm.send('sendcan', can_list_to_can_capnp(spas_sends, msgtype='sendcan', valid=CS.canValid))
 
   def step(self):
     CS, RD = self.state_update()
