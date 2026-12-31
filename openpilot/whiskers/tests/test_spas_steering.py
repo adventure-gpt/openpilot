@@ -1,15 +1,19 @@
 """Angle steering that is always on, against panda's real safety code and a pretend power steering and car"""
 import json
 import math
+import time
 from types import SimpleNamespace
 
+from opendbc.can import CANPacker
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.hyundai.values import CAR, SPAS_CAPS, HyundaiSafetyFlags
 from opendbc.car.structs import CarParams
 from opendbc.car.vehicle_model import VehicleModel, calc_slip_factor
 from opendbc.safety.tests.libsafety import libsafety_py
+from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.pandad import can_list_to_can_capnp
 from openpilot.whiskers.spas_steering import ON, SpasSteering, create
 
 SONATA = 44036
@@ -21,9 +25,18 @@ def params_of_car(name=CAR.HYUNDAI_SONATA):
 
 
 class Eps:
-  """again: whether 3 makes it ready after a cancel, 0 never does. most: m/s above which it takes no angle. torque: whether it takes torque after a cancel"""
-  def __init__(self, again=True, most=1000.0, never=False, torque=True):
-    self.stat, self.again, self.most, self.never, self.torque = 1, again, most, never, torque
+  """Takes an angle only while the last speed it heard is 0 km/h. again: whether 3 makes it ready after a cancel, 0 never does. most: m/s above which it takes
+  no angle all the same. torque: whether it takes torque after a cancel. strict: one true speed between the false ones ends the handshake ("ask"), or the
+  steering after 0.3 s ("steer")"""
+  def __init__(self, again=True, most=1000.0, never=False, torque=True, strict=""):
+    self.stat, self.again, self.most, self.never, self.torque, self.strict = 1, again, most, never, torque, strict
+    self.kph = self.steered = 0
+
+  def hears_speed(self, kph, real):
+    self.kph = kph
+    self.steered = self.steered + real if self.stat == 5 else 0
+    if kph and real and ((self.strict == "ask" and self.stat in (4, 5)) or (self.strict == "steer" and self.steered > 30)):
+      self.stat = 3
 
   def hears(self, state, v):
     if state == 7:
@@ -32,16 +45,21 @@ class Eps:
       self.stat = 3 if state == 3 and self.again and v <= self.most else 7
     elif self.never or v > self.most:
       self.stat = 1
+    elif state in (4, 5) and (self.kph or (self.strict == "ask" and v > 0.3)):
+      self.stat = 3 if self.stat in (3, 4, 5) else self.stat
     elif state in (0, 1, 2):
       self.stat = 2
-    elif self.stat in (2, 3, 4, 5):
+    elif state - 1 <= self.stat <= 5:
       self.stat = state
 
 
 class Car:
   def __init__(self, eps=None, v=0.0):
-    self.eps, self.saved, self.sent, self.refused = eps or Eps(), None, [], []
+    self.eps, self.sent, self.refused = eps or Eps(), [], []
+    self.saved: dict = {}
     self.angle, self.t, self.echo, self.hand, self.torque = 0.0, 0, [], 0.0, 0
+    self.false_speeds: list[int] = []  # when
+    self.without = 0                   # steps in which nothing steered although openpilot wanted to
     self.paused = False
     self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, brakePressed=False, gasPressed=False, steeringPressed=False, canValid=True,
                               steerFaultTemporary=False, steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0)
@@ -79,6 +97,9 @@ class Car:
     can.append(self.rx(0x2B0, bytes([raw & 0xFF, raw >> 8, 0, 7, 0, 0])))
     can.append(self.rx(0x367, bytes([0, 0, 0, 0, 0x85, 0, 0, 0])))
     can.append(self.rx(0x381, bytes([(self.eps.stat & 1) << 7, 0x30 | self.eps.stat >> 1, 0x40, 0, 0, 0, 0, 5])))
+    kph = int(self.cs.vEgo * 3.6)
+    can.append(self.rx(0x366, bytes([0x11, 0xA6, 0x0C, self.t // 10000 % 4, 0x0E, kph, 1])))
+    self.eps.hears_speed(kph, True)
     self.rx(0x251, ((round(self.hand) + 1024) & 0x7FF).to_bytes(2, "little") + bytes(6))
     for side in (self.panda.safety_a.state, self.panda.safety_b.state):
       side.brake_pressed = self.cs.brakePressed
@@ -90,6 +111,14 @@ class Car:
     for m in self.spas.update(self.cs, self.cc, self.vp, can, taken, self.paused):
       passed = self.panda.safety_tx_hook(libsafety_py.make_CANPacket(m.address, m.src, m.dat))
       self.echo.append((m.address, m.dat, 128 if passed else 192))
+      if m.address == 0x366:
+        assert m.dat == can[-1][1][:5] + b"\0" + can[-1][1][6:] and kph > 0
+        if passed:
+          self.false_speeds.append(self.t)
+          self.eps.hears_speed(0, False)
+        else:
+          self.refused.append((self.t, "speed"))
+        continue
       state = m.dat[0] & 0xF
       if passed:
         self.sent.append((self.t, state, int.from_bytes(m.dat[1:3], "little", signed=True) / 10))
@@ -98,6 +127,7 @@ class Car:
       else:
         self.refused.append((self.t, state))
     self.torque = self.torque + 1 if self.cc.latActive and not self.spas.owns else 0  # steps for which the usual torque has steered
+    self.without += self.cc.latActive and self.eps.stat != 5 and self.torque == 0
     if steers and abs(self.hand) < 150:
       self.angle += 0.3 * (self.sent[-1][2] - self.angle)
 
@@ -211,33 +241,94 @@ class TestSpasSteering(OpenpilotTestCase):
     assert car.happened().count("ask") == 3 and car.torque > 3000
 
   def test_dropping_out_at_speed(self):
-    # not asked again before it is slow. Once can be a bump: any speed again after a minute. The second time it stays slower
+    # not asked again before it is slow. Once can be a bump: any speed again after a minute. After the second time only at walking pace
     car = Car().begin(20.0)
     for n in (1, 2):
       car.run(0.5)
       car.eps.stat = 1
       car.run(0.2)
       assert car.spas.dropped and car.happened().count("epsLeft") == n
-      car.run(70)
+      car.run(50)
+      assert car.spas.state == "off" and car.happened().count("ask") == n and not car.false_speeds[-1] > car.t - 49e6
+      car.run(20)
+      assert (car.spas.state == "steer") == (n == 1)
+      if n == 1:
+        continue
+      car.run(200)
       assert car.spas.state == "off" and car.happened().count("ask") == n
       car.cs.vEgo = 3.0
       car.run(1)
       assert car.spas.state == "steer"
       car.cs.vEgo = 20.0
       car.run(0.05)
-      assert (car.spas.state == "steer") == (n == 1)
+      assert car.spas.state != "steer"
 
-  def test_never_asked_at_speed(self):
-    for mph in (8, 15, 30, 55, 80):
-      car = Car(v=mph * MPH).engage().run(120)
-      assert not car.sent and not car.refused and car.torque > 11900, mph
-    car = Car(v=30 * MPH).engage()
-    for i in range(60000):                              # ten minutes between 15 and 80 mph
-      car.cs.vEgo = (47.5 + 32.5 * math.sin(i / 3000)) * MPH
-      car.step()
-    assert not car.sent and not car.refused and car.torque == 60000
+  def test_asked_at_any_speed(self):
+    for mph in (2, 5, 8, 15, 30, 55, 80):
+      car = Car(v=mph * MPH).engage().run(30)
+      assert car.happened()[:2] == ["ask", "steers"] and car.happened().count("ask") == 1 and not car.refused, mph
+      assert car.spas.state == "steer" and car.without <= 34 and not car.spas.dropped, (mph, car.without)
+      assert len(car.false_speeds) > 2800 and car.saved["counts"]["falseSpeedsBlocked"] == 0
 
-  def test_begun_slowly_it_goes_on(self):
+  def test_false_speed_only_with_angle_steering(self):
+    car = Car(v=20.0).run(5)
+    assert not car.false_speeds                        # not engaged
+    car.engage().run(1.5)
+    assert car.spas.state == "steer" and car.false_speeds
+    for change in ("hand", "brake", "off", "invalid", "path", "epsLeft", "panda"):
+      car = Car(v=20.0).engage().run(1.5)
+      assert car.spas.state == "steer" and car.false_speeds[-1] == car.t
+      if change == "hand":
+        car.hand = 200.0
+      elif change == "brake":
+        car.cs.brakePressed, car.paused, car.cc.latActive = True, True, False
+      elif change == "off":
+        car.engage(False)
+      elif change == "invalid":
+        car.cs.canValid = False
+      elif change == "path":
+        car.vp = None
+      elif change == "epsLeft":
+        car.eps.never = True
+      else:
+        car.spas.blocked = 3
+      at, n = car.t, len(car.false_speeds)
+      car.run(0.5)
+      assert len(car.false_speeds) - n <= (7 if change == "epsLeft" else 0), (change, at, car.false_speeds[-1])
+      if change not in ("brake", "off"):
+        assert car.torque > 35 and not car.spas.take_over, (change, car.torque)
+    for m in car.spas.lost_control(car.cs):
+      assert m.address == 0x390
+
+  def test_no_false_speed_at_a_standstill(self):
+    car = Car(v=3.0).engage().run(2)
+    car.cs.vEgo, car.cc.latActive = 0.0, False
+    n = len(car.false_speeds)
+    car.run(5)
+    assert len(car.false_speeds) == n and car.spas.state == "steer"
+
+  def test_the_true_speed_in_between_ends_it(self):
+    # the power steering hears both in turn: perhaps it says no to every handshake, or takes it and leaves at once. Torque goes on, and it isn't asked forever
+    for strict, what, most in (("ask", "refusedAfter4", 3), ("steer", "epsLeft", 2)):
+      for mph in (15, 40, 75):
+        car = Car(Eps(strict=strict), v=mph * MPH).engage().run(900)
+        assert car.happened().count("ask") == most and car.happened().count(what) == most, (strict, mph, car.happened())
+        assert car.spas.state == "off" and car.torque > 50000 and not car.refused and not car.spas.take_over
+        assert car.without <= 35 * most and car.t - car.false_speeds[-1] > 600e6, car.without
+      car = Car(Eps(strict=strict), v=30 * MPH).engage()
+      for i in range(60000):                              # ten minutes between 15 and 80 mph
+        car.cs.vEgo = (47.5 + 32.5 * math.sin(i / 3000)) * MPH
+        car.step()
+      assert car.happened().count("ask") <= 3 and car.without <= 110 and car.torque > 10000
+
+  def test_panda_refuses_the_false_speed(self):
+    car = Car(v=20.0)
+    car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in ("safety_rx_hook", "set_timer", "safety_a", "safety_b", "set_controls_allowed")},
+                                safety_tx_hook=lambda m: m[0].addr != 0x366 and libsafety_py.libsafety.safety_tx_hook(m))
+    car.engage().run(600)
+    assert car.happened().count("ask") == 3 and car.torque > 20000 and car.saved["counts"]["falseSpeedsBlocked"] > 0 and not car.false_speeds
+
+  def test_stop_and_go_and_a_hand_at_speed(self):
     car = Car(v=1 * MPH).engage().run(1.5)
     for _ in range(3000):
       car.cs.vEgo = min(car.cs.vEgo + 0.01, 60 * MPH)
@@ -245,12 +336,10 @@ class TestSpasSteering(OpenpilotTestCase):
     assert car.spas.state == "steer" and car.happened() == ["ask", "steers"] and car.cs.vEgo > 25
     car.hand = 200.0
     car.run(1)
+    assert car.spas.state == "off" and car.torque > 80
     car.hand = 0.0
-    car.run(120)
-    assert car.spas.state == "off" and car.happened().count("ask") == 1
-    car.cs.vEgo = 7.5 * MPH
-    car.run(1)
-    assert car.spas.state == "steer"
+    car.run(1.5)
+    assert car.spas.state == "steer" and not car.refused
 
   def test_never_again_after_a_cancel(self):
     # the power steering doesn't take 3 at Stat 7: torque for the rest of the drive, and only a few tries
@@ -367,3 +456,43 @@ class TestSpasSteering(OpenpilotTestCase):
         assert {m.dat[0] & 0xF for _ in range(200) for m in car.spas.lost_control(car.cs)} == {7}
         continue
       assert car.sent[n][1] == 7 and {s for _, s, _ in car.sent[n:]} == {7}, change
+
+
+class TestCard(OpenpilotTestCase):
+  def test_the_real_card(self):
+    """Engaged at 45 mph with the real card.py: it tells the power steering 0 km/h and asks. No answer: torque again, nothing else changes"""
+    from openpilot.selfdrive.car.card import Car as Card
+    packer = CANPacker("hyundai_can_generated")
+    CP = params_of_car()
+    interface = interfaces[CP.carFingerprint]
+    card = Card(CI=interface(CP), RI=interface.RadarInterface(CP))
+    card.initialized_prev = True       # no radar to switch off here
+    pm, sent = messaging.PubMaster(['can', 'carControl', 'vehicleParameters']), messaging.sub_sock('sendcan', conflate=False)
+    real, seen, torque = bytes.fromhex("11a60c110e4801"), [], []
+    for i in range(400):
+      wheels = packer.make_can_msg("WHL_SPD11", 0, {f"WHL_SPD_{w}": 72.0 for w in ("FL", "FR", "RL", "RR")})
+      takes = packer.make_can_msg("MDPS12", 0, {"CF_Mdps_ToiActive": 1, "CR_Mdps_StrColTq": 0, "CR_Mdps_OutTq": 0})
+      pm.send('can', can_list_to_can_capnp([wheels, takes, (0x366, real, 0), (0x381, bytes([0x80, 0, 0x40, 0, 0, 0, 0, 0]), 0)]))
+      cc = messaging.new_message('carControl', valid=True)
+      cc.carControl.enabled = cc.carControl.latActive = cc.carControl.longActive = True
+      cc.carControl.actuators.torque = 0.3
+      pm.send('carControl', cc)
+      vp = messaging.new_message('vehicleParameters', valid=True)
+      vp.vehicleParameters.stiffnessFactor, vp.vehicleParameters.steerRatio = 1.0, 15.0
+      pm.send('vehicleParameters', vp)
+      time.sleep(0.003)
+      CS, RD = card.state_update()
+      CS.canValid = True               # only a few of the car's messages are sent here
+      card.state_publish(CS, RD)
+      card.controls_update(CS, card.sm['carControl'])
+      for m in (m for e in messaging.drain_sock(sent) for m in e.sendcan):
+        if m.address in (0x366, 0x390):
+          seen.append((i, m.address, bytes(m.dat)))
+        elif m.address == 0x340:
+          torque.append((i, int.from_bytes(m.dat[:4], "little") >> 16 & 0x7FF != 1024))
+    false = [i for i, address, dat in seen if address == 0x366]
+    assert {dat for _, address, dat in seen if address == 0x366} == {bytes.fromhex("11a60c110e0001")}
+    asked = [i for i, address, dat in seen if address == 0x390 and dat[0] & 0xF != 7]
+    assert asked and false[0] < asked[0] and false[-1] <= asked[-1] + 1 and asked[-1] - asked[0] < 40, (false[:3], asked)
+    assert {dat[0] & 0xF for i, address, dat in seen if address == 0x390 and i > asked[-1] + 1} == {7}
+    assert all(on for i, on in torque if i > asked[-1] + 20) and card.CC_prev.latActive and not CS.steerFaultPermanent

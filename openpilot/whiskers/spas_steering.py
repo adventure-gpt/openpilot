@@ -9,9 +9,14 @@ answers 7 with 3, "get ready again", and goes on with 4 and 5. That is what is d
 switched off. Nobody had tried torque after a 7 either, so it is watched: the car says whether it takes it (CF_Mdps_ToiActive). If not, openpilot
 disengages and tells the driver.
 
-It is only asked below 8 mph, where it may take an angle, and goes on faster if the power steering lets it.
+The power steering only takes an angle while the engine computer's 0x366 says 0 km/h (it refused at 3 and at 12 to 69 km/h, 2026-12-31). So it is told 0 at any
+speed, from just before it is asked until angle steering ends for whatever reason: after each real message comes a copy of it with 0 km/h. The real ones go
+on, so it hears both in turn, and whether it stays in state 5 like that nobody had tried when this was written. If it doesn't, torque steers: it isn't asked
+again at speed after MAX_ROLLING times, because nothing steers for up to 0.3 s each time. The dash, the brakes and openpilot itself don't read 0x366.
+If this process stops, the false speed stops with it.
 
-No speed is ever faked. panda checks by itself: hyundai_spas_tx_allowed in opendbc's safety/modes/hyundai.h. What happened, by speed: WhiskersSpasResult.
+panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
+What happened, by speed: WhiskersSpasResult.
 """
 import math
 from types import SimpleNamespace
@@ -26,7 +31,7 @@ from openpilot.common.swaglog import cloudlog
 
 ON, RESULT = "WhiskersSpasSteering", "WhiskersSpasResult"
 
-SPAS11, MDPS11 = 0x390, 0x381
+SPAS11, MDPS11, EMS_366 = 0x390, 0x381, 0x366
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
 
 MAX_ANGLE = 420.0                    # degrees, the lock is at about 474
@@ -48,10 +53,12 @@ HANDS_OFF = round(1.0 / DT_CTRL)     # before it steers again
 MAX_REFUSED = 3                      # per start of the car. Torque after that
 WAIT_AFTER_REFUSED = round(5.0 / DT_CTRL)
 TRY_FASTER = round(60.0 / DT_CTRL)   # after that it may be asked at any speed again
-MAX_DROPPED = 2                      # after it has let go that often while rolling, it stays below that speed until the car is switched off
+MAX_DROPPED = 2                      # after it has let go that often while rolling, it is only asked at walking pace until the car is switched off
 AFTER_PAUSE = round(0.2 / DT_CTRL)
 SILENT = round(0.3 / DT_CTRL)        # without MDPS11
-ASK_BELOW = 3.5                      # m/s, 8 mph. Above 10 it said no 7 times out of 7 on 2026-12-31, each 0.3 s without steering. Begun here it may go on
+MAX_ROLLING = 3                      # times that it said no or let go while rolling, per start of the car. After that it is only asked at walking pace
+WALKING = 3.5                        # m/s, 8 mph
+FALSE_FIRST = round(0.1 / DT_CTRL)   # it hears 0 km/h for that long before it is asked. Torque still steers. panda: 0.5 s for this and the handshake
 HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doesn't take it
 TELL = round(2.0 / DT_CTRL)
@@ -72,6 +79,11 @@ def spas11(state: int, angle: float, alive: int) -> CanData:
   raw = round(angle * 10) & 0xFFFF
   data = bytes([state & 0xF, raw & 0xFF, raw >> 8, 1 << 4, alive & 0xFF])
   return CanData(SPAS11, data + bytes([crc8(data + b"\0"), 0]), 0)
+
+
+def false_speed(dat: bytes) -> CanData:
+  """The engine computer's real message, with 0 km/h in it"""
+  return CanData(EMS_366, dat[:5] + b"\0" + dat[6:], 0)
 
 
 def create(CP, params):
@@ -96,10 +108,12 @@ class SpasSteering:
     self.refused = self.wait = 0
     self.max_speed = math.inf        # m/s, lower after the power steering said no or left by itself while rolling
     self.used = False
-    self.dropped_times = self.faster = 0
+    self.dropped_times = self.faster = self.rolling = 0
+    self.told_zero = 0               # steps for which it has heard 0 km/h before it is asked
+    self.real_speed: bytes | None = None  # the engine computer's message of this step
     self.not_paused = 0
     self.no_torque = self.tell = self.warn = self.asked = 0
-    self.counts = {"sent": 0, "blocked": 0, "fromOthers": 0}
+    self.counts = {"sent": 0, "blocked": 0, "fromOthers": 0, "falseSpeeds": 0, "falseSpeedsBlocked": 0}
     self.events: list[dict] = []
     self.speeds: dict[str, dict] = {}
 
@@ -107,6 +121,7 @@ class SpasSteering:
 
   def read(self, can) -> None:
     self.silence += 1
+    self.real_speed = None
     for address, dat, src in can:
       if address == MDPS11 and src == 0 and len(dat) == 8:
         v = int.from_bytes(dat, "little")
@@ -115,6 +130,10 @@ class SpasSteering:
       elif address == SPAS11:
         self.counts[{SENT: "sent", BLOCKED: "blocked"}.get(src, "fromOthers")] += 1
         self.blocked += src == BLOCKED
+      elif address == EMS_366 and src == 0 and len(dat) == 7:
+        self.real_speed = bytes(dat)
+      elif address == EMS_366 and src in (SENT, BLOCKED):
+        self.counts["falseSpeeds" if src == SENT else "falseSpeedsBlocked"] += 1
 
   def note(self, what: str, CS) -> None:
     self.events = [*self.events, {"t": round(self.frame * DT_CTRL, 2), "what": what, "mph": round(CS.vEgo * CV.MS_TO_MPH, 1), "stat": self.stat,
@@ -145,12 +164,20 @@ class SpasSteering:
     if what != "pandaRefused" and CS.vEgo > 3.0:  # perhaps only at this speed: try again slower
       self.max_speed = min(self.max_speed, 0.8 * CS.vEgo)
       self.dropped_times += self.state == "steer"
+      self.rolling += 1
       self.faster = TRY_FASTER
+      if self.rolling >= MAX_ROLLING or self.dropped_times >= MAX_DROPPED:
+        self.max_speed = min(self.max_speed, WALKING)
     else:
       self.refused += 1
     self.note(what, CS)
     self.wait = WAIT_AFTER_REFUSED
     self.go("cancel")
+
+  @staticmethod
+  def may_be_behind(CS, VM) -> float:
+    v = max(CS.vEgoRaw, 1.0)
+    return max(MIN_BEHIND, min(MAX_BEHIND, math.degrees(VM.get_steer_from_curvature(BEHIND_ACCEL / v ** 2, v, 0.0))))
 
   def machine(self, want: bool, target: float, CS) -> list[CanData]:
     """Every 10 ms. target: degrees at the wheel"""
@@ -165,8 +192,7 @@ class SpasSteering:
     elif self.state in ("ask", "steer") and self.blocked >= MAX_BLOCKED:
       self.said_no("pandaRefused", CS)
 
-    v = max(CS.vEgoRaw, 1.0)
-    may_be_behind = max(MIN_BEHIND, min(MAX_BEHIND, math.degrees(self.VM_limits.get_steer_from_curvature(BEHIND_ACCEL / v ** 2, v, 0.0))))
+    may_be_behind = self.may_be_behind(CS, self.VM_limits)
     if self.state == "ask":
       self.command = CS.steeringAngleDeg
       self.asked += 1
@@ -231,7 +257,7 @@ class SpasSteering:
     self.wait = max(0, self.wait - 1)
     self.not_paused = 0 if paused else self.not_paused + 1
     self.faster = max(0, self.faster - 1)
-    if not self.faster and self.dropped_times < MAX_DROPPED:
+    if not self.faster and self.dropped_times < MAX_DROPPED and self.rolling < MAX_ROLLING:
       self.max_speed = math.inf
     self.tell = max(0, self.tell - 1)
     self.warn = max(0, self.warn - 1)
@@ -250,12 +276,18 @@ class SpasSteering:
       target = self.path(CS, CC.actuators.curvature, vp)
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
       want = want and not slow and not self.wait and self.refused < MAX_REFUSED and \
-             not CS.gasPressed and CS.vEgo < ASK_BELOW and abs(CS.steeringAngleDeg - target) < 5.0 and \
+             not CS.gasPressed and abs(CS.steeringAngleDeg - target) < min(5.0, self.may_be_behind(CS, self.VM_limits)) and \
              abs(CC.actuators.curvature) * CS.vEgo ** 2 < 0.5
+      self.told_zero = self.told_zero + 1 if want else 0
+      want = self.told_zero > FALSE_FIRST
     steered = self.state == "steer"
     sends = self.machine(want, target, CS)
     if steered and self.state != "steer" and may_steer and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE:
       self.warn = WARN               # any end but the driver's
+    if self.state != "off":
+      self.told_zero = 0
+    if self.real_speed is not None and self.real_speed[5] and (self.told_zero or self.state in ("ask", "steer")):
+      sends = [false_speed(self.real_speed), *sends]
     if self.state == "steer":
       self.by_speed(CS)
       if self.frame % round(10 / DT_CTRL) == 0:

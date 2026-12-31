@@ -43,7 +43,7 @@ BRAKE_DELAY = 0.1        # s. With the world's lag, the best fit to 101 braking 
 BRAKE_JERK = 5.0         # m/s^3; WhiskersPilot asks for more while braking harder than usual, but that is unproven on the car
 G = 9.81
 SCC12, LKAS11, FCA11, RADAR_UDS = 0x421, 0x340, 0x38D, 0x7D0
-SAS11, MDPS11, SPAS11 = 0x2B0, 0x381, 0x390
+SAS11, MDPS11, SPAS11, EMS_366 = 0x2B0, 0x381, 0x390, 0x366
 RADAR_WIRING = ("stock", "gateway", "camera")
 MESSAGES = {m.address: m for m in DBC("hyundai_can_generated").msgs.values()}
 
@@ -307,6 +307,7 @@ class SonataCar:
     msgs = [(addr, with_checksum(addr, dat) if bus == 0 else dat, bus) for addr, dat, bus in (self.packer.make_can_msg(*m) for m in out)]
     # as the 2020 Sonata sends them, and as panda wants them for angle steering: SAS11 has 6 bytes, not the 5 of the DBC. Without them it allows no controls
     msgs = [(addr, dat.ljust(6, b"\0") if addr == SAS11 else dat, bus) for addr, dat, bus in msgs]
+    msgs.append((EMS_366, bytes([0x11, 0xA6, 0x0C, 0x11, 0x0E, min(int(kph), 255), 1]), 0))  # panda wants it, too
     if f % 2 == 0:
       msgs.append((MDPS11, bytes([(self.spas_state & 1) << 7, self.spas_state >> 1, 0x40, 0, 0, 0, 0, 0]), 0))
     has_lead = math.isfinite(self.world.visible_gap)
