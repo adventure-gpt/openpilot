@@ -39,7 +39,8 @@ stops and signals, 3,115 addresses, built in 3 s on the desktop. Six smaller sta
   `stop=minor`) has `facesUs` false. Railroad crossings and traffic lights face everybody who comes to them. A sign or light mapped on the middle of an
   intersection is taken to be before it: half of the lanes that are crossed, and 3.4 m more, or 6.4 m at a light. For two lanes that is 7 m and 10 m.
 - **How it is known** (`basis`): `mapped` in OpenStreetMap, `published` in an official list, `expected` from how the roads meet, `learned` by the car. An expected
-  one never has `facesUs`: nobody has seen it. `roadEnds` says that the road ends there at another one, so that the car has to turn off anyway.
+  one has no `facesUs`, as nobody has seen it, except the yield before a roundabout: whoever is in the circle goes first (of 747 entrances where somebody has
+  seen what stands there, 86% are yields, 9% stop signs and 5% lights). `roadEnds` says that the road ends there at another one, so that the car has to turn off anyway.
 - **Off the route's line.** When the car is on another road than the route's, such as a bypass lane next to an intersection that the route goes through the middle
   of, the stops and curves of its own road count as far as that road goes.
 - **How far the map answers** (`reach`): no curve within it means a straight road, beyond it the map says nothing.

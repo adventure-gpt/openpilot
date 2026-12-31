@@ -280,9 +280,10 @@ def along_route(details: md.MapDetails, route: np.ndarray, distance: np.ndarray,
 def stops_on(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZON) -> list[Stop]:
   """Nearest first. here: what `start` of the pieces is at the car."""
   found = []
-  for piece in pieces:
+  for piece, onward in zip(pieces, [*pieces[1:], None], strict=True):
     facing = md.FORWARD if piece.direction > 0 else md.BACKWARD
     sure = md.FORWARD_SURE if piece.direction > 0 else md.BACKWARD_SURE
+    circle = onward is not None and bool(onward.edge.flags & md.ROUNDABOUT) and not piece.edge.flags & md.ROUNDABOUT
     main = highway(piece.edge)
     low, high = sorted((piece.entry, piece.exit))
     for control in piece.edge.controls:
@@ -291,7 +292,9 @@ def stops_on(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZON) -
           continue  # the states' lists have some of a side road or a ramp there
         distance = piece.distance(control.position) - here
         if -BEHIND <= distance <= horizon:
-          found.append(Stop(distance, control.kind, bool(control.facing & sure), control.basis, control.road_ends))
+          # who is in a roundabout goes first, whether or not somebody has mapped the sign: of 747 entrances with one on New England's map, 640 are yields
+          ours = bool(control.facing & sure) or (circle and control.kind == md.YIELD)
+          found.append(Stop(distance, control.kind, ours, control.basis, control.road_ends))
   return merge(found)
 
 

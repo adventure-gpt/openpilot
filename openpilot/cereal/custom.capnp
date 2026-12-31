@@ -291,7 +291,7 @@ struct WhiskersMapInfo @0xcb9fd56c7057593a {
   enum Basis {
     mapped @0;                   # in OpenStreetMap
     published @1;                # in a state's or a city's own list
-    expected @2;                 # nobody has seen one, but where roads meet like this there usually is. facesUs is false
+    expected @2;                 # nobody has seen one, but where roads meet like this there usually is. facesUs is false, but for a yield before a roundabout
     learned @3;                  # the car has stopped there before
   }
 

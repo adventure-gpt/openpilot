@@ -227,7 +227,18 @@ class TestExpected(MapTestCase):
     town.road(*ring, highway="secondary", junction="roundabout")
     town.road((0, 0), (0, 385), name="Side Street", highway="secondary")
     town.road((0, 415), (0, 800), name="Side Street", highway="secondary")
-    assert [s[0] for s in self.expected(self.car(town).drive(0, 100))] == ["yield"]
+    ahead = self.car(town).drive(0, 100)
+    assert [(md.KINDS[s.kind], s.faces_us, s.basis) for s in ahead.stops] == [("yield", True, md.GUESSED)], "shown: who is in the circle goes first"
+    route = [(0, 0), (0, 385), (15, 400), (0, 415), (0, 800)]
+    ahead = self.car(town).drive(0, 100, route=route)
+    assert ahead.on_route and [(md.KINDS[s.kind], s.faces_us) for s in ahead.stops] == [("yield", True)]
+
+  def test_a_yield_elsewhere_is_only_expected(self):
+    town = Town()
+    town.road((-400, 400), (0, 400), (400, 400), name="Main Street", highway="secondary")
+    town.road((0, 0), (0, 300), (60, 400), name="Slip Road", highway="secondary_link", oneway="yes")
+    town.road((60, 400), (400, 400), name="Main Street", highway="secondary")
+    assert not any(s.faces_us for s in self.car(town).drive(0, 100).stops)
 
   def test_a_mapped_one_is_all_there_is(self):
     town = self.junction()
