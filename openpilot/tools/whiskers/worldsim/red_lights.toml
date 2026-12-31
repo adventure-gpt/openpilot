@@ -1,0 +1,63 @@
+# Red lights: how late and how firmly the car brakes, and how long it crawls. On an empty road, behind a bend, in snow, and with one that turns green.
+# python -m openpilot.tools.whiskers.worldsim suite openpilot/tools/whiskers/worldsim/red_lights.toml --disturb 1 --seeds 4
+
+[defaults]
+seconds = 32
+
+[[scenario]]
+name = "red 30 mph"
+speed = "30mph"
+add = ["light ahead=180 map=yes state=red@0"]
+
+[[scenario]]
+name = "red 40 mph"
+speed = "40mph"
+add = ["light ahead=220 map=yes state=red@0"]
+
+[[scenario]]
+name = "red 45 mph"
+speed = "45mph"
+add = ["light ahead=250 map=yes state=red@0"]
+
+[[scenario]]
+name = "red 55 mph"
+speed = "55mph"
+add = ["light ahead=290 map=yes state=red@0"]
+
+[[scenario]]
+name = "red 40 mph behind a bend"
+speed = "40mph"
+road = "130:0,70:-110,200:0"
+add = ["light ahead=215 map=yes state=red@0"]
+
+[[scenario]]
+name = "red 40 mph that the map lacks"
+speed = "40mph"
+add = ["light ahead=220 state=red@0"]
+
+[[scenario]]
+name = "red 35 mph on snow"
+speed = "35mph"
+look = "snow"
+grip = 2.5
+cold = -3
+wipers = "off"
+add = ["light ahead=200 map=yes state=red@0"]
+
+[[scenario]]
+name = "red 35 mph in the rain"
+speed = "35mph"
+grip = 5
+cold = 8
+wipers = "low"
+add = ["light ahead=200 map=yes state=red@0"]
+
+[[scenario]]
+name = "red 40 mph, green after 6 s"
+speed = "40mph"
+add = ["light ahead=220 map=yes state=red@0,green@6"]
+
+[[scenario]]
+name = "yellow 98 m ahead, 40 mph"
+speed = "40mph"
+add = ["light ahead=170 map=yes state=green@0,yellow@4,red@8"]
