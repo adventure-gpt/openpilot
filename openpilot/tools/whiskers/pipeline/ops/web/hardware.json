@@ -2111,7 +2111,7 @@
    "text": [
     "**We work and test on your car** (you, December 30). No used column, no bench, no orders.",
     "**Parking steering is an open question.** In that mode the power steering would turn the wheel to an angle by itself, instead of taking a push from the 3X. Your car's unit says that it doesn't have it, and nothing in the car asks for it. So probably it stays silent. But nobody has asked it yet, and the test for that is built.",
-    "**Measured so far:** you ran the test standing still, at 9:02 PM on December 30. 409 passed to both sides. 432 brought a temporary steering fault 0.07 s after the request passed 409. It cleared after 0.14 s, and no permanent fault was recorded. **409 stands for driving.** 432 would be only 5.6% more, and the fault looks like a check of the number, so a rolling test at 432 is probably not worth it.",
+    "**Measured so far:** you ran the test standing still, at 9:02 PM on December 30. 409 passed to both sides. 432 brought a temporary steering fault 0.07 s after the request passed 409. It cleared after 0.14 s, and no permanent fault was recorded. You saw no steering light and felt no heavy wheel. **409 stands for driving.** 432 would be only 5.6% more, and the fault looks like a check of the number, so a rolling test at 432 is probably not worth it.",
     "The motor isn't the limit: it gave 15 at 409, and up to 100 when you turn the wheel yourself. What refuses is very probably a check in the power steering's computer on how much the 3X may ask for."
    ],
    "tables": [
@@ -3033,7 +3033,7 @@
    "title": "The rolling test at 432, a design",
    "branch": "whiskerspilot-steering-rolling-test",
    "path": "docs/whiskerspilot/STEERING-ROLLING-TEST.md",
-   "blob": "2416ef6a5138193c9f298a832912b9f60e8027be"
+   "blob": "314711145f314f7104fc691fd348c6185c1618f6"
   },
   "recovery": {
    "title": "The way back: restore point and recovery",
