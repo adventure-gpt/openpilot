@@ -3,6 +3,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -92,13 +93,15 @@ class TestProcess(OpenpilotTestCase):
     self.cameras.start_listener()
 
   def answers(self, direct: bool) -> list[str]:
-    with tempfile.TemporaryFile("w+") as out:
+    with tempfile.NamedTemporaryFile("w") as out:
+      said_so = Path(out.name)
       child = subprocess.Popen([sys.executable, "-c", f"from {__spec__.name} import modeld; modeld({direct})"], stdout=out, stderr=subprocess.STDOUT)
       try:
-        for service in self.SENT:
-          for _ in range(120):
-            if self.pm.wait_for_readers_to_update(service, timeout=1) or child.poll() is not None:
-              break
+        # not wait_for_readers_to_update(): it still counts the process before this one, and then the first pictures come too early
+        until = time.monotonic() + 120
+        while "models loaded in" not in said_so.read_text() and child.poll() is None and time.monotonic() < until:
+          time.sleep(.1)
+        time.sleep(2)  # it subscribes right after that
         said, rng = [], np.random.default_rng(2)
         sock = messaging.sub_sock("modelV2", timeout=20000)
         for i in range(PICTURES if child.poll() is None else 0):
@@ -123,8 +126,7 @@ class TestProcess(OpenpilotTestCase):
         except subprocess.TimeoutExpired:
           child.kill()
           code = child.wait()
-      out.seek(0)
-      words = out.read()
+      words = said_so.read_text()
     if code == -signal.SIGILL:
       self.skipTest("built for the processor of another computer")
     assert len(said) == PICTURES and ("direct" if direct else "copied") in words.splitlines(), words[-3000:]
