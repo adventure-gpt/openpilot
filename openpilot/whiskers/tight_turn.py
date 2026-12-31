@@ -118,7 +118,7 @@ class TightTurnWarning:
 
 def press_gas(side: int) -> Alert:
   """In two lines: in one it was small print beside the navigation, just when the driver looks for traffic."""
-  alert = Alert(f"Press the Gas to Turn {'Left' if side < 0 else 'Right'}", "Once the way is clear", AlertStatus.normal, AlertSize.small, PRIORITY,
+  alert = Alert(f"Hold the Gas to Turn {'Left' if side < 0 else 'Right'}", "Once the way is clear", AlertStatus.normal, AlertSize.small, PRIORITY,
                 VisualAlert.none, AudibleAlert.none, .2)
   alert.alert_type, alert.event_type = PRESS_GAS, ET.WARNING
   return alert
