@@ -37,6 +37,11 @@ JERK_ON, JERK_OFF = 1.5, 2.0  # m/s^3
 # braking evenly for what the model plans
 PLAN_FROM = 14           # index in the plan, 1.9 s on: nearer points say what the model does now, not what it is coming to
 EVEN_START = 0.6         # m/s^2, begin when an even slowdown takes this much...
+# with nobody ahead that is too early in town: in 297 recorded minutes it added braking 18 times on a free road, and the driver pressed the gas after 10 of
+# them, the brake after 2. Begun at 28 mph with 0.6 it also crept for 8 to 10 s below 10 mph at the end, where the driver takes 6. So there it begins later,
+# and is then as even as before. From faster speeds the model takes the stop for farther away than it is: begun with 0.8 there, a stop from 38 mph ended with
+# 3.5 m/s^2 instead of 2.5 (0000001a, 43:07)
+EVEN_START_FREE = ((13.0, 16.5), (1.1, EVEN_START))  # m/s, m/s^2
 EVEN_KEEP = 0.3          # ...and go on until it takes less than this
 AGREED = 6               # frames in a row that have to say so. The mildest of them counts
 WORTH = 2.0              # m/s, smaller slowdowns are left to the model
@@ -1007,6 +1012,7 @@ class Approach:
     else:
       self.pull = self.gas = None
 
+    self.demands["even"].start = EVEN_START if w.leads or w.slippery else float(np.interp(w.v, *EVEN_START_FREE))
     self.asked["even"] = min(self.demands["even"].update(self._even(w) if self.on.even else 0.0), HARDEST)
     self.asked["curve"] = self.demands["curve"].update(self._curve(w) if self.on.curve else 0.0)
     self.asked["lead"] = self.demands["lead"].update(self._lead(w) if self.on.lead else 0.0)

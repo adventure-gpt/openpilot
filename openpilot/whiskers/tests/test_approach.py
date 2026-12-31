@@ -360,6 +360,28 @@ class TestSlower(unittest.TestCase):
       assert rule.cap(w, planned) >= min(planned, -approach.HARDEST)
     assert -1.2 < rule.cap(w, -0.1) < -0.6
 
+  def test_in_town_it_begins_later_on_a_free_road(self):
+    """In 10 of 18 places the driver pressed the gas after it began (nobody ahead, 297 minutes). Once begun it is as even as before"""
+    def asked(v: float, need: float, **kwargs) -> float:
+      rule = Approach(ONLY["even"], DT_MDL)
+      x, speeds = plan_to_stop(v, v ** 2 / (2 * need))
+      for _ in range(20):
+        rule.cap(world(v, x=x, speeds=speeds, **kwargs), 0.0)
+      return rule.asked["even"]
+    assert asked(12.0, 0.9) == 0.0
+    assert asked(12.0, 1.25) > 1.1
+    assert asked(12.0, 0.9, slippery=True) > 0.8
+    assert asked(12.0, 0.9, leads=((50.0, 5.0),), lead_accels=(-1.0,)) > 0.6
+    assert asked(17.0, 0.75) > 0.6, "from fast roads as early as before: the model sees the stop too far away"
+
+  def test_once_begun_it_goes_on_below_the_speed_where_it_begins_later(self):
+    rule, asked = Approach(ONLY["even"], DT_MDL), []
+    for v in np.linspace(17.0, 8.0, 150):
+      x, speeds = plan_to_stop(v, v ** 2 / (2 * 0.8))
+      rule.cap(world(v, x=x, speeds=speeds), 0.0)
+      asked.append(rule.asked["even"])
+    assert min(asked[20:]) > 0.7
+
   def test_one_frame_without_does_not_let_go(self):
     rule = Approach(ONLY["even"], DT_MDL)
     x, speeds = plan_to_stop(15.0, 120.0)
