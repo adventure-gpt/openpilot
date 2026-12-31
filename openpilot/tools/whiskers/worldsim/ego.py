@@ -17,6 +17,9 @@ STEER_DELAY, STEER_LAG, STEER_GAIN = 0.34, 0.12, 0.95
 MOST_SIDE_ACCEL = 2.96     # m/s^2 at full torque, opendbc's value for this car
 GAS_JERK, BRAKE_JERK = 3.0, 5.0  # m/s^3, as in lead_scenarios.py
 HILL = 9.81
+# What this car gives of the gas it is asked for, by m/s, on five real drives (0000001a to 00000021). From a standstill less than MOVES doesn't move it
+GAS_BP, GAS_SHARE = (1.0, 2.2, 4.0, 6.5, 11.0), (0.74, 0.76, 0.80, 0.85, 0.92)
+MOVES = 0.5  # m/s^2
 
 
 @dataclass(frozen=True)
@@ -39,11 +42,11 @@ class Differences:
 
 
 class Ego:
-  def __init__(self, pose: Pose, v: float, curvature: float, differences: Differences, seed: int = 0):
+  def __init__(self, pose: Pose, v: float, curvature: float, differences: Differences, seed: int = 0, grip: float | None = None):
     from openpilot.tools.whiskers.sonata_model import Brakes, fitted
     self.x, self.y = pose.x - CAMERA_AHEAD * math.cos(pose.yaw), pose.y - CAMERA_AHEAD * math.sin(pose.yaw)
     self.yaw, self.v, self.a, self.curvature = pose.yaw, v, 0.0, curvature
-    self.diff = differences
+    self.diff, self.grip = differences, grip
     delay = max(round((STEER_DELAY + differences.steer_delay) / DT), 1)
     self.steering = deque([curvature / STEER_GAIN] * delay)
     self.brakes = Brakes(fitted()[0], DT)
@@ -64,7 +67,14 @@ class Ego:
     target, lag = self.brakes.step(self.command, self.v)
     if target < 0:
       target *= self.diff.brake_gain
+    elif self.v < 0.05 and target < MOVES:
+      target = 0.0
+    else:
+      target *= float(np.interp(self.v, GAS_BP, GAS_SHARE))
     target -= self.diff.slope if self.v > 0.1 else 0.0
+    if self.grip is not None:  # what the tires give: what a bend takes of it isn't there for the brakes
+      left = math.sqrt(max(self.grip ** 2 - (self.v ** 2 * self.curvature) ** 2, 0.0))
+      target = min(max(target, -left), left)
     self.a += (target - self.a) * DT / (lag + DT)
     before, self.v = self.v, max(self.v + self.a * DT, 0.0)
     if self.v == 0.0:
@@ -73,7 +83,7 @@ class Ego:
     self.steering.append(curvature)
     asked = self.steering.popleft() * STEER_GAIN * self.diff.steer_gain
     if self.v > 1.0:
-      most = MOST_SIDE_ACCEL / self.v ** 2
+      most = min(MOST_SIDE_ACCEL, self.grip or MOST_SIDE_ACCEL) / self.v ** 2
       asked = float(np.clip(asked, -most, most))
       asked += self.diff.drift * (0.6 + 0.4 * math.sin(self.phase + self.time * 0.9)) / max(self.v, 5.0) ** 2
     self.curvature += (asked - self.curvature) * DT / (STEER_LAG * self.diff.steer_lag + DT)
