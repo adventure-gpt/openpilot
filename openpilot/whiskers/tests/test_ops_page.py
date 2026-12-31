@@ -587,7 +587,7 @@ class TestPage(PageCase):
     self.assertEqual(self.page.locator(".gear").count(), 0)
     self.assertIn("No project fits", self.page.inner_text("#list"))
     self.page.fill("#search input", "torque interceptor")
-    self.assertEqual(self.page.locator(".gear[open] mark").all_text_contents(), ["Torque interceptor"])
+    self.assertEqual(self.page.locator(".gear[open] mark").all_text_contents(), ["torque interceptor"])
     self.shot("hardware-search")
 
   def test_every_computer_can_be_found_and_compared(self):
