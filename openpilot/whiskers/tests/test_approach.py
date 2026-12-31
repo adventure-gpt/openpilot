@@ -1011,6 +1011,22 @@ class TestMissingSign(unittest.TestCase):
     assert asked(17.6, -0.4) < -0.3 and asked(18.0, -0.1) == -0.1
     assert asked(16.6, 0.0) > 0.35 and asked(15.0, 0.0, 1.8) == 0.0
 
+  def test_the_push_goes_gently(self):
+    """0x3a 8:23: 0.5 m/s^2 of gas was gone in one frame because the plan got a little slower. A car ahead, a stop or a braking model still ends it at once"""
+    v = 14.0
+    clear = replace(known(v, a_model=-0.1, x=v * T, speeds=np.full(len(T), v), yaw_rates=np.zeros(len(T))), v_set=18.0, reach=1000.0)
+    slower = replace(clear, speeds=np.linspace(v, 0.8 * v, len(T)))
+    def after(w: World) -> list[float]:
+      rule = Approach(ONLY["floor"], DT_MDL)
+      pushed = [rule.floor(clear) for _ in range(100)][-1]
+      assert pushed is not None and pushed > 0.3
+      return [pushed] + [w.a_model if (least := rule.floor(w)) is None else least for _ in range(20)]
+    for w in (slower, replace(clear, hint=0.5)):
+      asked = after(w)
+      assert max(-np.diff(asked)) < 0.05 and asked[-1] == w.a_model, asked
+    for w in (replace(clear, busy=True), replace(clear, leads=((20.0, v - 3.0),)), replace(clear, a_model=-0.8), replace(clear, turn=50.0)):
+      assert after(w)[1] == w.a_model
+
   def test_a_first_guess_from_afar_does_not_stay(self):
     """0c 2:14: from 50 m away the plan's slowest place was 9 m short. Held to that the car stood 12 m before the driver's place, and once more at the line"""
     for start in (7.0, 9.0):
@@ -1544,7 +1560,7 @@ class TestFloor(unittest.TestCase):
     assert after(5.0, seconds=1.0) is None, "the road has to be clear for a while all the same"
     assert after(0.5) is None, "a car that stands: the camera may have lost it"
     assert after(5.0, followed=1.0) is None, "one that only crossed"
-    assert after(5.0, seconds=approach.FLOOR_LEFT + 1.0) is None, "long gone"
+    assert after(5.0, seconds=approach.FLOOR_LEFT + 2.0) is None, "long gone, and the push has faded"
     assert after(5.0, v_set=10.0) is None, "a slow road"
     for reason in ({"lines": (Line(60.0),)}, {"turn": 150.0}, {"bends": (Bend(20.0, 50.0, 10.0),)}, {"a_model": -0.7}, {"hint": 0.4}, {"busy": True}):
       assert after(5.0, **reason) is None, reason
