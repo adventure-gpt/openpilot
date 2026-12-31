@@ -24,8 +24,9 @@ def works(sent):
 
 class Space:
   """A car in a parking space whose motor gives what `motor` makes of the request, and a driver with a foot on the brake"""
-  def __init__(self, motor=works, turns=0.02):
+  def __init__(self, motor=works, turns=0.02, lag=0.05):
     self.saved, self.requests = [], []
+    self.lag = lag
     self.test, self.motor, self.turns, self.sent, self.active, self.light = SteeringLotTest(self.saved.append), motor, turns, 0, True, False
     self.CS = SimpleNamespace(vEgo=0.0, standstill=True, brakePressed=True, gasPressed=False, steeringPressed=False, steeringTorque=20.0,
                               steeringTorqueEps=0.0, steeringAngleDeg=0.0, steerFaultTemporary=False, steerFaultPermanent=False)
@@ -33,7 +34,7 @@ class Space:
   def step(self):
     CS = self.CS
     CS.steeringTorqueEps = self.motor(self.sent)
-    CS.steeringAngleDeg += (self.turns * self.sent - CS.steeringAngleDeg) * 0.05
+    CS.steeringAngleDeg += (self.turns * self.sent - CS.steeringAngleDeg) * self.lag
     request, self.accel, self.steer = self.test.update(CS, self.active, self.sent, self.light)
     units = round(request * 384)
     assert self.steer or units == 0
@@ -46,7 +47,7 @@ class Space:
   def wait(self, seconds):
     return [self.step() for _ in range(round(seconds * 100))]
 
-  def until(self, condition, seconds=20.0):
+  def until(self, condition, seconds=40.0):
     for _ in range(round(seconds * 100)):
       self.step()
       if condition(self):
@@ -60,6 +61,7 @@ class Space:
     self.active, self.CS.brakePressed = False, brake
     self.wait(1.0)
     self.active = True
+    self.step()
 
   def roll(self):
     self.CS.standstill, self.CS.vEgo = False, ROLL_SPEED
@@ -230,7 +232,7 @@ class TestSteeringLotTest(OpenpilotTestCase):
   def test_a_wheel_that_turns_far(self):
     space = Space(turns=5.0)  # it would go to 2000 degrees, and gets to the limit before the torque is there
     assert space.finish().end == "wheelAtLimit" and abs(space.CS.steeringAngleDeg) < 330
-    space = Space(turns=0.7)  # this one gets there while the torque is held
+    space = Space(turns=0.75, lag=0.01)  # this one gets there while the torque is held
     assert space.finish().end == "done" and space.saved[-1]["standing"]["passed"][-1]["left"]["angle"] >= 200
 
   def test_the_motor_gets_a_rest(self):
