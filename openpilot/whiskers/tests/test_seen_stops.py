@@ -166,6 +166,20 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertLess(hardest[seen_stops.UNSURE, 20.0][0], 0.5)
     self.assertAlmostEqual(hardest[0.0, 12.0][1], hardest[seen_stops.UNSURE, 12.0][1], delta=0.15)  # an easy stop stays as it is
 
+  def test_a_light_seen_late(self):
+    """45 mph, 115 m before the line: that takes more than 2.2 m/s^2, and running a red light is worse than braking firmly. A sign and a yellow light stay as they were"""
+    light, yellow, sign = Told(20.0), Told(20.0), Told(20.0)
+    for told, kind, lamp in ((light, "signal", "red"), (yellow, "signal", "yellow"), (sign, "stopSign", "red")):
+      for _ in range(100):
+        # told too near from afar, as real lights are
+        told.run(0.25, (115.0 - (10.0 if told.x < 50.0 else 0.0), {"kind": kind, "lamp": lamp, "onMap": False}))
+    self.assertLess(light.v, 0.1)
+    self.assertLess(light.x, 115.5)
+    self.assertLess(max(light.asked), seen_stops.HARDEST_LIGHT + 0.01)
+    self.assertGreater(max(light.asked), HARDEST)
+    for told in (yellow, sign):
+      self.assertLess(max(told.asked), HARDEST + 0.01)
+
   def test_wrong_map(self):
     """No sign where the map has one, in a clear view: slower, but no stop"""
     drive = Drive([], [(250.0, "stopSign")]).run(60, until=300)

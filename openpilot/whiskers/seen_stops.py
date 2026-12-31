@@ -5,7 +5,8 @@
   2  also for signs and red lights that only the camera sees
 
 * It only ever makes the plan slower, by at most HARDEST, or ALONE with nothing but the map to go by. More than that is the driving model's and the
-  driver's business: a stop that would take more isn't begun, or only if map and camera agree and it is nearly enough. Stop Ahead Warning speaks up
+  driver's business: a stop that would take more isn't begun, or only if it is nearly enough and map and camera agree, or it is a red light.
+  The last meters before a red light may take HARDEST_LIGHT. Stop Ahead Warning speaks up
   then, also while the car brakes as hard as it may here and that isn't enough.
 * The driver's gas pedal ends it, also while the car stands, and the same sign or light doesn't stop the car again.
 * A light that turns green lets go of the brakes within half a second, and so does a sign that turns out not to be there. One look that can't tell
@@ -27,7 +28,9 @@ START_ALONE = 0.8    # ...a little earlier when only one of the two says so, bec
 HARDEST = 2.2
 ALONE = 1.7
 TOO_LATE = 1.1       # times the hardest: a stop that takes more isn't begun...
-TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree: the place is often told too near from afar, and crossing the line slower beats not braking
+TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree, and for red lights: the place is often told too near from afar, and crossing the line slower beats not braking
+HARDEST_LIGHT = 2.8  # m/s^2, for a red light that the camera sees, when it is...
+LIGHT_NEAR = (40.0, 60.0)  # ...m away: by then its distance is known, and running it is worse than firm brakes
 DELAY = 1.0          # ...counting the s at full speed that are lost until the car brakes as hard as it may: half of the ramp, and the car's own delay
 JERK_ON, JERK_OFF = 1.5, 2.0  # m/s^3
 SLOW_SPEED = 4.5     # m/s, about 10 mph, past a sign of the map's that the camera doesn't see
@@ -60,6 +63,7 @@ class Reason:
   listed: bool = False
   over: bool = False       # told, and there is nothing to stop for
   light: bool = False
+  red: bool = False        # a yellow one isn't yet: what can't stop for it without hard braking is through in time
 
 
 class SeenStops:
@@ -106,6 +110,7 @@ class SeenStops:
       reason.start = START if reason.both else START_ALONE
       reason.hardest = HARDEST if stop.camera else ALONE
       reason.listed, reason.light = True, stop.camera and str(stop.kind) == "signal"
+      reason.red = reason.light and str(stop.lamp) == "red"
       self.why = f"{stop.kind}: {stop.why}" if reason is self.active else self.why
 
   @staticmethod
@@ -126,7 +131,7 @@ class SeenStops:
         continue
       need = self._need(reason, v, ahead)
       if need >= reason.start and v > reason.target + 0.5:  # asked again each time: from afar the place may be told too near, or the car slows anyway
-        reason.late = self._need(reason, v, ahead - DELAY * v) > (TOO_LATE_BOTH if reason.both else TOO_LATE) * reason.hardest
+        reason.late = self._need(reason, v, ahead - DELAY * v) > (TOO_LATE_BOTH if reason.both or reason.red else TOO_LATE) * reason.hardest
         reason.begun = not reason.late
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
@@ -166,7 +171,10 @@ class SeenStops:
       need = max(need, LAST)
     elif v < self.active.target:
       need = 0.0
-    wanted = -min(need, self.active.hardest)
+    hardest = self.active.hardest
+    if self.active.red:
+      hardest = float(np.interp(ahead, LIGHT_NEAR, (HARDEST_LIGHT, hardest)))
+    wanted = -min(need, hardest)
     if self.accel is None:
       self.accel = min(planned, max(a_ego, -0.5))
     step_on, step_off = JERK_ON * self.dt, JERK_OFF * self.dt
