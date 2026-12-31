@@ -388,6 +388,43 @@ class TestLights(unittest.TestCase):
     self.assertEqual(road.drive(145).told[-1][1][0].action, "stop")
     self.assertEqual(Road([self.light(YELLOW), self.light(YELLOW, side=4.0)]).drive(175).actions(), {"nothing"})
 
+  def test_yellow_is_seen_badly(self):
+    """The camera loses the light as it turns yellow, and has it back 1.5 to 3 s later: that is the one that was green, not a new one that flashes"""
+    for mapped in ([], [(200.0, "signal", True)]):
+      for lost in (1.5, 3.0):
+        with self.subTest(mapped=bool(mapped), lost=lost):
+          lights = [self.light(GREEN), self.light(GREEN, side=4.0)]
+          road = Road(lights, mapped).drive(90)
+          for light in lights:
+            light.height, light.lamps = 0.01, YELLOW
+          road.drive(90 + lost * road.speed)
+          self.assertEqual(road.actions(), {"nothing"})
+          for light in lights:
+            light.height = 1.05
+          road.drive(road.at + 1.5 * road.speed)
+          self.assertEqual([(s.action, s.lamp) for s in road.told[-1][1]], [("stop", "yellow")])
+
+  def test_yellow_once_told_stays(self):
+    """Not seen for some seconds, it is still about to be red. Green ends it, and so does a longer time"""
+    for lamps, seconds, action in ((None, 3.0, "stop"), (None, 6.0, "nothing"), (GREEN, 1.0, "nothing")):
+      with self.subTest(lamps=lamps, seconds=seconds):
+        lights = [self.light(GREEN), self.light(GREEN, side=4.0)]
+        road = Road(lights, [(200.0, "signal", True)]).drive(70)
+        for light in lights:
+          light.lamps = YELLOW
+        road.drive(85)
+        self.assertEqual(road.told[-1][1][0].action, "stop")
+        for light in lights:
+          light.lamps, light.height = lamps or YELLOW, 1.05 if lamps else 0.01
+        road.drive(road.at + seconds * road.speed)
+        self.assertEqual(road.told[-1][1][0].action, action)
+
+  def test_another_light_that_flashes_yellow(self):
+    """The green one is passed or gone, and the next one was never green"""
+    lights = [self.light(GREEN, place=150.0), self.light(GREEN, side=4.0, place=150.0)]
+    road = Road([*lights, self.light(YELLOW, place=260.0), self.light(YELLOW, side=4.0, place=260.0)]).drive(240)
+    self.assertEqual(road.actions(), {"nothing"})
+
   def test_yellow_where_the_map_says_otherwise(self):
     """The camera has the light 40 m behind the map's place. Whether the car can stop is decided as it turns yellow, so the nearer place has to count"""
     lights = [self.light(GREEN, place=240.0), self.light(GREEN, side=4.0, place=240.0)]

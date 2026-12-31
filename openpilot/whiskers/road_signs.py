@@ -110,7 +110,9 @@ CLEAR_SPEED = 1.5                # m/s
 RED_SECONDS = 0.6                # of red before it counts
 YELLOW_SECONDS = 0.0             # of yellow after green, once two looks said so. It lasts 3 to 5 s: at 40 mph 0.3 s more would take 0.5 m/s^2 more
 WAS_GREEN = 6.0                  # s: a yellow that was green this long ago or less is about to be red. One that never was may flash all night
+STILL_YELLOW = 4.0               # s, the same for one that turned yellow: whatever hides it, it is red next
 BLIND = 1.5                      # s without a look, after which nobody knows a light's color any more. signsd pauses when the driving model needs the time
+COMES_BACK = 4.0                 # s: a light that is seen again where one was this long ago or less is that one, and was green when that was
 STILL_RED = 2.0                  # s that a red light stays one while its color can't be made out: a wiper, spray, a car in front
 CAMERA_ERROR, MAP_ERROR = (2.0, 0.08), 15.0  # m, and for the camera a share of the distance: how much either counts for a sign's place
 KEEP_BEHIND = 6.0                # m that a passed stop is still told, for the log
@@ -347,6 +349,7 @@ class Track:
     self.on_car: list[bool] = []  # for each look past a car ahead: did it show in that car's body?
     self.proven = 0.0             # how likely its real size is one that a stop sign or traffic light can have
     self.believed = False         # the car was told to stop for it
+    self.was_strong = False
     self.look(look, eye, first=True)
 
   def look(self, look: Look, eye: Eye, first: bool = False) -> None:
@@ -366,6 +369,7 @@ class Track:
       self.yellow_since = None
     if self.lamp == "green":
       self.green_at = look.time
+    self.was_strong = self.was_strong or self.strong
     if self.kind == "signal" and math.isfinite(look.car):
       side, up = eye.beside(look.seen, max(look.car, 1.0))
       self.on_car = [*self.on_car[-11:], abs(side - look.path.side(look.car)) < ON_CAR[0] and up < ON_CAR[1]]
@@ -516,6 +520,7 @@ class Stops:
     self.taken: set[int] = set()     # ...and no two have the same one
     self.passed = -math.inf          # the last sign that the car has gone past
     self.looked = -math.inf          # s
+    self.lost: list[Track] = []      # lights that were strong and aren't seen any more
     self.red: dict[int, tuple[float, Stop]] = {}  # by number, the lights that the car was told to stop for, and when last
 
   # *** what comes in ***
@@ -554,9 +559,7 @@ class Stops:
       for one in left:
         if one.kind != track.kind:
           continue
-        u, v = one.middle
-        room = 1.3 * max(expected[2], one.height) + 14.0
-        miss = math.hypot(u - expected[0], v - expected[1]) / room + abs(math.log(one.height / expected[2])) / 1.6
+        miss = self._miss(one, expected)
         if miss < best_miss:
           best, best_miss = one, miss
       if best is not None:
@@ -566,9 +569,34 @@ class Stops:
         track.missed()
     for one in left:
       if one.score >= SURE and not one.cut:
-        self.tracks.append(Track(Look(at, time, one, pose, path, blocked), self.eye))
-    self.tracks = [t for t in self.tracks if self._keep(t, at, time, pose)]
+        look = Look(at, time, one, pose, path, blocked)
+        again = self._again(look)
+        if again is None:
+          self.tracks.append(Track(look, self.eye))
+        else:
+          again.evidence = 0.0
+          again.look(look, self.eye)
+          self.lost.remove(again)
+          self.tracks.append(again)
+    kept = [t for t in self.tracks if self._keep(t, at, time, pose)]
+    self.lost = [t for t in [*self.lost, *(t for t in self.tracks if t.kind == "signal" and t not in kept and t.was_strong)]
+                 if time - t.last.time < COMES_BACK]
+    self.tracks = kept
     self._clear_views(at, speed, blocked)
+
+  def _again(self, look: Look) -> Track | None:
+    """The light that was lost where this one is. Yellow is lost more easily than green, and one that is taken for a new light has never been green"""
+    if look.seen.kind != "signal":
+      return None
+    misses = [(miss, i) for i, t in enumerate(self.lost) if (expected := t.expects(look.pose, self.eye)) is not None
+              and (miss := self._miss(look.seen, expected)) < 1.0]
+    return self.lost[min(misses)[1]] if misses else None
+
+  @staticmethod
+  def _miss(one: Seen, expected: tuple[float, float, float]) -> float:
+    """How far it is from where one was expected, 1 at most if it can be that"""
+    room = 1.3 * max(expected[2], one.height) + 14.0
+    return math.hypot(one.middle[0] - expected[0], one.middle[1] - expected[1]) / room + abs(math.log(one.height / expected[2])) / 1.6
 
   def _keep(self, track: Track, at: float, time: float, pose: Pose) -> bool:
     if track.place < at - KEEP_BEHIND:
@@ -783,8 +811,11 @@ class Stops:
       if since == time:
         continue
       near = [s for s in stops if abs(s.place - red.place) < MATCH + MATCH_SHARE * max(red.place - at, 0.0)]
-      over = any(s.lamp in ("green", "yellow") or s.why.startswith("red for another") for s in near)
-      if over or time - since > STILL_RED or red.place < at - KEEP_BEHIND:
+      if red.lamp == "yellow" and any(s.lamp == "yellow" for s in near):
+        since = time  # still yellow, only less sure
+        self.red[number] = since, red
+      over = any(s.lamp in ("green", *(("yellow",) if red.lamp == "red" else ())) or s.why.startswith("red for another") for s in near)
+      if over or time - since > (STILL_YELLOW if red.lamp == "yellow" else STILL_RED) or red.place < at - KEEP_BEHIND:
         del self.red[number]
         continue
       stop = next((s for s in near if s.id == number), min(near, key=lambda s: abs(s.place - red.place), default=None))
@@ -795,7 +826,7 @@ class Stops:
         if other is not stop and other.id == number:  # the lights that had it are now taken for another place
           other.id = next(self.ids)
           self.known = {k: other.id if v == number else v for k, v in self.known.items()}
-      stop.id, stop.place, stop.action, stop.lamp, stop.why = number, red.place, "stop", red.lamp, "red a moment ago"
+      stop.id, stop.place, stop.action, stop.lamp, stop.why = number, red.place, "stop", red.lamp, f"{red.lamp} a moment ago"
 
   @staticmethod
   def _clear_lights(stop: Stop, lit: list[Track]) -> list[Track]:
