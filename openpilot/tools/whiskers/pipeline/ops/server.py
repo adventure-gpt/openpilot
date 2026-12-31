@@ -293,6 +293,8 @@ class Ops:
         return self.plans()
       case "/api/improvements":
         return improvements.listing()
+      case "/api/goals":
+        return improvements.goals()
       case "/api/hardware":
         return hardware.listing()
       case "/api/log":

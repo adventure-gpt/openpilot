@@ -38,7 +38,6 @@ class TestProgress(unittest.TestCase):
     places = {"LOG": self.release / "MATRIX.md", "SETTINGS": self.release / "settings" / "apply.sh", "FOUND": {"driving": self.release / "HUNT.md"}}
     self.enterContext(mock.patch.multiple(progress, FOLDER=self.list, RELEASE=self.release, BEGAN="2000-01-01", **places))
     self.enterContext(mock.patch.object(improvements, "FOLDER", self.list))
-    progress.inside.cache_clear()
 
   def git(self, *words):
     with mock.patch.dict("os.environ", NAMES):

@@ -30,7 +30,8 @@ def listing() -> dict:
     item["status"] = status.get(item["id"]) or ("testing" if item.get("commits") else "open")
     switch = item.pop("switch", "")  # the 3X says how it is set, until then what it will be set to
     item["switched"] = (now.get("set", {}).get(switch, "") if item["status"] == "car" else "") or now.get("switched", {}).get(switch, "")
-    item["comes"], item["driven"] = now.get("comes", {}).get(item["id"], ""), item["id"] in now.get("overtaken", [])
+    item["comes"], item["since"] = now.get("comes", {}).get(item["id"], ""), now.get("since", {}).get(item["id"], 0)
+    item["driven"], item["overtaken"] = (item["id"] in now.get(k, []) for k in ("driven", "overtaken"))
     for group in item.get("groups", []):
       there = [c for c in group.get("clips", []) if all(find(c[k]) for k in ("src", "poster") if k in c)]
       group["clips"] = [c | {"beside": filmed.get(c.get("version"), "")} for c in there]
@@ -38,6 +39,12 @@ def listing() -> dict:
   about = {k: now.get(k) for k in ("at", "car", "next", "cloud")}
   about |= {k: now.get(k) or [] for k in ("versions", "branches", "found", "problems", "builds", "mismatch", "undescribed")}
   return about | {"items": items, "asked": value.get("asked", [])}
+
+
+def goals() -> dict:
+  """How far the big things are, for the Sessions page. Short: a phone gets it with the first page."""
+  now = read_json(FOLDER / STATE)
+  return {"at": now.get("at"), "goals": now.get("goals") or []}
 
 
 def find(name) -> Path | None:
