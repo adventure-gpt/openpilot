@@ -28,8 +28,12 @@ typedef float16x8_t V;
 #define MLA(a, b, c) vfmaq_f16(a, b, c)
 #define MLA_LANE(a, b, x, lane) vfmaq_laneq_f16(a, b, x, lane)
 #else
+#ifdef HALF  // what the 3X makes of it, slowly: for the test
+typedef _Float16 T;
+#else
 typedef float T;
-typedef float V __attribute__((vector_size(32), aligned(4)));
+#endif
+typedef T V __attribute__((vector_size(8 * sizeof(T)), aligned(sizeof(T))));
 #define LOAD(p) (*(const V *)(p))
 #define STORE(p, v) (*(V *)(p) = (v))
 #define ZERO() ((V){0})

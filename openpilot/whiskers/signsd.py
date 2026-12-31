@@ -75,7 +75,8 @@ class Pace:
 
   def update(self, now: float, dt: float, look: float, model_seconds: float, drops: float, stopping: bool = False, behind: float = 0.0) -> None:
     """Once for each look. dt: s since the last one, look: s for all of its pieces, model_seconds: s that the driving model takes,
-    stopping: the car is on its way to a sign or light that the camera sees, and would let go of the brakes without it, behind: s from a picture to the driving model's answer"""
+    stopping: the car is on its way to a sign or light that the camera sees, and would let go of the brakes without it,
+    behind: s from a picture to the driving model's answer"""
     dt = min(dt, 2.0)
     too_long = look > LOOK_MOST or model_seconds > self.model_most
     self.trouble = self.trouble + dt if too_long or drops > DROPS or behind > LATE else max(self.trouble - dt, 0.0)

@@ -16,9 +16,9 @@ joined with the map. Two settings, both **off**, and **never tried in the car**:
 `signsd` takes a picture of the road camera four times a second and gives it to a small network (350,000 weights, made for this). The network says where
 stop signs and lights are in the picture and which lamp is lit.
 
-The graphics chip belongs to the driving model, which needs 30.8 of every 50 ms on the 3X
-([upstream's own measurement](IDEAS.md)). The whole network at once would make it wait. So the network is cut into four pieces of about the same size, and
-one of them runs after each picture that the driving model has finished. What is in a picture is known 0.15 s after it was taken.
+The graphics chip belongs to the driving model. So the network runs on two of the processor's big cores, beside the planner, the cameras and modeld, which all
+go first (`signs_cpu.c`, made from the same `.onnx` files). A look takes about 0.1 s, also while the route model drives. Where that part wasn't built, the
+network runs on the graphics chip as before, in four pieces, one after each picture that the driving model has finished, and not beside the route model.
 
 `openpilot/whiskers/road_signs.py` follows each thing over many pictures. A real sign stands still on the ground and grows in the picture as the car comes
 closer, at the pace that fits a sign's real size. That gives its distance, and leaves out red octagons that are something else: the small one on a
@@ -93,7 +93,8 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
   before counts for 3.5 s, a sign stays where it was, and the map's stops go on. The screen says "Sign Camera Off", once in a drive, also
   when it fails or no picture comes. If the car was stopping for something that only the camera sees, it says "You Brake", and for what, at once, each time. Looking half as often instead was worse: over 186 recorded minutes it braked for three wrong red lights, two of them the
   red hand for pedestrians, and late for real signs.
-- While the route model drives (Driving Model on Auto, with a destination) it doesn't look at all: see [ROUTE-MODELS](ROUTE-MODELS.md#the-setting).
+- On the processor the limit for the driving model is 48 ms, where modeld gives a route model up, and it also pauses when the driving model answers more than
+  75 ms after a picture. On the graphics chip it doesn't look at all while the route model drives.
 
 ## How it was checked
 
@@ -208,6 +209,9 @@ and [comma10k](https://github.com/commaai/comma10k) (MIT, from GitHub), and from
       drives of that morning. The driving model hardly noticed: 34.1 instead of 33.6 ms, no picture lost. Now the whole look counts, 109 ms then, 160 at most.
       That was 8 s in a parked car. While driving, warm and with the map on the screen, it isn't measured: after the next drive, look at
       `whiskersRoadSigns.executionTime`, `modelV2.modelExecutionTime` and `modelV2.frameDropPerc`.
+- [ ] **Time on the processor.** Parked 3X, 2026-12-31, engine off, short bursts: 152 ms a look on one big core, 80 on two, 97 beside the route model, which took
+      43.9 to 44.1 instead of 43.8 ms. Not measured: with cameras, video, map and screen, for 30 minutes and warm. After the next drive with a route, look at
+      `whiskersRoadSigns.executionTime`, how old the driving model's pictures are, and `modelV2.frameDropPerc`.
 - [ ] **Looking only, for at least five drives**, with Look for Signs and Lights on and Stop for Signs off. Every sign and light the car passes is
       a test, in sun, at night and in rain. Then judge those drives as above.
 - [ ] Then **On Map**, below 30 mph, with nobody behind, foot over the brake: does it begin early enough, and stand at the line? Lights above all: where

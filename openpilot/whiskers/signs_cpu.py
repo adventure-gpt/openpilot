@@ -135,7 +135,8 @@ def plan(steps: list[dict], planes: tuple[int, int, int]) -> bytes:
       if last[name] == i:
         arena.give(places[name])
   head = [len(ops), arena.size, first, planes[1], planes[2]]
-  return np.array([MAGIC, count, *shapes["signs"], *head, *sum(ops, [])], "<i4").tobytes() + np.concatenate(numbers).astype("<f4").tobytes()
+  whole = [MAGIC, count, *shapes["signs"], *head, *(number for op in ops for number in op)]
+  return np.array(whole, "<i4").tobytes() + np.concatenate(numbers).astype("<f4").tobytes()
 
 
 def read_onnx(paths: list[str]) -> tuple[list[dict], dict[str, np.ndarray], tuple[int, ...]]:
@@ -148,7 +149,7 @@ def read_onnx(paths: list[str]) -> tuple[list[dict], dict[str, np.ndarray], tupl
     shape = shape or tuple(int(x) for x in runner.graph_inputs["planes"].shape)
     values |= {name: v.numpy() for name, v in runner.graph_values.items() if isinstance(v, Tensor)}
     for n in runner.graph_nodes:
-      node = {"op": n.op, "in": [x for x in n.inputs], "out": n.outputs[0], "opts": dict(n.opts)}
+      node = {"op": n.op, "in": list(n.inputs), "out": n.outputs[0], "opts": dict(n.opts)}
       if n.op == "Constant":
         value = n.opts["value"]
         values[node["out"]] = value.numpy() if isinstance(value, Tensor) else np.asarray(value)
@@ -160,7 +161,8 @@ def read_onnx(paths: list[str]) -> tuple[list[dict], dict[str, np.ndarray], tupl
 # *** running it ***
 
 class Look:
-  """One network with its memory. cores: for a second thread, that shares the work of the one that calls run. Not for two threads at once, but the thread that runs it lets others go on"""
+  """One network with its memory. cores: for a second thread, that shares the work of the one that calls run. Not for two callers at once, but the one
+  that runs it lets Python's other threads go on"""
   def __init__(self, path: Path | None = None, library: Path | None = None, cores: tuple[int, ...] = ()):
     path, library = path or PLAN, library or LIBRARY
     raw = path.read_bytes()

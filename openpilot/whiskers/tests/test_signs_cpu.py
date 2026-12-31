@@ -15,21 +15,21 @@ import numpy as np
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.whiskers import signs_cpu, signsd
-from openpilot.whiskers.road_signs import INPUT_H, INPUT_W, PARTS, Eye
+from openpilot.whiskers.road_signs import INPUT_H, INPUT_W, LOW, PARTS, Eye
 
 ONNX = [str(MODELS_DIR / f"road_signs_{n + 1}.onnx") for n in range(PARTS)]
 MARCH = {"x86_64": ["-march=haswell"], "aarch64": ["-march=armv8.2-a+fp16"]}
 
 
 def picture(rng: np.random.Generator, width: int, height: int) -> np.ndarray:
-  """A camera's buffer with patches of all sizes: noise alone finds nothing"""
+  """A camera's buffer with patches of all sizes and a little noise: noise alone finds nothing, and as much of it as that is in no real picture"""
   size = get_nv12_info(width, height)[3]
   stride, y_height, *_ = get_nv12_info(width, height)
-  out = rng.integers(0, 256, size, dtype=np.uint8)
+  out = rng.integers(112, 144, size, dtype=np.uint8)
   luma = out[:stride * y_height].reshape(y_height, stride)
   for _ in range(400):
     y, x, h, w = rng.integers(0, height), rng.integers(0, width), *rng.integers(4, 120, 2)
-    luma[y:y + h, x:x + w] = rng.integers(0, 256)
+    luma[y:y + h, x:x + w] = luma[y:y + h, x:x + w] // 4 + rng.integers(0, 224, dtype=np.uint8)
   return out
 
 
@@ -53,17 +53,18 @@ class TestSignsOnTheProcessor(unittest.TestCase):
   def setUpClass(cls):
     folder = tempfile.TemporaryDirectory()
     cls.addClassCleanup(folder.cleanup)
-    cls.library, cls.plan = Path(folder.name) / "signs.so", Path(folder.name) / "signs.bin"
-    subprocess.check_call(["clang", "-O3", *MARCH[platform.machine()], "-ffast-math", "-fno-finite-math-only", "-Wall", "-Werror", "-Wno-psabi", "-shared",
-                           "-fPIC", str(signs_cpu.FOLDER / "signs_cpu.c"), "-o", str(cls.library), "-lm", "-lpthread"])
+    cls.library, cls.half, cls.plan = (Path(folder.name) / name for name in ("signs.so", "half.so", "signs.bin"))
+    for library, option in ((cls.library, []), (cls.half, ["-DHALF"])):
+      subprocess.check_call(["clang", "-O3", *MARCH[platform.machine()], *option, "-ffast-math", "-fno-finite-math-only", "-Wall", "-Werror", "-Wno-psabi",
+                             "-shared", "-fPIC", str(signs_cpu.FOLDER / "signs_cpu.c"), "-o", str(library), "-lm", "-lpthread"])
     subprocess.check_call([sys.executable, signs_cpu.__file__, *ONNX, "--output", str(cls.plan)], env=os.environ | {"DEV": "CPU"})
     for name, value in (("LIBRARY", cls.library), ("PLAN", cls.plan)):
       patch = mock.patch.object(signs_cpu, name, value)
       patch.start()
       cls.addClassCleanup(patch.stop)
 
-  def look(self, cores=()) -> signs_cpu.Look:
-    return signs_cpu.Look(self.plan, self.library, cores)
+  def look(self, cores=(), library=None) -> signs_cpu.Look:
+    return signs_cpu.Look(self.plan, library or self.library, cores)
 
   def onnx(self, planes: np.ndarray) -> np.ndarray:
     from tinygrad import Tensor
@@ -87,6 +88,22 @@ class TestSignsOnTheProcessor(unittest.TestCase):
     np.testing.assert_allclose(ours[:2], theirs[:2], atol=2e-3)
     np.testing.assert_allclose(ours[2:6, peaks.any(0)], theirs[2:6, peaks.any(0)], atol=2e-3)
     np.testing.assert_allclose(ours[6:, peaks.any(0)], theirs[6:, peaks.any(0)], atol=1e-2, rtol=2e-3)
+
+  def test_half_precision(self):
+    """The 3X calculates with half of the digits. What it finds is the same, and as sure to 0.02. Far below LOW small peaks may merge with others"""
+    data, matrix = picture(np.random.default_rng(1), 1928, 1208), np.eye(3, dtype=np.float32)
+    outputs = []
+    for library in (self.library, self.half):
+      look = self.look(library=library)
+      look.camera(matrix, 1928, 1208, *self.where(1928, 1208))
+      look.picture(data)
+      outputs.append(look.run())
+    self.assertTrue(np.isfinite(outputs[1]).all())
+    (y, x), kind = np.nonzero(outputs[0][:2].max(0) > LOW / 2), outputs[0][:2].argmax(0)
+    self.assertGreater(len(y), 0)
+    for v, u in zip(y, x, strict=True):
+      near = outputs[1][kind[v, u], max(v - 3, 0):v + 4, max(u - 3, 0):u + 4]  # of cells as sure as each other another one may be the peak
+      self.assertLess(np.abs(near - outputs[0][kind[v, u], v, u]).min(), 0.02)
 
   def where(self, width: int, height: int) -> tuple[int, int]:
     stride, y_height, *_ = get_nv12_info(width, height)
