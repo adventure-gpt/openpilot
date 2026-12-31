@@ -9,6 +9,8 @@ with 29 of 41, 100 m ahead. So on 2026-12-29 the car went into such bends with 3
 * Down to what the steering holds there and no further, early and evenly, so that nothing has to be braked in the bend. From its tightest place on the driving
   model decides again, without a leap.
 * It can only make the plan slower, never by more than HARDEST.
+* Once the car is in the bend the model's path counts, not the map's radius: there the model has it about right. In two bends that the map had as 58 and 87 m
+  the car drove 84 to 130 m, and was braked with 1.1 m/s^2 in the middle of them for 25 and 30 mph; in one of them the driver pressed the gas.
 """
 from __future__ import annotations
 
@@ -31,6 +33,9 @@ AGREES = (0.3, 0.6)      # of the map's bend that the model has in its path: fro
 HARDEST = (0.6, 1.1)     # m/s^2 for that
 FAR = 65.0               # m before the bend. What the model shows farther ahead says nothing yet
 TIGHTEST = (0.35, 25.0)  # of the bend's length, and m at most, from its start: by then the car should be that slow
+IN_BEND = 8.0            # m into the bend, until there the model's radius takes over from the map's. Not before it: there the model often has half of it...
+MORE = 1.2               # ...with this much more bend than the model has, as it still has a little less than is driven...
+WIDEST = 0.5             # ...and never less than this share of the map's
 SLOWEST = 7.0            # m/s
 MIN_OVER = 1.0           # m/s too fast is no reason to brake
 START = 0.35             # m/s^2, begin when slowing down in time takes this much
@@ -85,6 +90,11 @@ class BendSpeed:
     near, far = bend.start - self.odometer - SEEN_NEAR, bend.end - self.odometer + SEEN_NEAR
     return max((bend.side * r / max(v, 3.0) for at, v, r in zip(x, speed, rate, strict=True) if near < at < far), default=0.0) * bend.radius
 
+  def _radius(self, bend: Bend, share: float) -> float:
+    """m, the map's until the car is there, then what the model has in its path. Never tighter than the map's"""
+    near = float(np.interp(self.odometer - bend.start, (0.0, IN_BEND), (0.0, 1.0)))
+    return bend.radius / (1.0 + near * (float(np.clip(MORE * share, WIDEST, 1.0)) - 1.0))
+
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     self.odometer += max(v_ego, 0.0) * self.dt
     self.age += self.dt
@@ -99,7 +109,8 @@ class BendSpeed:
       ahead = bend.start + min(TIGHTEST[0] * (bend.end - bend.start), TIGHTEST[1]) - self.odometer
       if ahead <= 0 or bend.start - self.odometer > FAR:
         continue
-      share, speed = self._share(sm['modelV2'], bend), max(math.sqrt(self.holds * bend.radius), SLOWEST)
+      share = self._share(sm['modelV2'], bend)
+      speed = max(math.sqrt(self.holds * self._radius(bend, share)), SLOWEST)
       need = (v_ego ** 2 - speed ** 2) / (2 * max(ahead, v_ego / 2, 5.0))
       if not bend.begun and share >= AGREES[0] and v_ego > speed + MIN_OVER and need >= START:
         bend.begun, self.why = True, f"{round(bend.radius)} m bend in {round(bend.start - self.odometer)} m"

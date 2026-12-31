@@ -16,9 +16,10 @@ T = np.array(ModelConstants.T_IDXS)
 
 class Drive:
   """20 Hz: a car on a road with one bend. share: how much of the bend the model has in its path before the car is in it."""
-  def __init__(self, radius=60.0, heading=60.0, speed=15.0, share=0.5, side=1, at=150.0):
+  def __init__(self, radius=60.0, heading=60.0, speed=15.0, share=0.5, side=1, at=150.0, drawn=None):
     self.radius, self.heading, self.set, self.v, self.share, self.side, self.at = radius, heading, speed, speed, share, side, at
     self.length = radius * math.radians(heading)
+    self.drawn = drawn or (lambda d: radius)  # m, the map's radius by the m to the bend
     self.x = self.a = 0.0
     self.frame, self.sm, self.map_says, self.log = 0, FakeSM(), True, []
 
@@ -28,7 +29,7 @@ class Drive:
     if self.frame % 20 == 0 and self.map_says:
       msg = messaging.new_message('whiskersMapInfo', valid=True)
       if d + self.length > 0:
-        msg.whiskersMapInfo.curves = [{"start": max(d, 0.0), "end": d + self.length, "radius": self.radius, "heading": self.side * self.heading}]
+        msg.whiskersMapInfo.curves = [{"start": max(d, 0.0), "end": d + self.length, "radius": self.drawn(d), "heading": self.side * self.heading}]
       sm.put('whiskersMapInfo', msg)
     x = max(self.v, 1.0) * T
     msg = messaging.new_message('modelV2')
@@ -75,6 +76,22 @@ class TestBendSpeed(OpenpilotTestCase):
     drive.sm.put('whiskersMapInfo', messaging.new_message('whiskersMapInfo'), False)
     source = drive.through()
     assert all(wish is None for *_, wish in drive.log) and source.active is None
+
+  def test_in_the_bend_the_model_counts(self):
+    """Two places on 2026-12-31: the map had 58 m only once the car was in a bend of about 95 m, and 87 m for one of about 120. Both were braked in with
+    1.1 m/s^2"""
+    for radius, speed, share, drawn in ((95.0, 12.9, 0.9, lambda d: 58.0 if d < 5.0 else 130.0), (120.0, 15.2, 0.9, lambda d: 87.0)):
+      drive = Drive(radius=radius, speed=speed, share=share, drawn=drawn)
+      drive.through()
+      inside = [wish for d, *_, wish in drive.log if d < -2.0 and wish is not None]
+      assert min(inside, default=0.0) > -0.55, (radius, min(inside, default=0.0))
+      assert min(drive.speeds(-drive.length, 0)) > min(speed, math.sqrt(HOLDS * radius)) - 1.5, (radius, min(drive.speeds(-drive.length, 0)))
+
+  def test_as_tight_as_the_map_has_it(self):
+    """Where the model has the bend too, the car still comes down to what the steering holds"""
+    drive = Drive(radius=60.0, speed=16.0, share=0.9)
+    drive.through()
+    assert min(drive.speeds(-drive.length, 0)) ** 2 / 60.0 < HOLDS * 1.1
 
   def test_a_hint_is_a_gentle_reason(self):
     hint, sure = Drive(share=0.32), Drive(share=0.7)
