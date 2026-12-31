@@ -9,7 +9,7 @@ recordings.py uses them to keep the drives off comma's servers.
 A drive that is kept on one side becomes kept on the other. Only choosing it counts: nothing is ever un-kept from afar.
 
 The newest drive goes first: what it was (record, report), its short log and small video. With "full", and with "auto" at home, the full logs and
-videos follow, when every drive's small files are there.
+videos follow, when every drive's small files are there. Those of recordings in which the car never moved go last.
 """
 from __future__ import annotations
 
@@ -45,6 +45,7 @@ PIECE = 1024 * 1024  # per request: what a broken connection can cost
 BLOCK = 64 * 1024  # between two of these it is checked that uploading is still allowed
 TIMEOUT = 30
 STALE_MESSAGE = 5.0  # deviceState comes twice a second
+STOOD = 50  # meters: a recording with fewer was made standing still
 STILL_WRITTEN = 120  # seconds since the last change: a lock older than that is left over from a power cut
 RETRY = (60, 3600)  # seconds after something failed, doubling from the first to the second
 AGAIN = 300  # seconds between looks for new drives
@@ -224,6 +225,13 @@ def drive_began(drive: str, parts: dict[int, Path]) -> float | None:
   return changed - 60 * (minute + 1) if changed > min_date().timestamp() else None
 
 
+def stood_still(drive: str) -> bool:
+  """Nobody misses the full videos of it. On 2026-12-31 eight of these were sent over a bad Wi-Fi before the 80 minutes of a real drive."""
+  summary = drive_records.read(drive).get("summary")
+  meters = summary.get("meters") if isinstance(summary, dict) else None
+  return isinstance(meters, int | float) and meters < STOOD  # when it isn't known, it counts as a drive
+
+
 def finished(folder: Path) -> bool:
   now = time.time()  # noqa: TID251
   try:
@@ -303,7 +311,8 @@ def plan(full: bool, index: dict) -> list[Item]:
         add(small, f"{minute}/{name}", folder / name)
       for name in FULL if full and drive not in stripped else ():  # stripped: the server needed their room
         add(large, f"{minute}/{name}", folder / name)
-  return small + large
+  stood = {drive for drive in {item.drive for item in large} if stood_still(drive)}
+  return small + sorted(large, key=lambda item: item.drive in stood)
 
 
 def keep_as_there(index: dict) -> None:
