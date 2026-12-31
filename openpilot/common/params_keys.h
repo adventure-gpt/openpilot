@@ -207,6 +207,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSeenStops", {PERSISTENT, INT, "2"}},  // 0 off, 1 what the map has too, 2 also what only the camera sees
     {"WhiskersDashDistance", {PERSISTENT, BOOL, "1"}},
     {"WhiskersDashSpeed", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersSteadyFollow", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLongFollow", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSteerLimitSlowdown", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSignalPause", {PERSISTENT, INT, "10"}},  // mph
