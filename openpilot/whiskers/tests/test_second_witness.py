@@ -25,15 +25,15 @@ V = 20.0
 Point = tuple[float, float, float]  # distance, side (left positive), speed over ground
 
 
-def model_message(prob: float, seen: Point, v: float, path: float = 0.0):
-  """path: how far to the left the road is at 100 m"""
+def model_message(prob: float, seen: Point, v: float, path: float = 0.0, unsure: float = 3.0):
+  """path: how far to the left the road is at 100 m. unsure: about the distance, in m"""
   msg = messaging.new_message("modelV2")
   msg.modelV2.velocity.x = [v]
   msg.modelV2.position.x, msg.modelV2.position.y = [0.0, 50.0, 100.0], [0.0, -path / 4, -path]
   for lead in msg.modelV2.init("leadsV3", 3):
     lead.prob = prob
     lead.x, lead.y, lead.v, lead.a = [seen[0] + RADAR_TO_CAMERA], [-seen[1]], [seen[2]], [0.0]
-    lead.xStd, lead.yStd, lead.vStd = [3.0], [0.5], [2.0]
+    lead.xStd, lead.yStd, lead.vStd = [unsure], [0.5], [2.0]
   return msg
 
 
@@ -43,8 +43,8 @@ class Drive:
   def __init__(self, on: bool = True):
     self.radard, self.sm = RadarD(second_witness=on), Messages()
 
-  def step(self, prob: float, model: Point, points: dict[int, Point], v: float = V, path: float = 0.0):
-    msg = model_message(prob, model, v, path)
+  def step(self, prob: float, model: Point, points: dict[int, Point], v: float = V, path: float = 0.0, unsure: float = 3.0):
+    msg = model_message(prob, model, v, path, unsure)
     state = messaging.new_message("carState")
     state.carState.vEgo = v
     data = car.RadarData(points=[car.RadarData.RadarPoint(trackId=i, dRel=p[0], yRel=p[1], vRel=p[2] - v) for i, p in points.items()])
@@ -142,6 +142,38 @@ class TestNearer(unittest.TestCase):
   def test_the_nearest(self):
     lead = Drive().run(10, 0.91, self.FAR, {1: self.CUT_IN, 2: (15.0, 0.0, 6.0)}, v=13.6)
     self.assertAlmostEqual(lead.dRel, 15.0, places=4)
+
+
+class TestMerges(unittest.TestCase):
+  """Drive 00000020, 57:46: 34 m ahead a slower car slides over from the right, and the model gives a distance between it and the car before it"""
+  def seconds(self, on: bool = True, unsure: float = 25.0, seen: float = 48.0, slides: float = 1.2, slower: float = 3.5, gap: float = 34.0) -> float:
+    """How long that car counts before it is in the path"""
+    drive, counted = Drive(on), 0
+    for k in range(40):  # 2 s
+      side = -3.3 + slides * k * DT_MDL
+      if side > -second_witness.IN_PATH - 0.05:
+        break
+      lead = drive.step(0.95, (seen, -1.0, V), {1: (gap, side, V - slower), 2: (seen + 16.0, -0.8, V + 1.0)}, unsure=unsure)
+      counted += abs(lead.dRel - gap) < 0.1
+    return counted * DT_MDL
+
+  def test_sooner(self):
+    assert self.seconds() > 0.9
+    assert self.seconds(on=False) == 0.0
+
+  def test_only_then(self):
+    for name, case in {"the model is sure": {"unsure": 3.0}, "nobody ahead": {"seen": 105.0}, "it stays in its lane": {"slides": 0.1},
+                       "it is faster": {"slower": -3.0}, "beside us": {"gap": 5.0}}.items():
+      assert self.seconds(**case) == 0.0, name
+
+  def test_it_changes_its_mind(self):
+    drive = Drive()
+    for k in range(50):
+      side = -3.3 + 1.2 * min(k, 25) * DT_MDL
+      lead = drive.step(0.95, (48.0, -1.0, V), {1: (34.0, side, V - 3.5), 2: (64.0, -0.8, V + 1.0)}, unsure=25.0)
+      if k == 24:
+        self.assertAlmostEqual(lead.dRel, 34.0, places=3)
+    assert abs(lead.dRel - 34.0) > 5.0
 
 
 class TestStays(unittest.TestCase):
