@@ -22,7 +22,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import brake_pause, camera_objects, radar_setting, steering_torque
+from openpilot.whiskers import brake_pause, camera_objects, radar_setting, spas_test, steering_torque
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.limit_press import LimitPress
@@ -133,6 +133,10 @@ class Car:
     allow_set_speed_buttons(self.CP, self.params)  # WhiskersPilot
     steering_torque.allow(self.CP, self.params)  # WhiskersPilot
     brake_pause.allow(self.CP, self.params)  # WhiskersPilot
+    self.spas_test: spas_test.SpasTest | None = None  # WhiskersPilot: this test version only
+    self.can_list: list = []
+    if spas_test.allow(self.CP, self.params):
+      self.spas_test = spas_test.SpasTest(lambda result: self.params.put(spas_test.RESULT, result))
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
@@ -193,6 +197,7 @@ class Car:
     # Update carState from CAN
     CS = self.CI.update(can_list)
     self.car_signals.update(can_list)  # WhiskersPilot
+    self.can_list = can_list
 
     # Update radar tracks from CAN
     RD: structs.RadarDataT | None = self.RI.update(can_list)
@@ -278,6 +283,8 @@ class Car:
       # send car controls over can
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos)
+      if self.spas_test is not None:  # WhiskersPilot: this test version only
+        can_sends = [*can_sends, *self.spas_test.update(CS, [m for _, msgs in self.can_list for m in msgs], CC.enabled)]
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 
       self.CC_prev = CC
