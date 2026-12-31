@@ -67,6 +67,8 @@ SIGN_SIDE_MAP = 11.0             # and to the right with the map: across a turni
 SIDE_ERROR = 0.025               # and this much more for each meter ahead, but on the left only where the map has a stop sign as well: from far away
                                  # one across the road would pass for one on a median
 PROVEN_SIGN, PROVEN_LIGHT = 0.9, 0.9  # how sure its real size has to be, from how it grew while the car moved...
+MAP_HANGS = (-30.0, 50.0)        # m behind the map's point of a light that its lamps may hang. Where one of a usual size would hang there, one that...
+MAP_NO_GIANT = 40.0              # ...is too large for a light, 100 m farther on, is so many times less likely. Boxes 5 pixels too high from afar look like that
 PROVEN_MAP = 0.5                 # ...and where the map has one, or for one that was believed before
 BELIEVED_SIDE = 3.0              # m more to either side for a sign that the car was told to stop for, and...
 BELIEVED_NEAR = 30.0             # m ...from here on it isn't asked: where the car turns at the junction, its way leads away from the sign
@@ -331,7 +333,7 @@ class Track:
   """One thing, over the pictures in which it was seen."""
   ids = itertools.count(1)
 
-  def __init__(self, look: Look, eye: Eye):
+  def __init__(self, look: Look, eye: Eye, mapped: Sequence[float] = ()):
     self.id = next(self.ids)
     self.kind = look.seen.kind
     self.looks = [look]
@@ -347,9 +349,10 @@ class Track:
     self.on_car: list[bool] = []  # for each look past a car ahead: did it show in that car's body?
     self.proven = 0.0             # how likely its real size is one that a stop sign or traffic light can have
     self.believed = False         # the car was told to stop for it
-    self.look(look, eye, first=True)
+    self.look(look, eye, mapped, first=True)
 
-  def look(self, look: Look, eye: Eye, first: bool = False) -> None:
+  def look(self, look: Look, eye: Eye, mapped: Sequence[float] = (), first: bool = False) -> None:
+    """mapped: the places of the map's lights, on the odometer"""
     p = min(max(look.seen.score, 0.02), 0.98)
     self.evidence = min(self.evidence + min(max(math.log(p / (1 - p)) + 0.6, 0.0), HIT_MOST), EVIDENCE_MOST)
     if not first:
@@ -369,7 +372,7 @@ class Track:
     if self.kind == "signal" and math.isfinite(look.car):
       side, up = eye.beside(look.seen, max(look.car, 1.0))
       self.on_car = [*self.on_car[-11:], abs(side - look.path.side(look.car)) < ON_CAR[0] and up < ON_CAR[1]]
-    self._locate(eye)
+    self._locate(eye, mapped if self.kind == "signal" else ())
 
   def missed(self) -> None:
     self.evidence -= MISS
@@ -379,7 +382,7 @@ class Track:
     best = int(np.argmax(self.lamps))
     return LAMPS[best] if self.lamps[best] > 0.5 else "other"
 
-  def _locate(self, eye: Eye) -> None:
+  def _locate(self, eye: Eye, mapped: Sequence[float]) -> None:
     """The real size and the place on the road that explain the heights of the boxes best"""
     whole = [k for k in self.looks if not k.seen.cut]
     if whole:
@@ -397,6 +400,12 @@ class Track:
       misfit = np.minimum(((expected - height[None]) / error[None]) ** 2, 9.0).sum(1) / max(len(whole) / 8.0, 1.0)
       usual = np.exp(-0.5 * (np.log(HEIGHTS / REAL_HEIGHT[self.kind]) / HEIGHT_SPREAD[self.kind]) ** 2)
       chance = np.exp(-0.5 * (misfit - misfit.min())) * ((1 - OTHER_SIZE) * usual / usual.sum() + OTHER_SIZE / len(HEIGHTS))
+      if len(mapped):  # nothing else is said about the size: the next junction's light must not be taken for this one
+        ahead = (xs - x[-1]) * cos[-1] + (ys - y[-1]) * sin[-1]
+        behind = whole[-1].at + ahead[:, None] - np.array(mapped)[None]
+        there = ((behind >= MAP_HANGS[0]) & (behind <= MAP_HANGS[1])).any(1) & (HEIGHTS >= LIGHT_HEIGHTS[0]) & (HEIGHTS <= LIGHT_HEIGHTS[1])
+        if there.any():
+          chance[HEIGHTS > LIGHT_HEIGHTS[1]] /= MAP_NO_GIANT
       chance /= chance.sum()
       low, high = SIGN_HEIGHTS if self.kind == "stopSign" else LIGHT_HEIGHTS
       self.proven = float(chance[(low <= HEIGHTS) & (high >= HEIGHTS)].sum())
@@ -545,6 +554,7 @@ class Stops:
            path: Path | None = None) -> None:
     """One picture. blocked: m to a car ahead that may hide what is behind it. Without a pose the car has always gone straight"""
     self.looked = time
+    mapped = [n.place for n in self.lines if n.kind == "signal" and n.place > at - KEEP_BEHIND]
     left, pose, path = list(seen), pose if pose is not None else Pose(at), path if path is not None else Path()
     for track in sorted(self.tracks, key=lambda t: -t.evidence):
       expected = track.expects(pose, self.eye)
@@ -561,12 +571,12 @@ class Stops:
           best, best_miss = one, miss
       if best is not None:
         left.remove(best)
-        track.look(Look(at, time, best, pose, path, blocked), self.eye)
+        track.look(Look(at, time, best, pose, path, blocked), self.eye, mapped)
       elif track.place - at < blocked + 5.0:
         track.missed()
     for one in left:
       if one.score >= SURE and not one.cut:
-        self.tracks.append(Track(Look(at, time, one, pose, path, blocked), self.eye))
+        self.tracks.append(Track(Look(at, time, one, pose, path, blocked), self.eye, mapped))
     self.tracks = [t for t in self.tracks if self._keep(t, at, time, pose)]
     self._clear_views(at, speed, blocked)
 
