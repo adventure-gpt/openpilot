@@ -84,6 +84,9 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
 - **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, to 0.7 where 10 mph or more are missing, and to 1.0 below 29 mph where 20 mph or more are (his own foot gives as much, see 2026-12-30 below). It begins at 18 mph, and at 15 where 20 mph or more are missing. It never passes the set speed and never overrules cruise. Of the lead planner it only takes needless braking for a slower car far ahead, see below. Behind a car that is no slower it works from 2.4 s on (4 s until 2026-12-30). **It does nothing unless Since 2026-12-31 (drive 0x3a, 2 to 4 mph under the set speed on hills) it begins 0.7 mph under it instead of 1.6 and grows twice as fast. It only takes a share of the way from the model's request, so that light braking stays, and does nothing in a bend with more than 1.6 m/s² sideways.
   the map knows the next 10 s of road.** Any reason to be slow turns it off: a car or a hint of one, a stop, a curve, a turn within 200 m, a sign, light, yield or crossing that
   the car would have to slow down for, your signal, hand or foot, or a plan that slows down. It fades the more the model objects, so the car settles instead of surging. After you let go of the gas it helps at once instead of after 1.5 s.
+- **Its push comes and goes gently** (0.4 and 0.8 m/s³). At 0x3a 8:23 a plan that got a little slower took 0.5 m/s² of gas away in one frame. In the closed loop with
+  that drive's hills the hardest change fell from 2.2, 1.6 and 1.4 to 1.5, 1.1 and 1.1 m/s³ at the same speed. A car ahead, a stop, a turn or a braking model still ends it
+  at once. For anything else the gas fades within about a second.
 - **Fewer False Slowdowns** also raises only the model's request, to −0.2 m/s², for 1.5 to 2.5 s, and never one below −1.0 or one for something near.
 - **Ease Down to the Set Speed** makes the cruise part gentler, 0.15 m/s² for each m/s too fast.
 

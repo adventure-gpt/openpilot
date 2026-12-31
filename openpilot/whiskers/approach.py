@@ -330,7 +330,7 @@ FLOOR_ENOUGH = 0.3       # m/s under it is close enough...
 FLOOR_ALL = 0.7          # ...and from here on all of the push counts. In between a share of it, or the smallest push would take away what the model brakes
 FLOOR_BEND = (1.0, 1.6)  # m/s^2 sideways, now or within FLOOR_BEND_SOON: less push, and none at the second. He lets the car be slower in a bend
 FLOOR_BEND_SOON = 2.0    # s
-FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slow it is off at once
+FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. A car ahead, a stop, a turn or a model that brakes ends it at once
 FLOOR_SPEED = 8.0        # m/s. From 5.5 on was tried on 50 recorded minutes: no faster, and it pushed just before braking for turns...
 # ...but from FLOOR_SLOW on where FLOOR_FAR is missing: with 45 mph set the model stayed at 17 mph on an empty road (simulated)
 FLOOR_SLOW, FLOOR_FAR = 6.5, 9.0  # m/s
@@ -490,6 +490,7 @@ class Approach:
     self.holding = False
     self.stood = self.clear_for = 0.0
     self.doubted = self.questioned = 0.0  # s that a slowdown, or a braking of the model, without a reason on the map has lasted
+    self.added = 0.0                   # what floor() puts on top of the model's request
     self.push = self.feels = 0.0       # feels: the model's request over the last second
     self.lead_left = 0.0               # s that a standing car ahead still counts
     self.led_for = 0.0                 # s that the car ahead has been the same one...
@@ -1121,18 +1122,25 @@ class Approach:
       not math.isfinite(w.v_set))
     if any(reasons):
       self.clear_for = self.push = 0.0
-      return None
+      now = w.busy or reasons[3] or w.turn < FLOOR_TURN or self.out is not None or self.stop_at is not None or self.holding or w.a_model < FLOOR_MODEL
+      return self._ease_push(w, 0.0, now=now)
     self.clear_for += self.dt
     missing = min(target, from_here) - w.v
     most = np.interp(missing, *FLOOR_PUSH) + np.interp(missing, *FLOOR_MORE) * np.interp(w.v, *FLOOR_MORE_AT)
     wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, most))
     if self.clear_for < FLOOR_CLEAR:
-      return None
-    self.push = float(np.clip(wanted, self.push - 2 * FLOOR_JERK * self.dt, self.push + (FLOOR_LEFT_JERK if far and left else FLOOR_JERK) * self.dt))
+      return self._ease_push(w, 0.0)
+    jerk = FLOOR_LEFT_JERK if far and left else FLOOR_JERK
+    self.push = float(np.clip(wanted, self.push - 2 * FLOOR_JERK * self.dt, self.push + jerk * self.dt))
     sideways = float(np.abs(w.yaw_rates * w.speeds)[T <= FLOOR_BEND_SOON].max())
     share = float(np.interp(min(self.feels, w.a_model), FLOOR_FADE, (0.0, 1.0)) * np.interp(missing, (FLOOR_ENOUGH, FLOOR_ALL), (0.0, 1.0)) *
                   np.interp(sideways, FLOOR_BEND, (1.0, 0.0)))
-    return w.a_model + share * (self.push - w.a_model) if self.push > w.a_model and share > 0.0 else None
+    return self._ease_push(w, max(share * (self.push - w.a_model), 0.0), jerk)
+
+  def _ease_push(self, w: World, wanted: float, jerk: float = FLOOR_JERK, now: bool = False) -> float | None:
+    """0x3a 8:23: a plan a little slower than before took 0.5 m/s^2 of gas away in one frame. It may come and go only gently"""
+    self.added = 0.0 if now else float(np.clip(wanted, self.added - 2 * FLOOR_JERK * self.dt, self.added + jerk * self.dt))
+    return w.a_model + self.added if self.added > 0.0 else None
 
 
 NO_MAP: tuple = ((), (), 0.0, 0.0)  # lines, bends, reach, limit
