@@ -41,6 +41,8 @@ CRAWL = 3.0          # m/s. A car that slow at the line, or a little past where 
 AT_IT = 2.0          # m before it, from there on. Only a light that isn't red anymore or the driver ends that, not a place that isn't told anymore
 AT_LINE = 8.0        # m, a car that stands this close to the line stands because of it
 LAST = 0.7           # m/s^2, at least, once the line is here
+UNSURE = 0.15        # share of the way to a light that may be missing: from afar its distance comes from its size, and housings differ by 20 %. Counted...
+UNSURE_FROM = (1.0, 1.5)  # ...m/s^2, where the stop already takes that much, so that there is something left when the line turns out to be nearer
 
 
 @dataclass
@@ -57,6 +59,7 @@ class Reason:
   late: bool = False
   listed: bool = False
   over: bool = False       # told, and there is nothing to stop for
+  light: bool = False
 
 
 class SeenStops:
@@ -102,7 +105,7 @@ class SeenStops:
       reason.target = SLOW_SPEED if str(stop.action) == "slow" else 0.0
       reason.start = START if reason.both else START_ALONE
       reason.hardest = HARDEST if stop.camera else ALONE
-      reason.listed = True
+      reason.listed, reason.light = True, stop.camera and str(stop.kind) == "signal"
       self.why = f"{stop.kind}: {stop.why}" if reason is self.active else self.why
 
   @staticmethod
@@ -157,6 +160,8 @@ class SeenStops:
     if self.active.target == 0.0 and v < STANDING and ahead < AT_LINE:
       self.hold = True
     need = self._need(self.active, v, ahead)
+    if self.active.light:
+      need = self._need(self.active, v, ahead * (1.0 - UNSURE * float(np.interp(need, UNSURE_FROM, (0.0, 1.0)))))
     if self.active.target == 0.0 and ahead < 1.0:
       need = max(need, LAST)
     elif v < self.active.target:

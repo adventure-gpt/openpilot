@@ -59,6 +59,9 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
   second and a half to get there.
 - A stop that would take more than that isn't begun. Only if camera and map agree and it is nearly enough, the car brakes all the same and crosses the line
   slower. Stop Ahead Warning speaks up in both cases.
+- A light's distance comes from its size until the car is close, and housings differ by 20%. So where a stop at a light already takes 1.0 to 1.5 m/s², it is planned as
+  if up to 15% of the way were missing: firmer at first, easier at the end. Before that the car crossed the line at a red light at 10 to 13 mph in WhiskersSim (45 mph,
+  the light 140 m ahead). Easier stops are as before. Never driven.
 - **The gas pedal ends it at once**, and the same sign doesn't stop the car again.
 - A light that turns green lets go of the brakes within half a second. Once the car stands, it waits for the gas pedal: it never drives off by itself.
   A car that is about to stand at the line does so, also if the light can't be seen anymore from there.

@@ -1,5 +1,6 @@
 """Stopping for signs and red lights: camera and map through signsd's logic and message to the planner's source and a car with lag, in one loop."""
 import math
+from unittest import mock
 
 import numpy as np
 
@@ -149,6 +150,21 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertFalse(Drive([], [], level=2).run(until=300).asked)
     self.assertFalse(Drive(lights(GREEN) + lights(OFF, 400.0), [(255.0, "signal")], level=2).run(until=420).asked)
     self.assertFalse(Drive([sign(height=0.28)], level=2).run(until=300).asked)  # the small one on a stop-ahead sign
+
+  def test_a_light_that_is_nearer_than_it_looks(self):
+    """Its distance comes from its size: one without a plate behind it seems 17 % farther away until the car is close"""
+    line, hardest = 120.0, {}
+    for unsure in (0.0, seen_stops.UNSURE):
+      for speed in (12.0, 20.0):
+        told = Told(speed)
+        with mock.patch.object(seen_stops, "UNSURE", unsure):
+          for _ in range(100):
+            seems = told.x + (line + LIGHT_TO_LINE - told.x) * 1.17 - LIGHT_TO_LINE if line - told.x > 30.0 else line
+            told.run(0.25, (seems, {}))
+        hardest[unsure, speed] = told.x - line, max(told.asked)
+    self.assertGreater(hardest[0.0, 20.0][0], 1.0)  # over the line
+    self.assertLess(hardest[seen_stops.UNSURE, 20.0][0], 0.5)
+    self.assertAlmostEqual(hardest[0.0, 12.0][1], hardest[seen_stops.UNSURE, 12.0][1], delta=0.15)  # an easy stop stays as it is
 
   def test_wrong_map(self):
     """No sign where the map has one, in a clear view: slower, but no stop"""
