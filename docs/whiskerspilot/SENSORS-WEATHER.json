@@ -1,0 +1,2054 @@
+{
+ "asof": "2026-12-30",
+ "status": "Research only. Nothing ordered. No new sensor here steers or brakes: they record, show or warn.",
+ "sensors": [
+  {
+   "id": "own-radar",
+   "name": "Sonata's own front radar (in the car)",
+   "kind": "radar long",
+   "price": [
+    0,
+    0,
+    0
+   ],
+   "priceNote": "Already there, its object reports are on since 2026-12-30",
+   "url": "https://github.com/adventure-gpt/openpilot/blob/whiskerspilot-radaraeb/docs/whiskerspilot/RADAR.md",
+   "range": "Standing cars first seen at 62 to 164 m on public Sonatas",
+   "view": "Ahead only, up to 32 objects 20 times a second",
+   "interface": "Car's own wires, read by the 3X",
+   "watts": 0,
+   "mount": "Behind the grille",
+   "heat": "Made for the car",
+   "available": "in stock",
+   "buys": "Distance and speed of cars ahead, day and night",
+   "needs": "A clean grille; a check that notices when it is covered",
+   "weather": "Dark, rain and fog hardly matter; wet snow or ice in front of it can blind it",
+   "verdict": "first pick",
+   "why": "Best sensor for bad weather, already paid for",
+   "unchecked": [
+    "Never recorded in rain, snow or fog on this car yet"
+   ]
+  },
+  {
+   "id": "own-corner",
+   "name": "Sonata's own blind spot radars (in the car)",
+   "kind": "radar corner",
+   "price": [
+    0,
+    0,
+    0
+   ],
+   "priceNote": "Already there",
+   "url": "https://github.com/adventure-gpt/openpilot/blob/whiskerspilot/docs/whiskerspilot/CAR-INFO.md",
+   "range": "Not published",
+   "view": "Next lane beside and behind, as a yes or no",
+   "interface": "Car's own wires, read by the 3X",
+   "watts": 0,
+   "mount": "Behind the rear bumper",
+   "heat": "Made for the car",
+   "available": "in stock",
+   "buys": "Warns of a car in the next lane, also in the dark",
+   "needs": "Nothing",
+   "weather": "Like the front radar: snow on the bumper is the weak spot",
+   "verdict": "first pick",
+   "why": "Already guards lane changes",
+   "unchecked": [
+    "Gives no distance; silent below about 20 mph"
+   ]
+  },
+  {
+   "id": "usb-webcam",
+   "name": "USB webcam, onn 1440p",
+   "kind": "camera",
+   "price": [
+    31.43,
+    31.43,
+    31.43
+   ],
+   "priceNote": "Seen by the cameras session on 2026-12-30, camera only",
+   "url": "https://github.com/adventure-gpt/openpilot/blob/whiskerspilot-cameras/docs/whiskerspilot/CAMERAS.md",
+   "range": "A car behind is 25 pixels wide at about 115 m (geometry)",
+   "view": "85 degrees",
+   "interface": "USB 2",
+   "watts": 1.5,
+   "mount": "Behind the rear glass only",
+   "heat": "No rating found, not sealed",
+   "available": "in stock",
+   "buys": "Sees what is far behind",
+   "needs": "Jetson, software of our own",
+   "weather": "Dry and warm behind glass; night and headlights are its biggest doubt",
+   "verdict": "good",
+   "why": "Cheapest way to close the largest gap, behind the car",
+   "unchecked": [
+    "Night picture",
+    "Temperature limits",
+    "Flicker of LED lights"
+   ]
+  },
+  {
+   "id": "imx462",
+   "name": "Low-light USB camera, Arducam IMX462",
+   "kind": "camera",
+   "price": [
+    135.99,
+    158.99,
+    199
+   ],
+   "priceNote": "$158.99 with enclosure; $199 was the cameras session's price",
+   "url": "https://www.arducam.com/arducam-2mp-sony-starvis-imx462-ultra-low-light-manual-focus-usb-3-0-camera-module-with-enclosure.html",
+   "range": "Depends on the lens",
+   "view": "Depends on the lens",
+   "interface": "USB 3",
+   "watts": null,
+   "mount": "Behind glass only",
+   "heat": "0 to 70 °C, not sealed",
+   "available": "unknown",
+   "buys": "A better night picture than a webcam",
+   "needs": "Jetson, software of our own",
+   "weather": "Better in the dark; rain, snow and dirt as any camera",
+   "verdict": "only with others",
+   "why": "Only if the $31 webcam fails at night",
+   "unchecked": [
+    "Stock",
+    "0 °C is above a normal winter morning here"
+   ]
+  },
+  {
+   "id": "gmsl",
+   "name": "Car-grade camera, Sensing SG3S-ISX031C",
+   "kind": "camera",
+   "price": [
+    459,
+    459,
+    549
+   ],
+   "priceNote": "Price from the cameras session; the high end is another make",
+   "url": "https://github.com/adventure-gpt/openpilot/blob/whiskerspilot-cameras/docs/whiskerspilot/CAMERAS.md",
+   "range": "Close, 190 degree fisheye",
+   "view": "190 degrees",
+   "interface": "GMSL2, one coax wire",
+   "watts": null,
+   "mount": "Outside: nose, tail, mirrors",
+   "heat": "IP67; temperature not read",
+   "available": "unknown",
+   "buys": "Pictures outside that survive weather, sun and headlights in one picture",
+   "needs": "A bigger computer with GMSL2 sockets ($1,639)",
+   "weather": "Sealed, handles glare; a dirty lens still blinds it",
+   "verdict": "good",
+   "why": "The right outside camera, but not the first purchase",
+   "unchecked": [
+    "Temperature range"
+   ]
+  },
+  {
+   "id": "zed2i",
+   "name": "Stereo camera, ZED 2i",
+   "kind": "camera",
+   "price": [
+    499,
+    499,
+    599
+   ],
+   "priceNote": "Maker's shop $499, a guide says $599",
+   "url": "https://www.stereolabs.com/store/products/zed-2i",
+   "range": "0.3 to 20 m",
+   "view": "Wide",
+   "interface": "USB 3",
+   "watts": null,
+   "mount": "Outside or behind glass",
+   "heat": "IP66 with its own cable",
+   "available": "unknown",
+   "buys": "Distance to near things from two pictures",
+   "needs": "Jetson's GPU, nearly all of the time",
+   "weather": "Fails where any camera fails",
+   "verdict": "no",
+   "why": "20 m is too short, and it adds no second kind of sensing",
+   "unchecked": [
+    "Speed on the Orin Nano"
+   ]
+  },
+  {
+   "id": "tc001",
+   "name": "Phone thermal camera, Topdon TC001",
+   "kind": "thermal",
+   "price": [
+    180,
+    180,
+    300
+   ],
+   "priceNote": "About $180 by one review of November; $200 to $300 in 2023",
+   "url": "https://computingforgeeks.com/best-thermal-camera/",
+   "range": "A person is 18 pixels tall at 25 m (geometry, 56 degrees assumed)",
+   "view": "About 56 degrees",
+   "interface": "USB 2, works like a webcam on Linux",
+   "watts": 1,
+   "mount": "Outside only: glass blocks heat pictures",
+   "heat": "Not sealed",
+   "available": "unknown",
+   "buys": "A cheap look at what heat pictures show",
+   "needs": "Any PC",
+   "weather": "Independent of light and headlights; not weatherproof",
+   "verdict": "only with others",
+   "why": "For a test beside the parked car, too coarse for more than about 25 mph",
+   "unchecked": [
+    "Exact view and power"
+   ]
+  },
+  {
+   "id": "nv300",
+   "name": "Finished car night vision, Thermal Master NV300",
+   "kind": "thermal",
+   "price": [
+    499,
+    567.99,
+    699
+   ],
+   "priceNote": "Maker $499 but sold out, Newegg $568; $699 is a Canadian price",
+   "url": "https://www.newegg.com/p/0AF-02U5-000D0",
+   "range": "328 yards claimed; real sensor only 256 x 192",
+   "view": "Not read",
+   "interface": "Own screen, no known data output",
+   "watts": null,
+   "mount": "Camera outside, screen inside",
+   "heat": "IP69K claimed",
+   "available": "unknown",
+   "buys": "The driver sees people and deer in the dark",
+   "needs": "Nothing, not even the Jetson",
+   "weather": "Independent of light; snow on the lens blinds it",
+   "verdict": "possible",
+   "why": "Works alone, but a second screen, and WhiskersPilot gets nothing from it",
+   "unchecked": [
+    "Any video output",
+    "Range in practice"
+   ]
+  },
+  {
+   "id": "ir640",
+   "name": "Used car thermal camera, InfiRay 640 x 512",
+   "kind": "thermal",
+   "price": [
+    493,
+    519,
+    1320
+   ],
+   "priceNote": "Used on eBay $493 to $519; a new no-name one $1,320",
+   "url": "https://www.ebay.com/shop/vehicle-thermal-camera?_nkw=vehicle+thermal+camera",
+   "range": "A person is 20 pixels tall at 100 m with a 32 degree lens (geometry)",
+   "view": "Depends on the lens",
+   "interface": "Probably analog or network video",
+   "watts": null,
+   "mount": "Grille or front plate, not in front of the radar",
+   "heat": "IP67",
+   "available": "used only",
+   "buys": "People, deer and bikes in the dark, beyond the low beams",
+   "needs": "Jetson, probably a video converter, a detector trained on heat pictures",
+   "weather": "Best sensor for a dark night; light fog helps it, dense fog and snow still shorten it",
+   "verdict": "good",
+   "why": "The first new sensor that sees something nothing in the car sees",
+   "unchecked": [
+    "Which video output each used unit has",
+    "Heated window",
+    "Lens angle"
+   ]
+  },
+  {
+   "id": "boson",
+   "name": "FLIR Boson 640 module, open box",
+   "kind": "thermal",
+   "price": [
+    1299,
+    1299,
+    1989
+   ],
+   "priceNote": "eBay; new from $3,645 at GroupGets",
+   "url": "https://www.ebay.com/itm/227219832128",
+   "range": "As above, 32 degrees",
+   "view": "32 degrees",
+   "interface": "USB",
+   "watts": 1,
+   "mount": "Needs a sealed box with a germanium window",
+   "heat": "Bare module",
+   "available": "used only",
+   "buys": "As above, with a clean USB picture",
+   "needs": "Box, window, heater, detector",
+   "weather": "As above",
+   "verdict": "possible",
+   "why": "Best data, but the box is ours to make",
+   "unchecked": [
+    "Power"
+   ]
+  },
+  {
+   "id": "adk",
+   "name": "FLIR ADK, thermal camera for car makers",
+   "kind": "thermal",
+   "price": [
+    3469,
+    3469,
+    3660
+   ],
+   "priceNote": "Two GroupGets listings",
+   "url": "https://groupgets.com/products/flir-adk",
+   "range": "As above",
+   "view": "Several lenses",
+   "interface": "USB, Ethernet or GMSL",
+   "watts": null,
+   "mount": "Grille",
+   "heat": "IP67 with a heated window",
+   "available": "in stock",
+   "buys": "The finished version of the above",
+   "needs": "Jetson, detector",
+   "weather": "The only one here with a confirmed heated window",
+   "verdict": "no",
+   "why": "Seven times the used one",
+   "unchecked": [
+    "Page not opened, figures from a search"
+   ]
+  },
+  {
+   "id": "unil2",
+   "name": "Unitree L2",
+   "kind": "lidar",
+   "price": [
+    395,
+    419,
+    519
+   ],
+   "priceNote": "$419 at the maker",
+   "url": "https://unitree.com/L2/",
+   "range": "30 m on a bright object",
+   "view": "360 x 90 degrees",
+   "interface": "Ethernet or serial",
+   "watts": 10,
+   "mount": "Roof",
+   "heat": "IP54, from about -10 °C",
+   "available": "in stock",
+   "buys": "Close shapes, at walking pace",
+   "needs": "Jetson",
+   "weather": "IP54 and -10 °C: not for a New Hampshire winter",
+   "verdict": "no",
+   "why": "About 1 point on a car at 40 m",
+   "unchecked": [
+    "Upper temperature limit"
+   ]
+  },
+  {
+   "id": "jt16",
+   "name": "Hesai JT16",
+   "kind": "lidar",
+   "price": [
+    450,
+    600,
+    950
+   ],
+   "priceNote": "Three resellers, one sold out",
+   "url": "https://lidarseek.com/hesai-lidar-price-2026.html",
+   "range": "30 m",
+   "view": "360 x 40 degrees",
+   "interface": "Ethernet",
+   "watts": null,
+   "mount": "Roof",
+   "heat": "Not read",
+   "available": "unknown",
+   "buys": "Close shapes all around",
+   "needs": "Jetson",
+   "weather": "Like any LiDAR",
+   "verdict": "no",
+   "why": "Made for robots, too short for a road",
+   "unchecked": [
+    "Power, sealing, temperature"
+   ]
+  },
+  {
+   "id": "mid360",
+   "name": "Livox Mid-360 and 360S",
+   "kind": "lidar",
+   "price": [
+    820,
+    899,
+    1350
+   ],
+   "priceNote": "$899 with a note 'discontinue soon', the S on backorder; eBay $820",
+   "url": "https://aifitlab.com/products/livox-mid-360-lidar",
+   "range": "40 m on a dark object, 70 m on a bright one",
+   "view": "360 x 59 degrees",
+   "interface": "Ethernet, 100 Mbit/s",
+   "watts": 6.5,
+   "mount": "Roof",
+   "heat": "-20 to 55 °C, IP67, warms itself (14 W)",
+   "available": "short",
+   "buys": "Curbs, walls and parked cars around the car at low speed",
+   "needs": "Jetson's network socket",
+   "weather": "See the LiDAR row",
+   "verdict": "possible",
+   "why": "Only 5 points on a car at 40 m",
+   "unchecked": []
+  },
+  {
+   "id": "e1r",
+   "name": "RoboSense E1R",
+   "kind": "lidar",
+   "price": [
+    999,
+    999,
+    1118
+   ],
+   "priceNote": "$999 at the maker, $1,118 with accessories",
+   "url": "https://www.robosense.ai/en/rslidar/E1R",
+   "range": "30 m on a dark object, 75 m at most",
+   "view": "120 x 90 degrees",
+   "interface": "Not stated, perhaps automotive Ethernet",
+   "watts": null,
+   "mount": "Bumper or fender, no moving parts",
+   "heat": "-40 to 85 °C, IP67 and IP6K9K",
+   "available": "unknown",
+   "buys": "Curbs, snowbanks, parked cars and people close by",
+   "needs": "Jetson, perhaps a network converter",
+   "weather": "Best sealed and widest temperature of the cheap ones",
+   "verdict": "good",
+   "why": "Best near-range LiDAR for this climate",
+   "unchecked": [
+    "Socket type",
+    "Stock",
+    "Power"
+   ]
+  },
+  {
+   "id": "hap",
+   "name": "Livox HAP (TX)",
+   "kind": "lidar",
+   "price": [
+    1599,
+    1899,
+    2599.99
+   ],
+   "priceNote": "Maker's old price $1,599; shops $1,799 to $2,600, mostly backorder; used $1,700 to $2,000",
+   "url": "https://www.livoxtech.com/hap/specs",
+   "range": "150 m on a dark object",
+   "view": "120 x 25 degrees",
+   "interface": "Ethernet, 100 Mbit/s (the T1 needs a converter)",
+   "watts": 12,
+   "mount": "Roof, front edge",
+   "heat": "-40 to 85 °C, IP67",
+   "available": "short",
+   "buys": "Shape and distance of everything ahead: stopped trucks, parked cars, road edge, debris",
+   "needs": "Roof bar, 12 V wire (26 W at start), Jetson's network socket, software of our own",
+   "weather": "Dense fog halves it and more; heavy snow and a covered window end it",
+   "verdict": "possible",
+   "why": "The only road-range LiDAR here with a confirmed simple network plug, but nothing in WhiskersPilot uses it yet",
+   "unchecked": [
+    "Which shop really has one"
+   ]
+  },
+  {
+   "id": "atx",
+   "name": "Hesai ATX",
+   "kind": "lidar",
+   "price": [
+    1790,
+    1790,
+    1790
+   ],
+   "priceNote": "One reseller's price of August",
+   "url": "https://lidarseek.com/hesai-lidar-price-2026.html",
+   "range": "200 m on a dark object",
+   "view": "120 x 20 degrees",
+   "interface": "Not read, probably automotive Ethernet",
+   "watts": null,
+   "mount": "Roof, or behind a suitable windshield",
+   "heat": "Not read",
+   "available": "unknown",
+   "buys": "As the HAP, three times as many points",
+   "needs": "As the HAP, plus a converter",
+   "weather": "As the HAP",
+   "verdict": "possible",
+   "why": "Better numbers, but nothing confirmed for a single buyer",
+   "unchecked": [
+    "Socket, power, sealing, data format",
+    "Stock"
+   ]
+  },
+  {
+   "id": "at128",
+   "name": "Hesai AT128",
+   "kind": "lidar",
+   "price": [
+    2060,
+    2060,
+    3300
+   ],
+   "priceNote": "Two resellers",
+   "url": "https://lidarseek.com/hesai-lidar-price-2026.html",
+   "range": "210 m on a dark object",
+   "view": "120 x 25 degrees",
+   "interface": "Not read",
+   "watts": null,
+   "mount": "Roof",
+   "heat": "Not read",
+   "available": "unknown",
+   "buys": "As the ATX",
+   "needs": "As the ATX",
+   "weather": "As the HAP",
+   "verdict": "no",
+   "why": "Older, bigger and dearer than the ATX",
+   "unchecked": [
+    "Socket, power"
+   ]
+  },
+  {
+   "id": "emx",
+   "name": "RoboSense EMX",
+   "kind": "lidar",
+   "price": [
+    2999,
+    2999,
+    3500
+   ],
+   "priceNote": "Maker's shop from $2,999",
+   "url": "https://store.robosense.ai/collections/frontpage",
+   "range": "Not read",
+   "view": "Not read",
+   "interface": "Not read",
+   "watts": null,
+   "mount": "Roof",
+   "heat": "Not read",
+   "available": "unknown",
+   "buys": "As the ATX",
+   "needs": "As the ATX",
+   "weather": "As the HAP",
+   "verdict": "no",
+   "why": "Dearer than the ATX without a clear gain for us",
+   "unchecked": [
+    "All technical data"
+   ]
+  },
+  {
+   "id": "helios",
+   "name": "RoboSense Helios 16",
+   "kind": "lidar",
+   "price": [
+    1800,
+    1800,
+    2340
+   ],
+   "priceNote": "Backorder at both sellers",
+   "url": "https://aifitlab.com/products/robosense-helios-series-lidar",
+   "range": "Not read",
+   "view": "360 degrees, 16 lines",
+   "interface": "Ethernet",
+   "watts": null,
+   "mount": "Roof, spinning",
+   "heat": "Not read",
+   "available": "short",
+   "buys": "A ring of 16 lines around the car",
+   "needs": "Jetson",
+   "weather": "Spins off some water; otherwise like any LiDAR",
+   "verdict": "no",
+   "why": "16 lines leave gaps bigger than a person",
+   "unchecked": [
+    "Range"
+   ]
+  },
+  {
+   "id": "ouster",
+   "name": "Ouster OS0 and OS1",
+   "kind": "lidar",
+   "price": [
+    11495,
+    12000,
+    18000
+   ],
+   "priceNote": "eBay and resellers; no list price found",
+   "url": "https://www.ebay.com/itm/356384649975",
+   "range": "Not read",
+   "view": "360 degrees, up to 128 lines",
+   "interface": "Ethernet",
+   "watts": null,
+   "mount": "Roof",
+   "heat": "Not read",
+   "available": "unknown",
+   "buys": "A dense picture all around",
+   "needs": "Bigger computer",
+   "weather": "Like any LiDAR",
+   "verdict": "no",
+   "why": "Costs as much as the car",
+   "unchecked": []
+  },
+  {
+   "id": "innoviz",
+   "name": "Innoviz SMART and Two",
+   "kind": "lidar",
+   "price": null,
+   "priceNote": "By quote only; SMART can be ordered since January 2026",
+   "url": "https://www.prnewswire.com/il/news-releases/innoviz-technologies-announces-innovizsmart-is-now-available-to-order-with-short-lead-times-and-enhanced-production-302671239.html",
+   "range": "Not read",
+   "view": "Not read",
+   "interface": "Not read",
+   "watts": null,
+   "mount": "Roof",
+   "heat": "Not read",
+   "available": "unknown",
+   "buys": "As the ATX",
+   "needs": "As the ATX",
+   "weather": "As the HAP",
+   "verdict": "no",
+   "why": "No price for one piece",
+   "unchecked": [
+    "Everything but that it exists"
+   ]
+  },
+  {
+   "id": "luminar",
+   "name": "Luminar Iris and Halo",
+   "kind": "lidar",
+   "price": null,
+   "priceNote": "Bankrupt since December 2025, LiDAR business sold to MicroVision",
+   "url": "https://optics.org/news/luminar-agrees-22m-sale-of-lidar-unit",
+   "range": "-",
+   "view": "-",
+   "interface": "-",
+   "watts": null,
+   "mount": "-",
+   "heat": "-",
+   "available": "discontinued",
+   "buys": "-",
+   "needs": "-",
+   "weather": "-",
+   "verdict": "no",
+   "why": "No maker behind it for single buyers",
+   "unchecked": []
+  },
+  {
+   "id": "scala",
+   "name": "Used Valeo Scala from a scrapped car",
+   "kind": "lidar",
+   "price": [
+    187.95,
+    400,
+    400
+   ],
+   "priceNote": "eBay; $37 ones are broken",
+   "url": "https://www.ebay.com/itm/375983854761",
+   "range": "Not read",
+   "view": "Few lines",
+   "interface": "Car network, not documented",
+   "watts": null,
+   "mount": "Front bumper",
+   "heat": "Made for cars",
+   "available": "used only",
+   "buys": "A few lines ahead",
+   "needs": "Decoding work without documents",
+   "weather": "Like any LiDAR",
+   "verdict": "no",
+   "why": "Cheap to buy, dear in work",
+   "unchecked": [
+    "Whether anybody reads its data"
+   ]
+  },
+  {
+   "id": "ars408",
+   "name": "Continental (now Aumovio) ARS 408-21, used",
+   "kind": "radar long",
+   "price": [
+    287,
+    387.5,
+    1250
+   ],
+   "priceNote": "Used on eBay $287 and $388; new about €659 to $1,250",
+   "url": "https://platformselect.autonomoustuff.com/wp-content/uploads/2020/08/ARS-408-21-whitelabel.pdf",
+   "range": "250 m narrow, 70 to 100 m wide",
+   "view": "18 degrees far, 120 degrees near",
+   "interface": "CAN, 500 kbit/s",
+   "watts": 6.6,
+   "mount": "Behind plastic at a front corner",
+   "heat": "IP6K9K, LV 124 car standard",
+   "available": "used only",
+   "buys": "Crossing cars at a junction, a car cutting in, also in the dark",
+   "needs": "Its own CAN adapter on the Jetson, never the car's CAN",
+   "weather": "As the car's radar",
+   "verdict": "possible",
+   "why": "Documented and cheap; useful at the front corners, not straight ahead",
+   "unchecked": [
+    "FCC approval of each unit",
+    "Whether it sees well through this bumper"
+   ]
+  },
+  {
+   "id": "ars548",
+   "name": "Continental (now Aumovio) ARS 548, 4D",
+   "kind": "radar 4D",
+   "price": [
+    2249,
+    2429,
+    3999
+   ],
+   "priceNote": "Resellers and eBay. One at $718 is a different version",
+   "url": "https://engineering-solutions.aumovio.com/wp-content/uploads/2025/10/FS_ARS-548-RDI_EN.pdf",
+   "range": "300 m",
+   "view": "100 to 120 degrees, with height",
+   "interface": "Automotive Ethernet, needs a converter",
+   "watts": 18,
+   "mount": "Behind plastic in front",
+   "heat": "IP6Kx, car standard",
+   "available": "unknown",
+   "buys": "Tells a bridge from a stopped truck by height",
+   "needs": "Converter, driver (open ROS 2 one exists), room beside the car's radar",
+   "weather": "Best single sensor in snow and fog in published tests",
+   "verdict": "possible",
+   "why": "The best weather sensor on the market, but it doubles what the car has, at the same dirty spot",
+   "unchecked": [
+    "Stock",
+    "FCC approval"
+   ]
+  },
+  {
+   "id": "sr75",
+   "name": "Nanoradar SR75, 4D",
+   "kind": "radar corner",
+   "price": [
+    342,
+    405,
+    405
+   ],
+   "priceNote": "One reseller, with a CAN box",
+   "url": "https://sensorlidar.com/products/nanoradar-sr75-4d-imaging-engineering-vehicle-millimeter-wave-radar-sensor-40m-ranging-120-robot-collision-avoidance",
+   "range": "40 m",
+   "view": "120 or 150 degrees, sources differ",
+   "interface": "CAN FD",
+   "watts": null,
+   "mount": "Behind plastic at a corner",
+   "heat": "IP67",
+   "available": "unknown",
+   "buys": "Near things at the corners",
+   "needs": "Its own CAN adapter",
+   "weather": "As other radars",
+   "verdict": "only with others",
+   "why": "New and cheap but short; made for slow machines",
+   "unchecked": [
+    "FCC approval",
+    "Quality"
+   ]
+  },
+  {
+   "id": "smartmicro",
+   "name": "smartmicro DRVEGRD 152 and 169",
+   "kind": "radar 4D",
+   "price": null,
+   "priceNote": "By quote only",
+   "url": "https://autonomoustuff.com/products/smartmicro-drvegrd-152",
+   "range": "180 m front, 130 m corner",
+   "view": "Wide",
+   "interface": "CAN or Ethernet",
+   "watts": null,
+   "mount": "Front, corners",
+   "heat": "Not read",
+   "available": "unknown",
+   "buys": "Real 4D corner radar",
+   "needs": "As the ARS 548",
+   "weather": "As other radars",
+   "verdict": "no",
+   "why": "No price for one piece",
+   "unchecked": [
+    "Price"
+   ]
+  },
+  {
+   "id": "ainstein",
+   "name": "Ainstein O-79, T-79, K-79",
+   "kind": "radar corner",
+   "price": null,
+   "priceNote": "No price anywhere; the documents are from 2018 and later",
+   "url": "https://wiki.ros.org/ainstein_radar_drivers",
+   "range": "20 m (O-79)",
+   "view": "90 x 30 degrees (O-79)",
+   "interface": "CAN",
+   "watts": null,
+   "mount": "Corners",
+   "heat": "Not read",
+   "available": "unknown",
+   "buys": "Near things",
+   "needs": "As the ARS 408",
+   "weather": "As other radars",
+   "verdict": "no",
+   "why": "Too short and no price",
+   "unchecked": [
+    "Whether still made"
+   ]
+  },
+  {
+   "id": "ti",
+   "name": "TI radar test boards, AWR1843AOP and AWR2944",
+   "kind": "radar corner",
+   "price": [
+    287.6,
+    298.8,
+    830.25
+   ],
+   "priceNote": "The small one $288 to $345, the big one $718 to $830",
+   "url": "https://www.ti.com/product/AWR2944EVM/part-details/AWR2944EVM",
+   "range": "Depends on our own software",
+   "view": "Wide",
+   "interface": "USB, CAN",
+   "watts": null,
+   "mount": "Not for a car",
+   "heat": "Bare board",
+   "available": "in stock",
+   "buys": "Learning how radar works",
+   "needs": "Our own signal processing",
+   "weather": "Not sealed",
+   "verdict": "no",
+   "why": "A lab tool",
+   "unchecked": []
+  },
+  {
+   "id": "bsd-kit",
+   "name": "Finished blind spot kits, 77 GHz",
+   "kind": "radar corner",
+   "price": [
+    259,
+    277,
+    774.99
+   ],
+   "priceNote": "INNOVV $259, Newegg $277, truck kit $775",
+   "url": "https://innovv.com/collections/main-products-for-homepage/products/thirdeye-bsd-system-mirror-version",
+   "range": "Not read",
+   "view": "Beside and behind",
+   "interface": "Lamp and buzzer wires",
+   "watts": null,
+   "mount": "Rear bumper",
+   "heat": "For outdoors",
+   "available": "in stock",
+   "buys": "What the Sonata already has",
+   "needs": "-",
+   "weather": "As other radars",
+   "verdict": "no",
+   "why": "The car has its own",
+   "unchecked": []
+  },
+  {
+   "id": "a02",
+   "name": "Waterproof ultrasonic sensor, DFRobot A02YYUW",
+   "kind": "ultrasonic",
+   "price": [
+    15.9,
+    15.9,
+    24
+   ],
+   "priceNote": "Each; the high price is another shop",
+   "url": "https://wiki.dfrobot.com/sen0311/",
+   "range": "3 cm to 4.5 m on a flat wall",
+   "view": "60 degrees",
+   "interface": "Serial, needs an adapter",
+   "watts": 0.05,
+   "mount": "Bumper",
+   "heat": "-15 to 60 °C, IP67",
+   "available": "in stock",
+   "buys": "Distance to a wall when parking",
+   "needs": "Adapter, holes or holders in the bumper",
+   "weather": "Ice and wet snow on it read as a wall or as nothing (estimate)",
+   "verdict": "no",
+   "why": "4.5 m is nothing on a road, and -15 °C is too warm a limit here",
+   "unchecked": []
+  },
+  {
+   "id": "rtk",
+   "name": "Exact GPS, SparkFun ZED-F9P board",
+   "kind": "position",
+   "price": [
+    260,
+    330,
+    400
+   ],
+   "priceNote": "Board $259.95; antenna and cable are my estimate. Correction service not priced: New Hampshire has no free state network",
+   "url": "https://www.sparkfun.com/sparkfun-gps-rtk-sma-breakout-zed-f9p-qwiic.html",
+   "range": "A few centimeters under open sky",
+   "view": "Position only",
+   "interface": "USB",
+   "watts": null,
+   "mount": "Antenna on the roof",
+   "heat": "Not read",
+   "available": "in stock",
+   "buys": "Where the lane is under snow, on roads driven before",
+   "needs": "Correction service, Road Memory, open sky",
+   "weather": "Weather hardly matters; trees and buildings do",
+   "verdict": "possible",
+   "why": "The only thing here that knows where a line is under snow, if the road was recorded before",
+   "unchecked": [
+    "Accuracy among trees",
+    "Price of a correction service"
+   ]
+  }
+ ],
+ "conditions": [
+  {
+   "id": "dark",
+   "title": "Darkness"
+  },
+  {
+   "id": "glare",
+   "title": "Low sun and headlights"
+  },
+  {
+   "id": "rain",
+   "title": "Rain and spray"
+  },
+  {
+   "id": "snow",
+   "title": "Falling snow, covered road"
+  },
+  {
+   "id": "fog",
+   "title": "Fog"
+  },
+  {
+   "id": "dirt",
+   "title": "Dirt, slush or ice on the sensor"
+  },
+  {
+   "id": "heat",
+   "title": "Heat"
+  },
+  {
+   "id": "cold",
+   "title": "Cold"
+  }
+ ],
+ "performance": [
+  {
+   "sensor": "3X's own cameras",
+   "dark": {
+    "grade": "fair",
+    "why": "Sees as far as the low beams. A generic detector lost half its score at night",
+    "kind": "measured"
+   },
+   "glare": {
+    "grade": "fair",
+    "why": "Made for contrast, but a low sun still washes the picture out",
+    "kind": "estimate"
+   },
+   "rain": {
+    "grade": "good",
+    "why": "Lane lines as sure in 83 minutes of our rain as in the dry. Heavy spray is another matter",
+    "kind": "measured"
+   },
+   "snow": {
+    "grade": "poor",
+    "why": "Falling flakes are bearable, but the lines are gone",
+    "kind": "measured"
+   },
+   "fog": {
+    "grade": "fair",
+    "why": "Better than expected in tests, but the view gets short",
+    "kind": "measured"
+   },
+   "dirt": {
+    "grade": "fair",
+    "why": "The wiper cleans its glass. Ice in front of it blinds it",
+    "kind": "estimate"
+   },
+   "heat": {
+    "grade": "fair",
+    "why": "It sits at the hottest place of the car, 71 °C at a windshield in one test",
+    "kind": "measured"
+   },
+   "cold": {
+    "grade": "good",
+    "why": "Warm behind the glass once driving",
+    "kind": "estimate"
+   }
+  },
+  {
+   "sensor": "USB webcam",
+   "dark": {
+    "grade": "unknown",
+    "why": "Its sensor isn't even named. To be tested first",
+    "kind": "estimate"
+   },
+   "glare": {
+    "grade": "poor",
+    "why": "Headlights probably wash it out",
+    "kind": "estimate"
+   },
+   "rain": {
+    "grade": "fair",
+    "why": "Behind glass. The rear window has a defroster but no wiper",
+    "kind": "estimate"
+   },
+   "snow": {
+    "grade": "poor",
+    "why": "The rear window gets covered while driving",
+    "kind": "estimate"
+   },
+   "fog": {
+    "grade": "fair",
+    "why": "As any camera",
+    "kind": "estimate"
+   },
+   "dirt": {
+    "grade": "poor",
+    "why": "Rear window dirt, no wiper",
+    "kind": "estimate"
+   },
+   "heat": {
+    "grade": "unknown",
+    "why": "No rating found",
+    "kind": "estimate"
+   },
+   "cold": {
+    "grade": "unknown",
+    "why": "No rating found",
+    "kind": "estimate"
+   }
+  },
+  {
+   "sensor": "automotive GMSL camera",
+   "dark": {
+    "grade": "fair",
+    "why": "Good sensor, but it still needs light",
+    "kind": "estimate"
+   },
+   "glare": {
+    "grade": "good",
+    "why": "Sun and shadow in one picture is what it is built for",
+    "kind": "maker"
+   },
+   "rain": {
+    "grade": "fair",
+    "why": "Sealed. Drops on a fisheye lens stay",
+    "kind": "estimate"
+   },
+   "snow": {
+    "grade": "poor",
+    "why": "Outside and low: covered first",
+    "kind": "estimate"
+   },
+   "fog": {
+    "grade": "fair",
+    "why": "As any camera",
+    "kind": "estimate"
+   },
+   "dirt": {
+    "grade": "blind",
+    "why": "Nothing cleans it but you",
+    "kind": "estimate"
+   },
+   "heat": {
+    "grade": "good",
+    "why": "Made for cars, exact range not read",
+    "kind": "estimate"
+   },
+   "cold": {
+    "grade": "good",
+    "why": "Made for cars, exact range not read",
+    "kind": "estimate"
+   }
+  },
+  {
+   "sensor": "Sonata's radar",
+   "dark": {
+    "grade": "good",
+    "why": "Needs no light",
+    "kind": "estimate"
+   },
+   "glare": {
+    "grade": "good",
+    "why": "Doesn't notice it",
+    "kind": "estimate"
+   },
+   "rain": {
+    "grade": "good",
+    "why": "Rain itself costs little. A water film on the cover costs more",
+    "kind": "measured"
+   },
+   "snow": {
+    "grade": "fair",
+    "why": "Flakes cost little. Packed wet snow on the grille can blind it",
+    "kind": "measured"
+   },
+   "fog": {
+    "grade": "good",
+    "why": "Fog doesn't stop it",
+    "kind": "measured"
+   },
+   "dirt": {
+    "grade": "poor",
+    "why": "0.1 mm of water film: range falls to about 44%. Ice or slush: blind",
+    "kind": "measured"
+   },
+   "heat": {
+    "grade": "good",
+    "why": "Made for the car",
+    "kind": "estimate"
+   },
+   "cold": {
+    "grade": "good",
+    "why": "Made for the car, except for ice on it",
+    "kind": "estimate"
+   }
+  },
+  {
+   "sensor": "4D radar",
+   "dark": {
+    "grade": "good",
+    "why": "Needs no light",
+    "kind": "estimate"
+   },
+   "glare": {
+    "grade": "good",
+    "why": "Doesn't notice it",
+    "kind": "estimate"
+   },
+   "rain": {
+    "grade": "good",
+    "why": "Score unchanged in rain",
+    "kind": "measured"
+   },
+   "snow": {
+    "grade": "good",
+    "why": "Score nearly unchanged in heavy snow, where LiDAR lost almost half",
+    "kind": "measured"
+   },
+   "fog": {
+    "grade": "good",
+    "why": "Best of all in fog",
+    "kind": "measured"
+   },
+   "dirt": {
+    "grade": "poor",
+    "why": "Same as the car's radar, and in the same place",
+    "kind": "estimate"
+   },
+   "heat": {
+    "grade": "good",
+    "why": "Car standard",
+    "kind": "maker"
+   },
+   "cold": {
+    "grade": "good",
+    "why": "Car standard",
+    "kind": "maker"
+   }
+  },
+  {
+   "sensor": "LiDAR",
+   "dark": {
+    "grade": "good",
+    "why": "Brings its own light",
+    "kind": "measured"
+   },
+   "glare": {
+    "grade": "fair",
+    "why": "Range is stated for bright sun. Direct low sun adds noise",
+    "kind": "maker"
+   },
+   "rain": {
+    "grade": "fair",
+    "why": "Score unchanged in one test, but wet roads and paint return little",
+    "kind": "measured"
+   },
+   "snow": {
+    "grade": "poor",
+    "why": "Range 30 to 65% left in very heavy snow (calculated), with false points near the car",
+    "kind": "measured"
+   },
+   "fog": {
+    "grade": "poor",
+    "why": "Score fell from 57 to 25 in dense fog",
+    "kind": "measured"
+   },
+   "dirt": {
+    "grade": "blind",
+    "why": "In a climate chamber snow covered the window completely",
+    "kind": "measured"
+   },
+   "heat": {
+    "grade": "good",
+    "why": "Up to 85 °C for E1R and HAP, only 55 °C for Mid-360",
+    "kind": "maker"
+   },
+   "cold": {
+    "grade": "good",
+    "why": "Down to -40 °C for E1R and HAP, -20 °C for Mid-360",
+    "kind": "maker"
+   }
+  },
+  {
+   "sensor": "ultrasonic",
+   "dark": {
+    "grade": "good",
+    "why": "Needs no light",
+    "kind": "estimate"
+   },
+   "glare": {
+    "grade": "good",
+    "why": "Doesn't notice it",
+    "kind": "estimate"
+   },
+   "rain": {
+    "grade": "fair",
+    "why": "Drops can read as an echo",
+    "kind": "estimate"
+   },
+   "snow": {
+    "grade": "poor",
+    "why": "Snow swallows the sound",
+    "kind": "estimate"
+   },
+   "fog": {
+    "grade": "good",
+    "why": "Only a few meters anyway",
+    "kind": "estimate"
+   },
+   "dirt": {
+    "grade": "poor",
+    "why": "Ice reads as a wall or as nothing",
+    "kind": "estimate"
+   },
+   "heat": {
+    "grade": "good",
+    "why": "Up to 60 °C",
+    "kind": "maker"
+   },
+   "cold": {
+    "grade": "poor",
+    "why": "Only down to -15 °C",
+    "kind": "maker"
+   }
+  },
+  {
+   "sensor": "thermal camera",
+   "dark": {
+    "grade": "good",
+    "why": "Its home ground: warm people and deer stand out",
+    "kind": "measured"
+   },
+   "glare": {
+    "grade": "good",
+    "why": "Headlights don't exist for it. A low sun only if it is in the picture",
+    "kind": "measured"
+   },
+   "rain": {
+    "grade": "fair",
+    "why": "Drops and wet surfaces flatten the picture",
+    "kind": "estimate"
+   },
+   "snow": {
+    "grade": "fair",
+    "why": "Flakes hide as much as from the eye, but warm against cold stands out",
+    "kind": "measured"
+   },
+   "fog": {
+    "grade": "fair",
+    "why": "Best camera in fog (0.90 against 0.47 at night), yet only about 15 m in the thickest",
+    "kind": "measured"
+   },
+   "dirt": {
+    "grade": "blind",
+    "why": "Water, ice and mud are walls for heat pictures",
+    "kind": "estimate"
+   },
+   "heat": {
+    "grade": "fair",
+    "why": "Less contrast when the road is as warm as a person",
+    "kind": "estimate"
+   },
+   "cold": {
+    "grade": "good",
+    "why": "Most contrast in the cold; the window needs a heater",
+    "kind": "estimate"
+   }
+  }
+ ],
+ "projects": [
+  {
+   "id": "weather-care",
+   "title": "Clean and check what is there",
+   "need": "minimum",
+   "gist": "Keep windshield and grille clear, and let WhiskersPilot say when a sensor sees nothing. Records only, warns only.",
+   "bom": [
+    {
+     "item": "Water-repellent for the windshield, soft snow brush, washer fluid for -30 °C",
+     "qty": 1,
+     "low": 15,
+     "expected": 25,
+     "high": 40,
+     "shop": "any car shop",
+     "basis": "estimate",
+     "link": ""
+    }
+   ],
+   "needs": [
+    "One night drive with low beams on above 20 mph, and one drive with snow on the road, driven by hand and recorded"
+   ],
+   "decided": [
+    "Nothing gets ordered until Bryan says so"
+   ],
+   "open": [
+    "At what loss of radar objects or lane lines should it warn? Needs the snow recording"
+   ],
+   "total": [
+    15,
+    25,
+    40
+   ]
+  },
+  {
+   "id": "weather-cameras",
+   "title": "Cameras behind glass",
+   "need": "sensible",
+   "gist": "The camera plan's steps C1 to C3: Jetson and three webcams. Shows and records, doesn't drive.",
+   "bom": [
+    {
+     "item": "Camera plan C3 complete: Jetson, three webcams, cables, mounts",
+     "qty": 1,
+     "low": 654,
+     "expected": 716,
+     "high": 1208,
+     "shop": "as in CAMERAS.md",
+     "basis": "camera plan",
+     "link": "https://github.com/adventure-gpt/openpilot/blob/whiskerspilot-cameras/docs/whiskerspilot/CAMERAS.md"
+    }
+   ],
+   "needs": [
+    "C1 must pass at night first"
+   ],
+   "decided": [
+    "No laptop in the car",
+    "No outside cameras before C3 works"
+   ],
+   "open": [
+    "Does the webcam see a car at 60 m at night?"
+   ],
+   "total": [
+    654,
+    716,
+    1208
+   ]
+  },
+  {
+   "id": "weather-thermal",
+   "title": "Heat camera ahead",
+   "need": "sensible",
+   "gist": "People and deer in the dark, beyond the low beams. A picture and a warning on the screen, no braking.",
+   "bom": [
+    {
+     "item": "Used 640 x 512 car thermal camera, IP67",
+     "qty": 1,
+     "low": 493,
+     "expected": 519,
+     "high": 1320,
+     "shop": "eBay",
+     "basis": "listing",
+     "link": "https://www.ebay.com/shop/vehicle-thermal-camera?_nkw=vehicle+thermal+camera"
+    },
+    {
+     "item": "Video converter to USB",
+     "qty": 1,
+     "low": 15,
+     "expected": 40,
+     "high": 158,
+     "shop": "any",
+     "basis": "estimate",
+     "link": ""
+    },
+    {
+     "item": "Holder, cable, fuse",
+     "qty": 1,
+     "low": 20,
+     "expected": 35,
+     "high": 80,
+     "shop": "any",
+     "basis": "estimate",
+     "link": ""
+    }
+   ],
+   "needs": [
+    "Jetson",
+    "A place in the grille beside the radar, not in front of it"
+   ],
+   "decided": [],
+   "open": [
+    "Which video output the used unit has",
+    "A free first look: borrow a heat camera for one evening"
+   ],
+   "total": [
+    528,
+    594,
+    1558
+   ]
+  },
+  {
+   "id": "weather-corner-radar",
+   "title": "Two radars at the front corners",
+   "need": "full",
+   "gist": "Crossing cars at junctions and cars cutting in, also in the dark and in fog. Records and warns only.",
+   "bom": [
+    {
+     "item": "Used Continental ARS 408-21",
+     "qty": 2,
+     "low": 574,
+     "expected": 775,
+     "high": 2500,
+     "shop": "eBay",
+     "basis": "listing",
+     "link": "https://www.ebay.com/itm/358535305156"
+    },
+    {
+     "item": "USB to CAN adapter with two ports, for these radars only",
+     "qty": 1,
+     "low": 80,
+     "expected": 100,
+     "high": 158,
+     "shop": "Waveshare and others",
+     "basis": "listing",
+     "link": "https://www.waveshare.com/usb-can-b.htm"
+    },
+    {
+     "item": "Holders, plugs, wire, fuse",
+     "qty": 1,
+     "low": 40,
+     "expected": 70,
+     "high": 150,
+     "shop": "any",
+     "basis": "estimate",
+     "link": ""
+    }
+   ],
+   "needs": [
+    "Jetson",
+    "Bumper cover off: do it together with the radar box",
+    "FCC number on each radar"
+   ],
+   "decided": [
+    "Never on the car's CAN"
+   ],
+   "open": [
+    "Does the bumper let it through?",
+    "Two radars beside the car's own: do they disturb each other?"
+   ],
+   "total": [
+    694,
+    945,
+    2808
+   ]
+  },
+  {
+   "id": "weather-lidar",
+   "title": "One LiDAR on the roof",
+   "need": "full",
+   "gist": "The exact shape of the road ahead: stopped trucks, parked cars, curbs, snowbanks. Records first.",
+   "bom": [
+    {
+     "item": "Livox HAP (TX)",
+     "qty": 1,
+     "low": 1599,
+     "expected": 1899,
+     "high": 2600,
+     "shop": "AIFitLab, eBay",
+     "basis": "listing",
+     "link": "https://aifitlab.com/products/livox-hap-tx"
+    },
+    {
+     "item": "Roof bar and holder",
+     "qty": 1,
+     "low": 60,
+     "expected": 120,
+     "high": 250,
+     "shop": "any",
+     "basis": "estimate",
+     "link": ""
+    },
+    {
+     "item": "Outdoor network cable, 12 V wire, fuse",
+     "qty": 1,
+     "low": 30,
+     "expected": 50,
+     "high": 100,
+     "shop": "any",
+     "basis": "estimate",
+     "link": ""
+    },
+    {
+     "item": "Water-repellent, spare window film",
+     "qty": 1,
+     "low": 10,
+     "expected": 15,
+     "high": 30,
+     "shop": "any",
+     "basis": "estimate",
+     "link": ""
+    }
+   ],
+   "needs": [
+    "Jetson's network socket",
+    "About 26 W for a moment at start, from the fuse block"
+   ],
+   "decided": [
+    "Own light, but no replacement for radar in fog and snow"
+   ],
+   "open": [
+    "Whether any shop has one in stock",
+    "A place where wipers don't reach: who cleans it while driving?"
+   ],
+   "total": [
+    1699,
+    2084,
+    2980
+   ]
+  },
+  {
+   "id": "weather-lane-gps",
+   "title": "Exact GPS with Road Memory",
+   "need": "later",
+   "gist": "Knows where the lane was before the snow, on roads already driven. An experiment.",
+   "bom": [
+    {
+     "item": "ZED-F9P board",
+     "qty": 1,
+     "low": 208,
+     "expected": 260,
+     "high": 260,
+     "shop": "SparkFun",
+     "basis": "listing",
+     "link": "https://www.sparkfun.com/sparkfun-gps-rtk-sma-breakout-zed-f9p-qwiic.html"
+    },
+    {
+     "item": "Roof antenna and cable",
+     "qty": 1,
+     "low": 50,
+     "expected": 70,
+     "high": 140,
+     "shop": "any",
+     "basis": "estimate",
+     "link": ""
+    }
+   ],
+   "needs": [
+    "A correction service, yearly price not found",
+    "Road Memory proven in the dry first"
+   ],
+   "decided": [
+    "Never the only reason to steer"
+   ],
+   "open": [
+    "Accuracy under trees"
+   ],
+   "total": [
+    258,
+    330,
+    400
+   ]
+  }
+ ],
+ "bundles": [
+  {
+   "name": "Minimum",
+   "projects": [
+    "weather-care"
+   ],
+   "total": [
+    15,
+    25,
+    40
+   ],
+   "gets": "Radar and cameras as they are, but clean, and a warning when one is blind"
+  },
+  {
+   "name": "Cameras only",
+   "projects": [
+    "weather-care",
+    "weather-cameras"
+   ],
+   "total": [
+    669,
+    741,
+    1248
+   ],
+   "gets": "Next lane and behind, by day; at night if C1 passes"
+  },
+  {
+   "name": "Sensible",
+   "projects": [
+    "weather-care",
+    "weather-cameras",
+    "weather-thermal"
+   ],
+   "total": [
+    1197,
+    1335,
+    2806
+   ],
+   "gets": "And people and deer in the dark"
+  },
+  {
+   "name": "+ radar",
+   "projects": [
+    "weather-care",
+    "weather-cameras",
+    "weather-thermal",
+    "weather-corner-radar"
+   ],
+   "total": [
+    1891,
+    2280,
+    5614
+   ],
+   "gets": "And crossing traffic, in the dark and fog"
+  },
+  {
+   "name": "Full, + LiDAR",
+   "projects": [
+    "weather-care",
+    "weather-cameras",
+    "weather-thermal",
+    "weather-corner-radar",
+    "weather-lidar"
+   ],
+   "total": [
+    3590,
+    4364,
+    8594
+   ],
+   "gets": "And exact shapes ahead, in the dark and light rain"
+  }
+ ],
+ "matrix": [
+  {
+   "project": "cameras",
+   "night": {
+    "grade": "unknown",
+    "text": "Biggest doubt. Test C1 decides"
+   },
+   "rain": {
+    "grade": "fair",
+    "text": "Behind glass dry, outside drops stay"
+   },
+   "snow": {
+    "grade": "poor",
+    "text": "Rear window and outside lenses get covered"
+   },
+   "fog": {
+    "grade": "fair",
+    "text": "Shorter view"
+   },
+   "heat": {
+    "grade": "unknown",
+    "text": "No rating for the webcam"
+   },
+   "power": {
+    "grade": "good",
+    "text": "About 1.5 W each"
+   },
+   "space": {
+    "grade": "good",
+    "text": "Small"
+   },
+   "order": {
+    "grade": "good",
+    "text": "First of all purchases for weather too"
+   }
+  },
+  {
+   "project": "radar",
+   "night": {
+    "grade": "good",
+    "text": "Keeps the factory braking in the dark"
+   },
+   "rain": {
+    "grade": "good",
+    "text": "Rain costs little"
+   },
+   "snow": {
+    "grade": "fair",
+    "text": "Needs a clear grille"
+   },
+   "fog": {
+    "grade": "good",
+    "text": "Fog doesn't stop it"
+   },
+   "heat": {
+    "grade": "none",
+    "text": "Box: to be checked"
+   },
+   "power": {
+    "grade": "good",
+    "text": "Small"
+   },
+   "space": {
+    "grade": "fair",
+    "text": "Behind the bumper"
+   },
+   "order": {
+    "grade": "good",
+    "text": "Do it together with corner radars, bumper off once"
+   }
+  },
+  {
+   "project": "compute",
+   "night": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "rain": {
+    "grade": "none",
+    "text": "Inside the car"
+   },
+   "snow": {
+    "grade": "none",
+    "text": "Melting snow from shoes: mount it raised"
+   },
+   "fog": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "heat": {
+    "grade": "unknown",
+    "text": "See the computer comparison"
+   },
+   "power": {
+    "grade": "good",
+    "text": "One network socket and one USB 2 socket stay free for sensors"
+   },
+   "space": {
+    "grade": "good",
+    "text": "Under the seat"
+   },
+   "order": {
+    "grade": "good",
+    "text": "Before any new sensor in the car"
+   }
+  },
+  {
+   "project": "storage",
+   "night": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "rain": {
+    "grade": "none",
+    "text": "Inside the car"
+   },
+   "snow": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "fog": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "heat": {
+    "grade": "unknown",
+    "text": "See the computer comparison"
+   },
+   "power": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "space": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "order": {
+    "grade": "good",
+    "text": "A LiDAR adds roughly 10 to 23 GB an hour (estimate)"
+   }
+  },
+  {
+   "project": "steering",
+   "night": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "rain": {
+    "grade": "fair",
+    "text": "Less grip: more motor strength doesn't help"
+   },
+   "snow": {
+    "grade": "poor",
+    "text": "The tires are the limit, not the motor"
+   },
+   "fog": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "heat": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "power": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "space": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "order": {
+    "grade": "good",
+    "text": "No contact with sensors"
+   }
+  },
+  {
+   "project": "panda",
+   "night": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "rain": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "snow": {
+    "grade": "fair",
+    "text": "Steering while braking needs care without grip"
+   },
+   "fog": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "heat": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "power": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "space": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "order": {
+    "grade": "good",
+    "text": "New sensors never touch it"
+   }
+  },
+  {
+   "project": "board",
+   "night": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "rain": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "snow": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "fog": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "heat": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "power": {
+    "grade": "fair",
+    "text": "About 30 W more for LiDAR and thermal, from the fuse block"
+   },
+   "space": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "order": {
+    "grade": "good",
+    "text": "Later"
+   }
+  },
+  {
+   "project": "weather-care",
+   "night": {
+    "grade": "fair",
+    "text": "Knows the dark, can't see through it"
+   },
+   "rain": {
+    "grade": "good",
+    "text": "Clean glass"
+   },
+   "snow": {
+    "grade": "good",
+    "text": "Says when a sensor is covered"
+   },
+   "fog": {
+    "grade": "none",
+    "text": "Nothing to clean"
+   },
+   "heat": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "power": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "space": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "order": {
+    "grade": "good",
+    "text": "Free, now"
+   }
+  },
+  {
+   "project": "weather-thermal",
+   "night": {
+    "grade": "good",
+    "text": "The reason to have it"
+   },
+   "rain": {
+    "grade": "fair",
+    "text": "Flatter picture"
+   },
+   "snow": {
+    "grade": "fair",
+    "text": "Warm against cold helps, a covered lens ends it"
+   },
+   "fog": {
+    "grade": "fair",
+    "text": "Best of the cameras"
+   },
+   "heat": {
+    "grade": "fair",
+    "text": "Less contrast"
+   },
+   "power": {
+    "grade": "good",
+    "text": "A few watts"
+   },
+   "space": {
+    "grade": "fair",
+    "text": "Outside only, beside the radar"
+   },
+   "order": {
+    "grade": "fair",
+    "text": "After the Jetson"
+   }
+  },
+  {
+   "project": "weather-corner-radar",
+   "night": {
+    "grade": "good",
+    "text": "Needs no light"
+   },
+   "rain": {
+    "grade": "good",
+    "text": "Little loss"
+   },
+   "snow": {
+    "grade": "fair",
+    "text": "Covered bumper corners blind it"
+   },
+   "fog": {
+    "grade": "good",
+    "text": "Little loss"
+   },
+   "heat": {
+    "grade": "good",
+    "text": "Car standard"
+   },
+   "power": {
+    "grade": "good",
+    "text": "About 7 W each"
+   },
+   "space": {
+    "grade": "fair",
+    "text": "Behind the bumper corners"
+   },
+   "order": {
+    "grade": "fair",
+    "text": "With the bumper off for the radar box"
+   }
+  },
+  {
+   "project": "weather-lidar",
+   "night": {
+    "grade": "good",
+    "text": "Own light"
+   },
+   "rain": {
+    "grade": "fair",
+    "text": "Loses range"
+   },
+   "snow": {
+    "grade": "poor",
+    "text": "False points, covered window"
+   },
+   "fog": {
+    "grade": "poor",
+    "text": "Less than half its score in dense fog"
+   },
+   "heat": {
+    "grade": "good",
+    "text": "Up to 85 °C"
+   },
+   "power": {
+    "grade": "good",
+    "text": "12 W, 26 W at start"
+   },
+   "space": {
+    "grade": "poor",
+    "text": "On the roof, visible"
+   },
+   "order": {
+    "grade": "poor",
+    "text": "Last"
+   }
+  },
+  {
+   "project": "weather-lane-gps",
+   "night": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "rain": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "snow": {
+    "grade": "fair",
+    "text": "Only on roads recorded before"
+   },
+   "fog": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "heat": {
+    "grade": "none",
+    "text": "Doesn't matter"
+   },
+   "power": {
+    "grade": "good",
+    "text": "About 1 W (estimate)"
+   },
+   "space": {
+    "grade": "good",
+    "text": "Small antenna"
+   },
+   "order": {
+    "grade": "fair",
+    "text": "After Road Memory works"
+   }
+  }
+ ],
+ "mitigations": [
+  "Brush snow off the grille's middle and the windshield in front of the 3X before driving off: free, and it helps the two sensors that do the work",
+  "Water-repellent on the windshield and on any outside window (about $10 to $25)",
+  "Warm air on the windshield. The 3X's place clears first when the defroster runs",
+  "A warning when a sensor goes blind: no radar objects for minutes while the camera sees cars, or lane lines unsure on a road known to have them. Software only, to be built",
+  "Heated window for anything outside: a USB lens warmer costs about $20, but isn't made for outdoors. Finished ones are inside car-grade cameras (up to 4 W)",
+  "Mount outside sensors vertical and high. In the climate chamber tilted windows were covered sooner",
+  "A washer jet for LiDAR or thermal, from the car's own washer pump. No finished kit with a price found",
+  "Low beams on: four times as much light on the road for the 3X's camera in our own night drive"
+ ],
+ "unchecked": [
+  "Nothing here was tried on this car. Our recordings hold 83 minutes of rain by day above 20 mph, no snow, no fog that I know of, and under 2 minutes in the dark above 20 mph",
+  "The radar's object reports were switched on after the rain: never recorded in rain, snow or fog here",
+  "Shop prices mostly come from search results of 2026-12-30: many shops refused to be read automatically. No shipping, tax or import duty included",
+  "FCC approval of imported or used radars. Every one has to be looked up by its number before a purchase",
+  "Whether sensors on the roof or behind the bumper matter for inspection or insurance"
+ ]
+}
