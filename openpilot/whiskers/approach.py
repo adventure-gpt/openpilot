@@ -209,6 +209,8 @@ UNPROVEN = 1.5           # m/s^2, World.firm until then
 PROVEN = (1.5, 4.0)      # m/s^2 that the car has slowed down with. More looks like wheels that lock
 PROVEN_TIME = 0.5        # s without a break
 PROVEN_FOR = 900.0       # s that it counts
+# and not for more than that: after one stop with 1.54 the next one on snow was planned with 2.36 of the road's 2.5, and with 2.0 of grip it ended on the line
+PROVEN_MORE = 0.15       # m/s^2 more than the road has shown
 GRIP_MISSING = 0.6       # m/s^2 less in the last 0.3 s than was asked for all of the 0.7 s before. On a dry road the brakes were up to 0.52 short...
 GRIP_AT_MOST = 1.6       # m/s^2, ...and still gave this much there: 1.66 of 2.19, 1.74 of 2.24. More than this is enough for our stops
 GRIP_FRAMES = 20, 6
@@ -1153,8 +1155,10 @@ class PlannerApproach:
     self.lights = SeenLights()
     self.braking = SourcesBraking(dt, late=not ours or has_camera_objects(CP))
     self.weather = Slippery(dt)       # wipers on and near freezing
-    self.gripped = 0.0                # s in a row that the car slows down with PROVEN
+    self.slowed: deque = deque(maxlen=round(PROVEN_TIME / dt))  # m/s^2 that the car has slowed down with lately
+    self.shown = 0.0                  # m/s^2, the most that it kept up for PROVEN_TIME
     self.proven_for = 0.0             # s that this still counts as the road's grip
+    self.grip: float | None = None    # m/s^2 that a stop may count on, for slowdowns.py. inf where nothing speaks against the road
 
   @property
   def enabled(self) -> bool:
@@ -1185,7 +1189,7 @@ class PlannerApproach:
 
   def _failed(self) -> None:
     cloudlog.exception("the approach rule failed, and is off for this drive")
-    self.rule = None
+    self.rule = self.grip = None
 
   def reset(self, sm) -> None:
     if self.rule is None:
@@ -1242,9 +1246,17 @@ class PlannerApproach:
       freezing = state.outsideTempValid and state.outsideTemp <= FREEZING
     else:
       freezing = False
-    self.gripped = self.gripped + self.dt if v > GRIP_ABOVE and PROVEN[0] <= -CS.aEgo <= PROVEN[1] else 0.0
-    self.proven_for = PROVEN_FOR if self.gripped >= PROVEN_TIME else max(self.proven_for - self.dt, 0.0)
-    gentle = driving_mode.STOPPING[0].firm if slippery else UNPROVEN if freezing and self.proven_for <= 0.0 else math.inf
+    if v > GRIP_ABOVE and PROVEN[0] <= -CS.aEgo <= PROVEN[1]:
+      self.slowed.append(-CS.aEgo)
+    else:
+      self.slowed.clear()
+    if len(self.slowed) == self.slowed.maxlen:
+      self.proven_for, self.shown = PROVEN_FOR, max(self.shown, min(self.slowed))
+    else:
+      self.proven_for = max(self.proven_for - self.dt, 0.0)
+      self.shown = self.shown if self.proven_for > 0.0 else 0.0
+    gentle = driving_mode.STOPPING[0].firm if slippery else max(UNPROVEN, self.shown + PROVEN_MORE) if freezing else math.inf
+    self.grip = gentle
     return World(
       v=v, a_model=model.action.desiredAcceleration, v_set=v_set, x=x, speeds=speeds, yaw_rates=yaw_rates, roll=sm['vehicleParameters'].roll,
       leads=tuple((lead.dRel, lead.vLead) for lead in (radar.leadOne, radar.leadTwo) if lead.present),
