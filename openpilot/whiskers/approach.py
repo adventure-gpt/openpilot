@@ -61,6 +61,9 @@ BEND_REACH = 8.0         # m either side of the map's bend
 # a bend farther ahead, and leaning the wrong way takes little. In full, it braked by 1.3 m/s^2 for a bend that took 2.2 sideways without any braking
 BANK_FROM = np.interp(T, [1.0, 3.0], [1.0, 0.0])
 BANK_SHARE = (0.92, 1.25)
+# The more in wide bends is there because they are banked. Farther ahead that is a guess, and where the car is it is measured: on a flat ramp of 300 m the
+# guess kept the steering above 0.9 of its power for 5 s at 61 mph, 0.2 m from the line. This much of the guess still counts there
+WIDE_HERE = 0.0
 # a little too fast is worth a little braking: m/s^2 at most, by the speed as a share of what the bend allows
 CURVE_WORTH = ((1.07, 1.15, 1.3), (0.4, 0.8, 1.5))
 CURVE_MARGIN = 1.0       # m/s too fast for a bend is no reason to brake in it
@@ -665,7 +668,9 @@ class Approach:
       both = size + BEND_FROM * (np.maximum(both, 0.8 * size) - size)
       curvature = np.where(known & (bend > 0.0), np.sign(curvature) * both, curvature)
       lateral = np.where(known, np.where(bend > 0.0, LATERAL_MAP, LATERAL_NO_BEND), LATERAL)
-    lateral = lateral + (0.0 if w.slippery else np.interp(1.0 / np.maximum(np.abs(curvature), 1e-5), *WIDE)) - less
+    if not w.slippery:
+      lateral = lateral + np.interp(1.0 / np.maximum(np.abs(curvature), 1e-5), *WIDE) * (1.0 - BANK_FROM * (1.0 - WIDE_HERE))
+    lateral = lateral - less
     banked = np.clip(lateral + np.sign(curvature) * ACCELERATION_DUE_TO_GRAVITY * w.roll * BANK_FROM, BANK_SHARE[0] * lateral, BANK_SHARE[1] * lateral)
     banked = np.minimum(banked, MOST_LATERAL)
     return np.maximum(np.sqrt(banked / np.maximum(np.abs(curvature), 1e-5)), CURVE_MIN)

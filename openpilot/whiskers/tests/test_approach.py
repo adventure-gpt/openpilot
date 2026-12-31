@@ -281,6 +281,17 @@ class TestSlower(unittest.TestCase):
       for _ in range(100):
         assert rule.cap(bend(16.0, radius, 40.0), 0.3) == 0.3, radius
 
+  def test_a_wide_bend_that_is_not_banked(self):
+    """More sideways in wide bends is for their bank. Where the car is, the bank is measured"""
+    def speeds(radius: float, roll: float, **kwargs) -> np.ndarray:
+      return Approach._curve_speeds(world(27.0, yaw_rates=np.full(len(T), 27.0 / radius), roll=roll, **kwargs))
+    here, ahead = T <= 1.0, T >= 3.0
+    flat, banked = speeds(300.0, 0.0), speeds(300.0, 0.06)
+    assert flat[here].max() ** 2 / 300.0 < 1.95 and banked[here].min() ** 2 / 300.0 > 2.3
+    np.testing.assert_allclose(flat[ahead], banked[ahead])  # not known yet
+    assert (flat[ahead] > speeds(300.0, 0.0, slippery=True)[ahead] + 1.0).all()
+    np.testing.assert_allclose(speeds(100.0, 0.0), speeds(100.0, 0.0, slippery=True))
+
   def test_only_ever_slower(self):
     rng = np.random.default_rng(0)
     rule = Approach(Settings(), DT_MDL)
