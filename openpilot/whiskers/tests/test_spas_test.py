@@ -20,6 +20,7 @@ class Car:
     self.cs = SimpleNamespace(gearShifter="park", standstill=True, vEgo=0.0, brakePressed=True, parkingBrake=True, seatbeltUnlatched=False, doorOpen=False,
                               steeringPressed=False, canValid=True, steerFaultTemporary=False, steerFaultPermanent=False, steeringTorqueEps=0.0)
     self.enabled = self.quiet = False
+    self.tuples = False  # the card hands (address, dat, src) tuples, not objects
     self.panda = libsafety_py.libsafety
     self.panda.set_safety_hooks(CarParams.SafetyModel.hyundai, param)
     self.panda.init_tests()
@@ -42,6 +43,8 @@ class Car:
       can += [self.rx(SAS11, bytes([raw & 0xFF, raw >> 8, 0, 7, 0])), self.rx(0x367, bytes([0, 0, 0, 0, 0x80 | self.gear, 0, 0, 0]))]
       can.append(self.rx(MDPS11, bytes([(self.stat & 1) << 7 | self.lamp, 0x30 | self.stat >> 1, 0x40, 0, 0, 0, 0, 5])))
     self.rx(0x386, bytes(8))
+    if self.tuples:
+      can = [(m.address, m.dat, m.src) for m in can]
     self.panda.safety_a.state.brake_pressed = self.panda.safety_b.state.brake_pressed = self.panda_brake and self.cs.brakePressed
     self.panda.set_controls_allowed(self.enabled)
     for m in self.test.update(self.cs, can, self.enabled):
@@ -123,6 +126,15 @@ class TestSpasTest(OpenpilotTestCase):
     n = len(car.sent)
     car.run(10)
     assert len(car.sent) == n
+
+  def test_tuples_from_the_card(self):
+    # 2026-12-30: the first car run crashed because read() took card's (address, dat, src) tuples for objects
+    car = Car(lambda state: {2: 2, 3: 3, 4: 4, 5: 5}.get(state, 1))
+    car.tuples = True
+    car.run(40)
+    assert car.saved["end"] == "done" and car.refused == 0
+    assert states(car) == [0, 1, 2, 3, 4, 5, 7]
+    assert {m.dat[1:3] for m in car.sent} == {bytes([0xC4, 0xFF])}
 
   def test_reaction_goes_through_the_handshake_with_the_same_angle(self):
     car = Car(lambda state: {2: 2, 3: 3, 4: 4, 5: 5}.get(state, 1)).run(40)

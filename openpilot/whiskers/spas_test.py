@@ -93,15 +93,20 @@ class SpasTest:
     for address in self.silence:
       self.silence[address] += 1
     for m in can:
-      if m.address == MDPS11 and m.src == 0 and len(m.dat) == 8:
-        v = int.from_bytes(m.dat, "little")
+      # The card's can list holds (address, dat, src) tuples; tests may pass CanData-like objects.
+      if isinstance(m, tuple):
+        address, dat, src = m
+      else:
+        address, dat, src = m.address, m.dat, m.src
+      if address == MDPS11 and src == 0 and len(dat) == 8:
+        v = int.from_bytes(dat, "little")
         self.eps = {"stat": v >> 7 & 0xF, "spasFunc": v >> 57 & 1, "lkasFunc": v >> 58 & 1, "currMode": v >> 59 & 3, "warningLight": v & 3}
         self.silence[MDPS11] = 0
-      elif m.address == SAS11 and m.src == 0 and len(m.dat) >= 2:
-        self.angle = int.from_bytes(m.dat[:2], "little", signed=True) / 10
+      elif address == SAS11 and src == 0 and len(dat) >= 2:
+        self.angle = int.from_bytes(dat[:2], "little", signed=True) / 10
         self.silence[SAS11] = 0
-      elif m.address == SPAS11 and self.phases:
-        key = {SENT: "sent", BLOCKED: "blocked"}.get(m.src, "fromOthers")
+      elif address == SPAS11 and self.phases:
+        key = {SENT: "sent", BLOCKED: "blocked"}.get(src, "fromOthers")
         self.phases[-1][key] += 1
 
   def lost(self, CS, enabled: bool) -> list[str]:
