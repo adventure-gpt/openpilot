@@ -87,6 +87,20 @@ class TestBendSpeed(OpenpilotTestCase):
       assert min(inside, default=0.0) > -0.75, (radius, min(inside, default=0.0))
       assert min(drive.speeds(-drive.length, 0)) > min(speed, math.sqrt(HOLDS * radius)) - 1.5, (radius, min(drive.speeds(-drive.length, 0)))
 
+  def test_all_of_it_in_a_bend_that_is_tighter_than_on_the_map(self):
+    """0000003d, 3:51: 49 m where the map has 56, and the steering was at its limit. A little too fast there is no reason to brake less"""
+    def hardest(share: float) -> float:
+      drive, source = Drive(radius=56.0, speed=11.8), BendSpeed(car_params(), DT_MDL)
+      drive.x = drive.at - 30.0
+      while drive.x < drive.at + 14.0:
+        drive.v, drive.a = 11.8, 0.0  # as a car that doesn't slow down
+        drive.step(source)
+        if drive.x > drive.at:
+          drive.radius = 56.0 / share  # what the model has, on the same map
+          drive.drawn = lambda d: 56.0
+      return min(wish for d, *_, wish in drive.log if d < -4.0 and wish is not None)
+    assert hardest(1.15) < -1.0 and hardest(1.0) < -1.0 and hardest(0.8) > -0.85, [hardest(share) for share in (1.15, 1.0, 0.8)]
+
   def test_as_tight_as_the_map_has_it(self):
     """Where the model has the bend too, the car still comes down to what the steering holds"""
     drive = Drive(radius=60.0, speed=16.0, share=0.9)

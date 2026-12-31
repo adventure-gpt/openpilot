@@ -11,7 +11,8 @@ with 29 of 41, 100 m ahead. So on 2026-12-29 the car went into such bends with 3
 * It can only make the plan slower, never by more than HARDEST.
 * Once the car is in the bend the model's path counts, not the map's radius: there the model has it about right. The map had 58 m for a bend
   of 84 to 110 m, and the car was braked with 1.1 m/s^2 in the middle of it for 25 mph.
-* And there a little too fast is worth a little braking: 3 mph too fast in a bend of 100 m took 1.1 m/s^2 as well, and the driver pressed the gas.
+* And where the model has less of a bend there than the map, a little too fast is worth a little braking: 3 mph too fast in one of 100 m took 1.1 m/s^2 as
+  well, and the driver pressed the gas. Where it has as much or more the car needs all of it: in one of 49 m, 56 on the map, the steering was at its limit.
 """
 from __future__ import annotations
 
@@ -37,7 +38,8 @@ TIGHTEST = (0.35, 25.0)  # of the bend's length, and m at most, from its start: 
 IN_BEND = 8.0            # m into the bend, until there the model's radius takes over from the map's. Not before it: there the model often has half of it...
 MORE = 1.2               # ...with this much more bend than the model has, as it still has a little less than is driven...
 WIDEST = 0.5             # ...and never less than this share of the map's
-OVER = ((1.05, 1.2), (0.5, 1.1))  # m/s^2 at most in the bend, by the speed as a share of what it allows
+OVER = ((1.05, 1.2), (0.5, 1.1))  # m/s^2 at most in the bend, by the speed as a share of what it allows...
+LESS = (0.85, 1.0)       # ...while the model has only this share of the map's bend: all of that, and nothing
 SLOWEST = 7.0            # m/s
 MIN_OVER = 1.0           # m/s too fast is no reason to brake
 START = 0.35             # m/s^2, begin when slowing down in time takes this much
@@ -122,7 +124,7 @@ class BendSpeed:
         continue
       most = float(np.interp(share, AGREES, HARDEST))
       if bend.start < self.odometer:
-        most = min(most, float(np.interp(v_ego / speed, *OVER)))
+        most = float(np.interp(share, LESS, (min(most, float(np.interp(v_ego / speed, *OVER))), most)))
       want = -min(need, most) if need > 0 else min((speed - v_ego) * 0.6, OUT)
       if wanted is None or want < wanted:
         wanted, self.active, self.speed = want, bend, speed
