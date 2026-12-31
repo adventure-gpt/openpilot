@@ -13,7 +13,7 @@ By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): th
   if the old limit is back within RETURN_SECONDS: at a crossing the map can take another road for the car's. A higher limit never lowers it either: who
   drives 79 where 55 is allowed doesn't want 70 because it is 65 now.
 * When WhiskersPilot is turned on, the limit of here counts, not the next one. A speed taken with Set is the driver's own above the limit, and BELOW_LIMIT
-  or more under it: the limit is only offered then. Closer below it, or where Set gives the lowest speed there is because the car is slower, the limit is
+  or more under it: the limit is only offered then. Closer below it, or where Set gives the lowest speed there is to a car that is only starting, the limit is
   taken. In 9.9 hours of drives the driver pressed + up to the limit or more after all eight such starts, and left alone the one that was 13 mph below.
   A speed set with + or - just before the limit is known is their own, as at the end of a ramp: from 30 to 80, and the map would have made it 75 after
   0.4 s, or up to JUST_BEFORE before the map shows a higher one, whose sign they have seen by then. One set longer ago, where the map knows no limit,
@@ -57,6 +57,7 @@ AHEAD_SECONDS = 8.0      # before the next limit. In the recorded drives often a
 SEEN_SECONDS = 0.5       # offered for this long when the button goes down: a press that was already on its way means what it always did
 LEAST = {True: 5, False: 3}  # by metric: a set speed this close is left alone
 JUST_SET = 2 * CV.MPH_TO_KPH         # a set speed this close to the car's as it is turned on comes from Set. Resume brings back an old one
+STARTING = 10 * CV.MPH_TO_KPH        # slower than this, the car is starting, and the lowest set speed is only what Set gives. Faster, it may be snow
 JUST_SET_SECONDS = 3.0               # that it may take until the limit is known, also after a press of + or -
 JUST_BEFORE = 2.0                    # s before the map shows a higher limit: the driver has seen the sign first, and what they set was for it
 TURNING_ON = 0.2                     # s in which the set speed changes because it is turned on, not for a button
@@ -246,7 +247,7 @@ class LimitPress:
     # Set takes the car's speed, or the lowest one there is, Resume the old one
     by_set = self.on_for < math.inf and (abs(set_speed - self.v_on) < JUST_SET or set_speed != self.old_speed or set_speed <= V_CRUISE_INITIAL)
     now = round(set_speed / unit)
-    lowest = by_set and self.pressed == math.inf and set_speed <= V_CRUISE_INITIAL and self.v_on < set_speed - JUST_SET
+    lowest = by_set and self.pressed == math.inf and set_speed <= V_CRUISE_INITIAL and self.v_on < STARTING
     chose = by_set and not lowest and not 0 <= limit - now < BELOW_LIMIT[metric]
     just_set = self.auto and min(self.pressed, self.on_for if chose else math.inf) < JUST_SET_SECONDS
     if just_set:

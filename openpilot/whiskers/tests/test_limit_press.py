@@ -655,10 +655,12 @@ class TestByItself(OpenpilotTestCase):
     drive.press(DOWN)
     self.assertEqual(drive.speed, 25, "Set takes the speed of now, or the lowest one")
     drive.go(3.0)
-    self.assertEqual(drive.speed, 50, "and the lowest one is nobody's choice")
+    self.assertEqual((drive.speed, drive.offer), (25, 50), "rolling at 20 mph where 45 is allowed, maybe in snow: only offered")
+    drive.press(UP)
+    self.assertEqual(drive.speed, 50)
 
   def test_set_below_the_limit_stays(self):
-    for limit, v, speed in ((45, 25, 25), (50, 30, 30), (55, 40, 40), (65, 45, 45), (40, 30, 30)):
+    for limit, v, speed in ((45, 25, 25), (45, 12, 25), (45, 18, 25), (55, 20, 25), (50, 30, 30), (55, 40, 40), (65, 45, 45), (40, 30, 30)):
       for last in (0, 25, 40, 70):  # whatever was set before
         d = Drive(choice=0, over=5)
         d.limit, d.v = limit, v * MPH
@@ -670,7 +672,7 @@ class TestByItself(OpenpilotTestCase):
         self.assertEqual(d.speed, speed)
 
   def test_set_near_the_limit_or_at_the_lowest_speed_follows_it(self):
-    for limit, v, speed in ((35, 0, 25), (30, 21, 25), (45, 12, 25), (40, 35, 35), (65, 57, 57), (35, 33, 33)):
+    for limit, v, speed in ((35, 0, 25), (45, 0, 25), (45, 8, 25), (30, 21, 25), (30, 14, 25), (40, 35, 35), (65, 57, 57), (35, 33, 33)):
       d = Drive(choice=0, over=5)
       d.limit, d.v = limit, v * MPH
       d.go(3.0, enabled=False)
