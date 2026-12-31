@@ -85,7 +85,7 @@ class StartBehind:
     if self.moves_for > LEAD_FOR and room > ROOM:
       wanted = min(usual_most, cruise, max(lead.aLeadK, 0.0) + LEAD_PULLS, faster)
       extra = max(min(most, cruise, pulls + LEAD_PULLS, GAIN * faster) - wanted, 0.0)
-      wanted += extra * float(np.interp(room, [ROOM, EXTRA_ROOM], [0.0, 1.0]) * np.interp(v_ego, EXTRA_BP, [1.0, 0.0]))
+      wanted += 0.0 * extra * float(np.interp(room, [ROOM, EXTRA_ROOM], [0.0, 1.0]) * np.interp(v_ego, EXTRA_BP, [1.0, 0.0]))
     if self.lets_go:
       wanted = max(wanted, min(MOVES_US, most, cruise))
     last = max(planned, 0.0) if self.out is None else self.out
