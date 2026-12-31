@@ -105,8 +105,8 @@ FEATURES: tuple[Feature, ...] = (
     "You steer, brake for other cars, and press the gas if it slows down too much or too early."),
     default=True, next_drive=True),
   Feature("WhiskersTryTurns", Place.DRIVING, tr_noop("Try Tight Turns"), tr_noop(
-    "Turns at corners on your route when you signal that way, as far as the steering can. It always waits for your gas: hold it for about two seconds once the " +
-    "way is clear, and it tries the turn. A tap only moves the car up, and the brake calls the turn off. It can't see oncoming cars, bicycles or " +
+    "Turns at corners on your route when you signal that way, as far as the steering can. It always waits for your gas: hold it for about two seconds once " +
+    "the way is clear, and it tries the turn. A tap only moves the car up, and the brake calls the turn off. It can't see oncoming cars, bicycles or " +
     "people for you: look first, and be ready to brake and steer. Your signal doesn't pause the steering there. " +
     "Needs a destination, the map on this device and the driving model for routes."), next_drive=True),
   Feature("WhiskersBendSpeed", Place.DRIVING, tr_noop("Slow Down Before Tight Bends"), tr_noop(
