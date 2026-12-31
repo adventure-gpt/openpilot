@@ -1631,7 +1631,11 @@ class TestPlanner(OpenpilotTestCase):  # with settings of its own: tests that ru
     assert firm(planner, sm, -0.6, slowing=6.0, seconds=3.0) == approach.UNPROVEN, "wheels that lock"
     assert firm(planner, sm, -0.6, slowing=1.7, seconds=0.3) == approach.UNPROVEN
     assert firm(planner, sm, -0.6) == approach.UNPROVEN
-    assert firm(planner, sm, -0.6, slowing=1.7, seconds=0.7) == usual
+    assert abs(firm(planner, sm, -0.6, slowing=1.54, seconds=0.7) - 1.69) < 1e-3, "no more than the road has shown, and a little"
+    assert abs(firm(planner, sm, -0.6, seconds=60.0) - 1.69) < 1e-3
+    assert abs(firm(planner, sm, -0.6, slowing=1.6, seconds=0.7) - 1.75) < 1e-3
+    assert firm(planner, sm, 5.0) == usual, "not freezing"
+    assert firm(planner, sm, -0.6, slowing=2.0, seconds=0.7) == usual
     assert firm(planner, sm, -0.6, seconds=60.0) == usual
     assert firm(planner, sm, -0.6, seconds=approach.PROVEN_FOR) == approach.UNPROVEN, "that was a while ago"
 
