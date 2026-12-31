@@ -84,6 +84,7 @@ function route() {
   at = read();
   const samePage = before.page === at.page && before.words === at.words;
   if (!samePage) { all = allOthers = false; $("list").scrollTop = 0; if (at.page !== "search") $("search").q.value = ""; }
+  else if (at.page === "hardware" && before.kind !== at.kind) $("list").scrollTop = 0;
   if (at.page === "search" && !samePage) search();
   if (at.page === "plans") loadPlans();
   if (at.page === "improvements") loadBetter();

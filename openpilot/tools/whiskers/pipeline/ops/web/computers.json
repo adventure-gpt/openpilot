@@ -1,0 +1,2563 @@
+{
+ "asof": "2026-12-30",
+ "tiers": [
+  {
+   "id": "free",
+   "title": "$0: test first",
+   "text": "Replay the big model over recorded drives, night and rain included. If it isn't better, only signs and cameras justify a box."
+  },
+  {
+   "id": "cheap",
+   "title": "Cheapest useful: about $35",
+   "text": "A USB case for your 1 TB disk: storage, no computing. Nothing under about $450 runs the big model in time, is sold today, and can stay in the car. Only worth it if the Jetson is far off."
+  },
+  {
+   "id": "sweet",
+   "title": "Sweet spot: about $455",
+   "text": "Jetson Orin Nano Super kit with your own disk inside. The first real buy. The only one that is measured, in stock, and takes cameras too."
+  },
+  {
+   "id": "more",
+   "title": "Tougher body: about $800 to $1,800",
+   "text": "The same chip in a Seeed box, if the kit fails in frost or heat: Super J3011, about $825, rated -10 to 60 °C, or the sealed Industrial J3011, about $1,055, rated -20 to 60 °C. The software and the disk move over. Your own disk is rated from 0 °C, so a start in frost would also need another disk."
+  },
+  {
+   "id": "nolimit",
+   "title": "No limit: $1,700 and up",
+   "text": "Orin NX with car-camera sockets and sealed cameras all around. A faster computer alone adds little: today's largest model already fits in time."
+  }
+ ],
+ "options": [
+  {
+   "id": "home",
+   "name": "Tests at home on recorded drives",
+   "tier": "free",
+   "price": [
+    0,
+    0,
+    0
+   ],
+   "priceNote": "Uses the laptop with an RTX 4070 that is already here.",
+   "priceDate": "2026-12-30",
+   "url": "https://github.com/zoompilot/jetlink",
+   "model": {
+    "ms": 22.4,
+    "kind": "measured",
+    "text": "22.4 ms typical, 27.0 ms for 99 of 100, model only, on our RTX 4070 laptop. The route model: 25.8 and 33.4 ms"
+   },
+   "detector": "Not measured",
+   "cameras": "Recorded drives only",
+   "cameraCount": 0,
+   "nvme": "Not needed",
+   "watts": null,
+   "heat": "Stays indoors",
+   "available": "in stock",
+   "availableNote": "Ready now",
+   "link": "None",
+   "power": "Mains",
+   "sleep": "Not needed",
+   "size": "Nothing in the car",
+   "weather": "Recorded drives at night and in rain can be replayed, if we have enough of them",
+   "verdict": "first pick",
+   "why": "It shows whether the big model drives better before any money is spent.",
+   "good": [
+    "Free",
+    "Can compare night and rain drives with today's model"
+   ],
+   "bad": [
+    "Doesn't show the cable or the 3X under load"
+   ],
+   "unchecked": [
+    "How many recorded drives have rain, snow or night in them"
+   ]
+  },
+  {
+   "id": "iphone18",
+   "name": "iPhone 18 Pro, if you already have one",
+   "tier": "free",
+   "price": [
+    0,
+    0,
+    40
+   ],
+   "priceNote": "Only if the phone is already yours. The high price is a powered hub (estimate).",
+   "priceDate": "2026-12-30",
+   "url": "https://github.com/zoompilot/jetlink/blob/main/docs/backends.md",
+   "model": {
+    "ms": 14,
+    "kind": "measured",
+    "text": "14 ms, measured in the phone by JetLink"
+   },
+   "detector": "Not looked up",
+   "cameras": "No",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "Apple: use at 0 to 35 °C, store at -20 to 45 °C, don't leave it in a car",
+   "available": "in stock",
+   "availableNote": "Which phone you have isn't known here",
+   "link": "USB cable to the 3X, JetLink app",
+   "power": "Own battery. Charging it through the 3X can restart the 3X",
+   "sleep": "Leaves with you",
+   "size": "A phone",
+   "weather": "It leaves the car with you, so parked cold and heat don't matter. Sun on it while driving does",
+   "verdict": "possible",
+   "why": "The fastest time measured, but the app must stay open and your phone is busy.",
+   "good": [
+    "Fastest measured",
+    "No box in the car"
+   ],
+   "bad": [
+    "App must stay open",
+    "No cameras, no disk"
+   ],
+   "unchecked": [
+    "Long drives, heat and charging"
+   ]
+  },
+  {
+   "id": "x3",
+   "name": "Nothing added: the 3X alone",
+   "tier": "free",
+   "price": [
+    0,
+    0,
+    0
+   ],
+   "priceNote": "What drives today.",
+   "priceDate": "2026-12-30",
+   "url": "",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "The big model is too large for its chip. It drives on the small model"
+   },
+   "detector": "The sign camera already shares its chip",
+   "cameras": "Its own three",
+   "cameraCount": 3,
+   "nvme": "Only from outside, in a USB case",
+   "watts": null,
+   "heat": "Already in the car",
+   "available": "in stock",
+   "availableNote": "In the car",
+   "link": "None",
+   "power": "As today",
+   "sleep": "As today",
+   "size": "As today",
+   "weather": "As today",
+   "verdict": "good",
+   "why": "The fallback with every other option, whenever a box is cold, hot or unplugged.",
+   "good": [
+    "Works today"
+   ],
+   "bad": [
+    "No room for more cameras or larger models"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "cloud",
+   "name": "A computer in the cloud",
+   "tier": "free",
+   "price": null,
+   "priceNote": "Not priced, because it can't work.",
+   "priceDate": null,
+   "url": "",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Mobile data is too slow and drops out. The answer has to be there in 46 ms, every time"
+   },
+   "detector": "Not for driving",
+   "cameras": "No",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "Indoors",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "Cellular",
+   "power": "None",
+   "sleep": "None",
+   "size": "None",
+   "weather": "Rain and dead spots make the link worse",
+   "verdict": "no",
+   "why": "A lost signal would mean a lost model. Fine for training, never for driving.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "case",
+   "name": "USB case for your 1 TB disk, on the 3X",
+   "tier": "cheap",
+   "price": [
+    35,
+    35,
+    35
+   ],
+   "priceNote": "The case only, the disk is yours.",
+   "priceDate": "2026-12-30",
+   "url": "https://www.bestbuy.com/product/insignia-m-2-nvme-to-usb-c-ssd-enclosure-black/J2FPJKSYR3/",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Adds storage, no computing"
+   },
+   "detector": "No",
+   "cameras": "No",
+   "cameraCount": 0,
+   "nvme": "This is the disk",
+   "watts": null,
+   "heat": "Your Micron 2400 is rated 0 to 70 °C in use",
+   "available": "in stock",
+   "availableNote": "Best Buy, from a search summary",
+   "link": "The 3X's only USB port",
+   "power": "From the 3X, 5 V",
+   "sleep": "The 3X switches it off",
+   "size": "About a phone",
+   "weather": "Dry inside the car. Copy only while the disk is above 0 °C",
+   "verdict": "good",
+   "why": "Cheapest useful buy: no drive is lost on a long trip. Only worth it if the Jetson is far off, because the disk goes inside that.",
+   "good": [
+    "$35",
+    "Works before there is a computer",
+    "Useful at home later"
+   ],
+   "bad": [
+    "No computing",
+    "Uses the only port"
+   ],
+   "unchecked": [
+    "Whether the 3X's port feeds it",
+    "Whether it disturbs GPS"
+   ]
+  },
+  {
+   "id": "q6a",
+   "name": "Radxa Dragon Q6A, 12 GB (Qualcomm QCS6490)",
+   "tier": "cheap",
+   "price": [
+    238,
+    306,
+    390
+   ],
+   "priceNote": "The board alone, 6 or 12 GB. No case, supply or cooler. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://ameridroid.com/products/radxa-dragon-q6a",
+   "model": {
+    "ms": 83,
+    "kind": "measured",
+    "text": "83 to 98 ms with the normal tools, too slow. One person got 29 ms with a special program on recorded drives, and its code is no longer public"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB and three camera sockets. Compresses video",
+   "cameraCount": null,
+   "nvme": "Only short 30 mm disks, so not a full-size one",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "in stock",
+   "availableNote": "Ameridroid, US",
+   "link": "USB 3 to the 3X, our own software",
+   "power": "12 V over USB-C, about 2 to 10 W in reviews",
+   "sleep": "Not known",
+   "size": "About a credit card (Raspberry Pi size)",
+   "weather": "No weather rating found",
+   "verdict": "possible",
+   "why": "Watch it: if the 29 ms program comes back, the big model costs half as much.",
+   "good": [
+    "Cheap",
+    "Compresses video",
+    "Runs a similar Qualcomm chip to the 3X"
+   ],
+   "bad": [
+    "Too slow today",
+    "Your disk doesn't fit"
+   ],
+   "unchecked": [
+    "Whether the fast program returns"
+   ]
+  },
+  {
+   "id": "pi4",
+   "name": "Raspberry Pi 5, 2 or 4 GB",
+   "tier": "cheap",
+   "price": [
+    117,
+    166,
+    250
+   ],
+   "priceNote": "The board alone. Disk board, supply and case are extra. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://datasheets.raspberrypi.com/rpi5/raspberry-pi-5-product-brief.pdf",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "No"
+   },
+   "detector": "A few pictures a second",
+   "cameras": "USB, one or two",
+   "cameraCount": 2,
+   "nvme": "With an extra M.2 board",
+   "watts": null,
+   "heat": "Rated 0 to 70 °C",
+   "available": "in stock",
+   "availableNote": "List prices from its product sheet",
+   "link": "Network over USB, our own software",
+   "power": "5 V, 5 A over USB-C",
+   "sleep": "Has to be shut down, not made to sleep",
+   "size": "9 x 6 cm board",
+   "weather": "Fails the cold: an average January night here is about -11 °C",
+   "verdict": "no",
+   "why": "Storage only, and a dead end once a Jetson comes. The $35 case does that job.",
+   "good": [
+    "Well supported"
+   ],
+   "bad": [
+    "No model, no real camera work"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "pihailo8",
+   "name": "Raspberry Pi 5 8 GB with Hailo-8 (26 TOPS)",
+   "tier": "cheap",
+   "price": [
+    324,
+    346,
+    430
+   ],
+   "priceNote": "Pi $175 to $180, Hailo board $110. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.sparkfun.com/raspberry-pi-ai-hat-26-tops.html",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Not the big model"
+   },
+   "detector": "55 pictures a second",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "The Hailo board takes the disk's connection",
+   "watts": null,
+   "heat": "Pi rated 0 to 70 °C, the Hailo board 0 to 50 °C",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "Network over USB, our own software",
+   "power": "5 V, 5 A",
+   "sleep": "Shut down, no sleep",
+   "size": "9 x 6 cm, stacked",
+   "weather": "Fails the cold: an average January night here is about -11 °C",
+   "verdict": "only with others",
+   "why": "Good for signs and cameras alone. For $110 more the Jetson does that and the big model.",
+   "good": [
+    "Low power"
+   ],
+   "bad": [
+    "No big model",
+    "Disk or Hailo, not both without a splitter"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "pihailo10",
+   "name": "Raspberry Pi 5 8 GB with Hailo-10H",
+   "tier": "cheap",
+   "price": [
+    414,
+    436,
+    545
+   ],
+   "priceNote": "Pi $175 to $180, AI HAT+ 2 $200 to $225. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.raspberrypi.com/products/ai-hat-plus-2/",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Not the big model, as far as anybody has shown"
+   },
+   "detector": "70 pictures a second (derived)",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "The AI board takes the disk's connection",
+   "watts": null,
+   "heat": "Pi rated 0 to 70 °C, the Hailo board 0 to 50 °C",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "Network over USB, our own software",
+   "power": "5 V, 5 A",
+   "sleep": "Shut down, no sleep",
+   "size": "9 x 6 cm, stacked",
+   "weather": "Fails the cold: an average January night here is about -11 °C",
+   "verdict": "no",
+   "why": "Costs as much as the Jetson and does less.",
+   "good": [],
+   "bad": [
+    "No big model"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "rk3588",
+   "name": "RK3588 board (Orange Pi 5 Plus 16 GB, Rock 5B+)",
+   "tier": "cheap",
+   "price": [
+    393,
+    456,
+    575
+   ],
+   "priceNote": "Orange Pi 5 Plus, 16 GB. The middle is an estimate. Older guides list a Rock 5B+ at $150 to $229. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://pricehistory.app/p/orange-pi-5-plus-16gb-rockchip-rk3588-BtshZ1zp",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Too slow (estimate from the detector)"
+   },
+   "detector": "17 pictures a second",
+   "cameras": "USB. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Rock 5B+ rated 0 to 50 °C",
+   "available": "in stock",
+   "availableNote": "From a search summary",
+   "link": "Network over USB, our own software",
+   "power": "5 V supply",
+   "sleep": "Not known",
+   "size": "10 x 7 cm board",
+   "weather": "Fails the cold: an average January night here is about -11 °C",
+   "verdict": "no",
+   "why": "Memory prices killed the bargain.",
+   "good": [
+    "Compresses video"
+   ],
+   "bad": [
+    "A sixth of the Jetson's speed"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "n150",
+   "name": "Mini PC with Intel N150 (or N100)",
+   "tier": "cheap",
+   "price": [
+    329,
+    405,
+    690
+   ],
+   "priceNote": "16 GB and 500 GB, middle of 12 listings on December 3. Barebones from $235. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://computingforgeeks.com/mini-pc-prices/",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Too slow (estimate): even a separate Intel Arc B580 card needs 39 ms"
+   },
+   "detector": "About 6 or fewer (estimate)",
+   "cameras": "USB, several. Compresses video",
+   "cameraCount": null,
+   "nvme": "Yes on most, check the model",
+   "watts": null,
+   "heat": "By model: 0 to 35 °C (Gigabyte), 0 to 50 °C without a fan (MINIX)",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "Network over USB, our own software",
+   "power": "12 V or 19 V by model. MINIX: 12 V, 12 to 25 W",
+   "sleep": "Normal PC sleep, waking is fiddly",
+   "size": "About 12 x 12 x 4 cm",
+   "weather": "Fails the cold: an average January night here is about -11 °C",
+   "verdict": "only with others",
+   "why": "Records many cameras cheaply, adds no thinking.",
+   "good": [
+    "Compresses video",
+    "Runs ordinary software"
+   ],
+   "bad": [
+    "No big model"
+   ],
+   "unchecked": [
+    "Sockets and temperature of each model"
+   ]
+  },
+  {
+   "id": "n305",
+   "name": "Mini PC with Intel N305",
+   "tier": "cheap",
+   "price": [
+    399,
+    416,
+    500
+   ],
+   "priceNote": "Barebone, without memory or disk. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.starryhope.com/minipcs/processor/intel-processor-n150/",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Too slow (estimate)"
+   },
+   "detector": "Low",
+   "cameras": "USB, several. Compresses video",
+   "cameraCount": null,
+   "nvme": "Yes on most",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "in stock",
+   "availableNote": "From a search summary",
+   "link": "Network over USB, our own software",
+   "power": "Usually 12 V",
+   "sleep": "Normal PC sleep",
+   "size": "About 12 x 12 x 4 cm",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Faster processor than the N150, same problem.",
+   "good": [],
+   "bad": [
+    "No big model",
+    "Memory is extra and dear"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "hailo8",
+   "name": "Hailo-8 card (M.2)",
+   "tier": "cheap",
+   "price": [
+    169,
+    185,
+    200
+   ],
+   "priceNote": "The card alone. It needs a computer around it.",
+   "priceDate": "2026-12-30",
+   "url": "https://hailo.ai/products/ai-accelerators/hailo-8-m2-ai-acceleration-module/",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Nobody has shown the big model on it"
+   },
+   "detector": "55 pictures a second",
+   "cameras": "Through its computer",
+   "cameraCount": 0,
+   "nvme": "Takes the disk's slot",
+   "watts": null,
+   "heat": "Rated -40 to 85 °C, if it is cooled",
+   "available": "in stock",
+   "availableNote": "From search summaries",
+   "link": "Through its computer",
+   "power": "From its computer",
+   "sleep": "With its computer",
+   "size": "2 x 8 cm",
+   "weather": "As its computer",
+   "verdict": "no",
+   "why": "In a Jetson it would take the disk's place without helping the big model.",
+   "good": [
+    "Low power"
+   ],
+   "bad": [
+    "Not a computer"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "deepx",
+   "name": "DEEPX DX-M1 card (M.2)",
+   "tier": "cheap",
+   "price": [
+    150,
+    170,
+    190
+   ],
+   "priceNote": "The card alone. It needs a computer around it.",
+   "priceDate": "2026-12-30",
+   "url": "",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Nobody has shown the big model on it"
+   },
+   "detector": "50 pictures a second (YOLOv8l, an older test)",
+   "cameras": "Through its computer",
+   "cameraCount": 0,
+   "nvme": "Takes the disk's slot",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "in stock",
+   "availableNote": "From search summaries",
+   "link": "Through its computer",
+   "power": "From its computer",
+   "sleep": "With its computer",
+   "size": "2 x 8 cm",
+   "weather": "As its computer",
+   "verdict": "no",
+   "why": "In a Jetson it would take the disk's place without helping the big model.",
+   "good": [
+    "Low power"
+   ],
+   "bad": [
+    "Not a computer"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "memryx",
+   "name": "MemryX MX3 card (M.2)",
+   "tier": "cheap",
+   "price": [
+    149,
+    149,
+    149
+   ],
+   "priceNote": "The card alone. It needs a computer around it.",
+   "priceDate": "2026-12-30",
+   "url": "",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Nobody has shown the big model on it"
+   },
+   "detector": "Not looked up",
+   "cameras": "Through its computer",
+   "cameraCount": 0,
+   "nvme": "Takes the disk's slot",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "in stock",
+   "availableNote": "From search summaries",
+   "link": "Through its computer",
+   "power": "From its computer",
+   "sleep": "With its computer",
+   "size": "2 x 8 cm",
+   "weather": "As its computer",
+   "verdict": "no",
+   "why": "In a Jetson it would take the disk's place without helping the big model.",
+   "good": [
+    "Low power"
+   ],
+   "bad": [
+    "Not a computer"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "coral",
+   "name": "Google Coral",
+   "tier": "cheap",
+   "price": [
+    60,
+    60,
+    140
+   ],
+   "priceNote": "USB stick $60, others up to $140.",
+   "priceDate": "2026-12-30",
+   "url": "https://physicalailab.io/en/google-coral-tpu-edge-tpu-status-coral-npu/",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "No"
+   },
+   "detector": "Far less than the others",
+   "cameras": "Through its computer",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "Not looked up",
+   "available": "discontinued",
+   "availableNote": "Software archived in April 2026, the dual card is at its end",
+   "link": "Through its computer",
+   "power": "USB",
+   "sleep": "With its computer",
+   "size": "A USB stick",
+   "weather": "Not looked up",
+   "verdict": "no",
+   "why": "Old, slow, and no longer looked after.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "laptop3050",
+   "name": "Used laptop, RTX 3050 or RTX A2000",
+   "tier": "cheap",
+   "price": [
+    355,
+    560,
+    900
+   ],
+   "priceNote": "Wide range of asking prices; the middle is an estimate.",
+   "priceDate": "2026-12-30",
+   "url": "https://www.ebay.com/sch/i.html?_nkw=gaming+laptop+rtx+3060&_sop=12",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Not measured. Some have only 4 GB for graphics"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside on most",
+   "watts": null,
+   "heat": "Usually 5 or 10 to 35 °C",
+   "available": "used only",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Own battery, 100 W and more to charge",
+   "sleep": "Laptop sleep, waking is fiddly",
+   "size": "A laptop",
+   "weather": "Battery and screen dislike cold and a hot car",
+   "verdict": "no",
+   "why": "You ruled out a laptop in the car.",
+   "good": [
+    "Own battery"
+   ],
+   "bad": [
+    "Ruled out",
+    "Heat under a seat"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "s24",
+   "name": "Used Galaxy S24 Ultra or other Snapdragon 8 Gen 3",
+   "tier": "cheap",
+   "price": [
+    427,
+    440,
+    495
+   ],
+   "priceNote": "Phone $387 to $394 from an old listing, plus a powered hub and cable (estimate, $40 to $100).",
+   "priceDate": "2026-12-30",
+   "url": "https://github.com/zoompilot/jetlink/blob/main/docs/backends.md",
+   "model": {
+    "ms": 33,
+    "kind": "measured",
+    "text": "33 ms, with the phone's AI chip to itself"
+   },
+   "detector": "Not looked up",
+   "cameras": "No",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "No rating looked up. Phones slow down when hot",
+   "available": "used only",
+   "availableNote": "",
+   "link": "USB hub and the 3X's USB network, JetLink app",
+   "power": "Powered hub",
+   "sleep": "Stays on or leaves with you",
+   "size": "A phone and a hub",
+   "weather": "A battery shouldn't stay in a hot car",
+   "verdict": "no",
+   "why": "Costs nearly as much as the Jetson, and JetLink itself calls Android unproven.",
+   "good": [
+    "Fast enough when cool"
+   ],
+   "bad": [
+    "No cameras or disk",
+    "Heat"
+   ],
+   "unchecked": [
+    "Long drives"
+   ]
+  },
+  {
+   "id": "iphone15",
+   "name": "Used iPhone 15 Pro",
+   "tier": "cheap",
+   "price": [
+    400,
+    415,
+    450
+   ],
+   "priceNote": "About $392 in an old listing, plus cable (estimate).",
+   "priceDate": "2026-12-30",
+   "url": "https://github.com/zoompilot/jetlink/blob/main/docs/backends.md",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "JetLink's oldest supported iPhone, no time found"
+   },
+   "detector": "Not looked up",
+   "cameras": "No",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "Apple: use at 0 to 35 °C, don't leave it in a car",
+   "available": "used only",
+   "availableNote": "",
+   "link": "USB cable, JetLink app",
+   "power": "Own battery",
+   "sleep": "Has to be opened for each drive",
+   "size": "A phone",
+   "weather": "Can't stay in the car",
+   "verdict": "no",
+   "why": "Jetson money for something you must open and carry each time.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "orinnano",
+   "name": "Jetson Orin Nano Super kit, 8 GB",
+   "tier": "sweet",
+   "price": [
+    438,
+    455,
+    589
+   ],
+   "priceNote": "Kit with fan and mains supply. Your own disk: $0. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.sparkfun.com/nvidia-jetson-orin-nano-developer-kit.html",
+   "model": {
+    "ms": 25,
+    "kind": "measured",
+    "text": "24.5 ms typical, 25.8 ms for 99 of 100, cable included, on a comma four. The larger Lebowski model: 37 ms"
+   },
+   "detector": "110 pictures a second (YOLO11m, makers' figures)",
+   "cameras": "USB cameras; five at once is untested. Four sockets share one USB 2 link, the USB-C has its own. Can't compress video in hardware",
+   "cameraCount": 5,
+   "nvme": "1 TB disk goes inside if it is 80 mm long and has chips on one side",
+   "watts": [
+    14,
+    0.3
+   ],
+   "heat": "Rated 0 to 35 °C, with a fan",
+   "available": "in stock",
+   "availableNote": "SparkFun, nothing ships before January 5. Used ones cost more",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "12 V directly (takes 9 to 20 V)",
+   "sleep": "0.3 W. The 3X wakes it, ready in about 27 s once set up, 45 to 100 s from cold",
+   "size": "About 10 x 8 x 4 cm (estimate)",
+   "weather": "Fails the cold: an average January night here is about -11 °C. Start only above 0 °C, hand back to the 3X when hot",
+   "verdict": "first pick",
+   "why": "The only computer with a finished, measured path that also takes the cameras and the disk.",
+   "good": [
+    "Measured with this exact software",
+    "Cameras, disk and big model in one box",
+    "Sleeps at 0.3 W"
+   ],
+   "bad": [
+    "Not rated for frost or a hot car",
+    "No video compression in hardware",
+    "Fan"
+   ],
+   "unchecked": [
+    "Timing on our 3X",
+    "A January morning and a July afternoon",
+    "Five cameras at once"
+   ]
+  },
+  {
+   "id": "orinmodule",
+   "name": "Orin Nano module on another board",
+   "tier": "sweet",
+   "price": [
+    627,
+    644,
+    750
+   ],
+   "priceNote": "Module $459, Yahboom board $129, case $22. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.cnx-software.com/2026/07/22/nvidia-increases-the-price-of-jetson-modules-and-devkits-by-up-to-101/",
+   "model": {
+    "ms": 25,
+    "kind": "estimate",
+    "text": "Same chip as the kit"
+   },
+   "detector": "110 pictures a second (YOLO11m, makers' figures)",
+   "cameras": "Depends on the board",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": [
+    14,
+    0.3
+   ],
+   "heat": "Depends on board and cooler",
+   "available": "in stock",
+   "availableNote": "From search summaries",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "9 to 19 V on the Yahboom board",
+   "sleep": "Not checked",
+   "size": "About as the kit",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "More money than the kit for the same chip.",
+   "good": [],
+   "bad": [
+    "Dearer than the kit"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "yahboom",
+   "name": "Yahboom Orin Nano kits",
+   "tier": "sweet",
+   "price": [
+    598,
+    615,
+    699
+   ],
+   "priceNote": "Cheapest kit. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "",
+   "model": {
+    "ms": 25,
+    "kind": "estimate",
+    "text": "Same chip as the kit"
+   },
+   "detector": "110 pictures a second (YOLO11m, makers' figures)",
+   "cameras": "USB cameras; five at once is untested",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": [
+    14,
+    0.3
+   ],
+   "heat": "No rating found",
+   "available": "in stock",
+   "availableNote": "From search summaries",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "9 to 19 V",
+   "sleep": "Not checked",
+   "size": "About as the kit",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "NVIDIA's own kit is $160 cheaper.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "j3010",
+   "name": "Seeed Super J3010 (Orin Nano 4 GB)",
+   "tier": "sweet",
+   "price": [
+    708,
+    725,
+    809
+   ],
+   "priceNote": "Box with 128 GB disk. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.seeedstudio.com/reComputer-Super-Bundle.html",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Nobody has shown the big model in 4 GB"
+   },
+   "detector": "About half the 8 GB one (estimate)",
+   "cameras": "USB cameras; five at once is untested",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Rated -10 to 60 °C, with a fan",
+   "available": "unknown",
+   "availableNote": "Listed at Seeed, stock not shown",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "12 to 19 V",
+   "sleep": "Not checked",
+   "size": "A small box",
+   "weather": "Covers a cool morning and a warm car, not an average January night (about -11 °C)",
+   "verdict": "no",
+   "why": "Half the memory for more than the full kit costs.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "chestnutdiy",
+   "name": "Chestnut board with your own graphics card",
+   "tier": "sweet",
+   "price": [
+    560,
+    600,
+    750
+   ],
+   "priceNote": "Board $249, used RX 7600 $237 to $275, supply and case (estimate).",
+   "priceDate": "2026-12-30",
+   "url": "https://comma.ai/shop/chestnut",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Should be fast enough, that card family is supported. No time found"
+   },
+   "detector": "Not used this way",
+   "cameras": "No, and the 3X's port is gone",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "No rating found. Card with fans",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "The 3X's USB port, comma's own software",
+   "power": "12 V, about 100 W (estimate)",
+   "sleep": "Off with the ignition",
+   "size": "About a shoe box",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Loose parts in a car, without cameras or disk.",
+   "good": [
+    "comma's own software"
+   ],
+   "bad": [
+    "No cameras or disk",
+    "comma names only the comma four"
+   ],
+   "unchecked": []
+  },
+  {
+   "id": "adt",
+   "name": "ADT-UT3G adapter with your own graphics card",
+   "tier": "sweet",
+   "price": [
+    450,
+    550,
+    700
+   ],
+   "priceNote": "Adapter $110 to $283, used card $237 to $275, supply (estimate).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.newegg.com/p/3C6-06GK-01AS8",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Same bridge chip as Chestnut. comma tried it on a 3X in May 2025"
+   },
+   "detector": "Not used this way",
+   "cameras": "No, and the 3X's port is gone",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "Bare board and a card with fans",
+   "available": "short",
+   "availableNote": "Often sold out",
+   "link": "The 3X's USB port",
+   "power": "Needs its own supply",
+   "sleep": "Off with the ignition",
+   "size": "A bare board and a card",
+   "weather": "Bare electronics: damp is a risk",
+   "verdict": "no",
+   "why": "Like Chestnut, less finished.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "oculink",
+   "name": "Mini PC with a separate graphics card (OCuLink)",
+   "tier": "sweet",
+   "price": null,
+   "priceNote": "Barebone from $340 and a used card about $270, before memory, dock and supply. No total worked out.",
+   "priceDate": null,
+   "url": "https://computingforgeeks.com/mini-pc-prices/",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "As the card. JetLink supports RTX 20 and newer"
+   },
+   "detector": "As the card",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Two boxes with fans",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Two supplies, 150 W and more",
+   "sleep": "PC sleep",
+   "size": "Two boxes",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Two boxes, two supplies and loose cables for what one Jetson does.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "laptop3060",
+   "name": "Used laptop, RTX 3060",
+   "tier": "sweet",
+   "price": [
+    694,
+    700,
+    937
+   ],
+   "priceNote": "Asking prices, mostly Dell G15.",
+   "priceDate": "2026-12-30",
+   "url": "https://www.ebay.com/sch/i.html?_nkw=gaming+laptop+rtx+3060&_sop=12",
+   "model": {
+    "ms": 30,
+    "kind": "estimate",
+    "text": "About 30 ms, from our own RTX 4070 laptop's 22"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Usually 5 or 10 to 35 °C",
+   "available": "used only",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Own battery",
+   "sleep": "Laptop sleep, waking is fiddly",
+   "size": "A laptop",
+   "weather": "Battery and screen dislike cold and a hot car",
+   "verdict": "no",
+   "why": "You ruled out a laptop in the car. As a test tool, the RTX 4070 one here is better.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "macair",
+   "name": "Used MacBook Air M1 (or M2)",
+   "tier": "sweet",
+   "price": [
+    419,
+    461,
+    725
+   ],
+   "priceNote": "M1 $380 to $430, M2 about $580. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://dealhunter.io/prices/apple-macbook-air-m1",
+   "model": {
+    "ms": 28,
+    "kind": "estimate",
+    "text": "M1 iPad 25 ms and M1 Pro 31 ms were measured, this one wasn't"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "Only outside",
+   "watts": null,
+   "heat": "Apple: 10 to 35 °C. No fan",
+   "available": "used only",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Own battery, USB-C",
+   "sleep": "Laptop sleep",
+   "size": "A thin laptop",
+   "weather": "Fails the cold: 10 °C is its limit",
+   "verdict": "no",
+   "why": "Still a laptop in the car, and the wrong one for frost.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "macmini1",
+   "name": "Used Mac mini M1 (or M2)",
+   "tier": "sweet",
+   "price": [
+    435,
+    470,
+    509
+   ],
+   "priceNote": "M1 $435, M2 $509. Inverter not included.",
+   "priceDate": "2026-12-30",
+   "url": "https://github.com/zoompilot/jetlink/blob/main/docs/mac-performance.md",
+   "model": {
+    "ms": 28,
+    "kind": "estimate",
+    "text": "As the M1 devices that were measured"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "Only outside",
+   "watts": null,
+   "heat": "Newer ones are rated 10 to 35 °C, this one not looked up",
+   "available": "used only",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Mains only, so an inverter",
+   "sleep": "Good sleep, the inverter doesn't sleep",
+   "size": "20 x 20 x 4 cm",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Mains power in a car for what the Jetson does on 12 V.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "j3011s",
+   "name": "Seeed Super J3011 (Orin Nano 8 GB, boxed)",
+   "tier": "more",
+   "price": [
+    655,
+    825,
+    937
+   ],
+   "priceNote": "$769 at Seeed, with a 128 GB disk. Micro Center lists it at $616, not available for pickup. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.seeedstudio.com/reComputer-Super-Bundle.html",
+   "model": {
+    "ms": 25,
+    "kind": "estimate",
+    "text": "Same chip at the same speed as the kit"
+   },
+   "detector": "110 pictures a second (YOLO11m, makers' figures)",
+   "cameras": "USB cameras; five at once is untested",
+   "cameraCount": 5,
+   "nvme": "1 TB disk goes inside",
+   "watts": [
+    14,
+    0.3
+   ],
+   "heat": "Rated -10 to 60 °C, with a fan",
+   "available": "unknown",
+   "availableNote": "Listed at Seeed, stock not shown",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "12 to 19 V: engine start can dip below 12",
+   "sleep": "Not checked",
+   "size": "A small box",
+   "weather": "Covers a cool morning and a warm car, not an average January night (about -11 °C)",
+   "verdict": "good",
+   "why": "The kit with a better temperature rating, for about $370 more.",
+   "good": [
+    "Case included",
+    "Good up to 60 °C"
+   ],
+   "bad": [
+    "Lower voltage limit is 12 V"
+   ],
+   "unchecked": [
+    "Sleep at 0.3 W",
+    "Engine start"
+   ]
+  },
+  {
+   "id": "j3011i",
+   "name": "Seeed Industrial J3011 (sealed Orin Nano 8 GB)",
+   "tier": "more",
+   "price": [
+    938,
+    1055,
+    1139
+   ],
+   "priceNote": "$999 at Seeed, $899 at Hackster. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.seeedstudio.com/reComputer-Industrial-J3011-p-5682.html",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "25 ms if it can run at the Super speed. Sold as the slower 40 TOPS version"
+   },
+   "detector": "31 (derived) to 110 pictures a second, by speed",
+   "cameras": "USB, two network sockets",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Rated -20 to 60 °C, no fan, needs some moving air (0.7 m/s)",
+   "available": "unknown",
+   "availableNote": "Listed at Seeed, stock not shown",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "12 to 24 V: engine start can dip below 12",
+   "sleep": "Not checked",
+   "size": "16 x 16 x 6 cm, 1.6 kg",
+   "weather": "Covers an average January night and a warm car. Record cold is still below it",
+   "verdict": "good",
+   "why": "The body to buy if the kit fails in frost or heat. The software stays the same.",
+   "good": [
+    "No fan",
+    "Best rating of the ready-made Jetsons with a price",
+    "Network sockets for other sensors"
+   ],
+   "bad": [
+    "Twice the price",
+    "Heavy: needs a solid bracket"
+   ],
+   "unchecked": [
+    "Whether it runs at the Super speed",
+    "Room under the seat",
+    "Engine start"
+   ]
+  },
+  {
+   "id": "mic713",
+   "name": "Advantech MIC-713 (sealed Orin Nano)",
+   "tier": "more",
+   "price": [
+    845,
+    862,
+    946
+   ],
+   "priceNote": "$806 in a search summary. The shop page is gone, so the price may be old.",
+   "priceDate": "2026-12-30",
+   "url": "",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "As the Industrial J3011"
+   },
+   "detector": "31 (derived) to 110 pictures a second, by speed",
+   "cameras": "USB, network",
+   "cameraCount": null,
+   "nvme": "Yes, size not checked",
+   "watts": null,
+   "heat": "No fan. Rating couldn't be read",
+   "available": "unknown",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Not checked",
+   "sleep": "Not checked",
+   "size": "Not checked",
+   "weather": "No weather rating found",
+   "verdict": "possible",
+   "why": "Cheaper than Seeed's sealed box, but its data sheet couldn't be read.",
+   "good": [
+    "No fan"
+   ],
+   "bad": [],
+   "unchecked": [
+    "Temperature, voltage, speed"
+   ]
+  },
+  {
+   "id": "sealedother",
+   "name": "Other sealed Orin Nano boxes (Aetina, Arbor, EnGenius)",
+   "tier": "more",
+   "price": null,
+   "priceNote": "No prices found, sold through dealers.",
+   "priceDate": null,
+   "url": "",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "As the Industrial J3011"
+   },
+   "detector": "31 (derived) to 110 pictures a second, by speed",
+   "cameras": "USB, network",
+   "cameraCount": null,
+   "nvme": "Yes, size not checked",
+   "watts": null,
+   "heat": "Aetina AIE-CO31 -25 to 55 °C, EnGenius E5-NA08 -20 to 70 °C",
+   "available": "unknown",
+   "availableNote": "Ask a dealer",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Aetina 12 to 24 V, Arbor AEC-2000 9 to 24 V",
+   "sleep": "Not checked",
+   "size": "Small boxes",
+   "weather": "Covers an average January night and a warm car. Record cold is still below it",
+   "verdict": "possible",
+   "why": "EnGenius has the widest heat rating, Arbor the best voltage range.",
+   "good": [
+    "Made for cold and heat"
+   ],
+   "bad": [
+    "No prices"
+   ],
+   "unchecked": [
+    "Price, speed, stock"
+   ]
+  },
+  {
+   "id": "nx8",
+   "name": "Seeed Super J4011 (Orin NX 8 GB)",
+   "tier": "more",
+   "price": [
+    903,
+    1105,
+    1189
+   ],
+   "priceNote": "$1,049 at Seeed, $864 at Micro Center. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.seeedstudio.com/reComputer-Super-Bundle.html",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Not measured. Probably near the Nano's 25 ms, same memory speed"
+   },
+   "detector": "53 pictures a second (derived, before the Super speed)",
+   "cameras": "USB cameras; five at once is untested. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Rated -10 to 60 °C, with a fan",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "12 to 19 V",
+   "sleep": "Not checked",
+   "size": "A small box",
+   "weather": "Covers a cool morning and a warm car, not an average January night (about -11 °C)",
+   "verdict": "no",
+   "why": "Pays for video compression only.",
+   "good": [],
+   "bad": [],
+   "unchecked": [
+    "JetLink's guide covers only the Orin Nano Super kit"
+   ]
+  },
+  {
+   "id": "chestnut",
+   "name": "Chestnut, ready to drive (RX 9060)",
+   "tier": "more",
+   "price": [
+    899,
+    899,
+    899
+   ],
+   "priceNote": "comma's shop.",
+   "priceDate": "2026-12-30",
+   "url": "https://comma.ai/shop/chestnut",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Made for the big models. An owner saw a slightly larger card only 3 to 9% busy. No time in ms found"
+   },
+   "detector": "Not used this way",
+   "cameras": "No, and the 3X's port is gone",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "No rating found. 61 °C on an owner's card",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "The 3X's USB port, comma's own software",
+   "power": "12 V, planned for 100 W; an owner saw 25 to 30 W on the card",
+   "sleep": "Off with the ignition. Bugs with engine start and remote start are open",
+   "size": "About a shoe box",
+   "weather": "No weather rating found",
+   "verdict": "possible",
+   "why": "Best if you only ever want the big model. It ends the camera and disk plan.",
+   "good": [
+    "comma's own product",
+    "Lots of room for larger models"
+   ],
+   "bad": [
+    "No cameras or disk",
+    "comma names only the comma four"
+   ],
+   "unchecked": [
+    "Whether it really runs on a 3X"
+   ]
+  },
+  {
+   "id": "commafour",
+   "name": "comma four",
+   "tier": "more",
+   "price": [
+    999,
+    999,
+    999
+   ],
+   "priceNote": "New device.",
+   "priceDate": "2026-12-30",
+   "url": "https://comma.ai/shop",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Not by itself, it needs Chestnut or JetLink too"
+   },
+   "detector": "As the 3X",
+   "cameras": "Its own",
+   "cameraCount": 3,
+   "nvme": "No",
+   "watts": null,
+   "heat": "Not looked up",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "Replaces the 3X",
+   "power": "From the car",
+   "sleep": "As the 3X",
+   "size": "Smaller than the 3X",
+   "weather": "As the 3X",
+   "verdict": "no",
+   "why": "A second device, no added computing.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "hx370",
+   "name": "Mini PC, Ryzen AI 9 HX 370",
+   "tier": "more",
+   "price": [
+    909,
+    1025,
+    1700
+   ],
+   "priceNote": "32 GB. Barebones $599 to $695. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.starryhope.com/minipcs/processor/amd-ryzen-ai-9-hx-370/",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Too slow (estimate): its graphics are weaker than the Arc B580's 39 ms"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB, several. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "19 V converter",
+   "sleep": "PC sleep",
+   "size": "About 13 x 13 x 6 cm",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Twice the Jetson's price and too slow for the big model.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "780m",
+   "name": "Mini PC, Ryzen 7 8845HS",
+   "tier": "more",
+   "price": [
+    938,
+    991,
+    1469
+   ],
+   "priceNote": "32 GB and 1 TB on December 3. Barebone $340. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://computingforgeeks.com/mini-pc-prices/",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Too slow (estimate), weaker than the HX 370"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB, several. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "19 V converter",
+   "sleep": "PC sleep",
+   "size": "About 13 x 13 x 6 cm",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Dearer than the Jetson because of memory prices, and slower.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "b390",
+   "name": "Mini PC, Intel Panther Lake with Arc B390",
+   "tier": "more",
+   "price": [
+    1539,
+    1556,
+    2540
+   ],
+   "priceNote": "Leaked and listed prices. The $699 barebone has weaker graphics. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.starryhope.com/minipcs/panther-lake-nuc-arc-b390-mini-pcs/",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Probably too slow: said to match an RTX 4050 at best, nobody has tried"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "short",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "19 V converter",
+   "sleep": "PC sleep",
+   "size": "About 13 x 13 x 5 cm",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "New and dear, and unproven with the big model.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "b580",
+   "name": "Desktop PC with Intel Arc B580",
+   "tier": "more",
+   "price": null,
+   "priceNote": "Not priced: far too big for the car.",
+   "priceDate": null,
+   "url": "https://github.com/zoompilot/jetlink/blob/main/docs/linux-pc.md",
+   "model": {
+    "ms": 39,
+    "kind": "measured",
+    "text": "39 ms, 99 of 100 within 44 ms, none over 50"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Indoor PC",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Mains supply",
+   "sleep": "PC sleep",
+   "size": "A desktop PC",
+   "weather": "Not for a car",
+   "verdict": "no",
+   "why": "Listed as the yardstick: anything with weaker graphics is too slow.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "nuc11",
+   "name": "Used Intel NUC 11 with RTX 2060",
+   "tier": "more",
+   "price": [
+    815,
+    949,
+    1530
+   ],
+   "priceNote": "eBay asking prices. Plus a strong 12 V converter, cable, fuse and mount (estimate, $140 to $330).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.ebay.com/shop/nuc11phki7?_nkw=nuc11phki7",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Not measured. RTX 20 is the oldest JetLink supports, 6 GB of graphics memory"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB, several",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "used only",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "19.5 V, 230 W supply: strong converter",
+   "sleep": "PC sleep",
+   "size": "22 x 14 x 4 cm (estimate)",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Dearer, hungrier and older than the Jetson.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "z2mini",
+   "name": "Used HP Z2 Mini G9 with RTX A2000",
+   "tier": "more",
+   "price": [
+    1175,
+    1175,
+    3199
+   ],
+   "priceNote": "eBay, most ask far more. Running auctions at $450 to $510.",
+   "priceDate": "2026-12-30",
+   "url": "https://www.ebay.com/shop/z2-mini-g9?_nkw=z2+mini+g9",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Not measured"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB, several",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Not looked up",
+   "available": "used only",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "280 W supply, separate brick, from the mains: inverter",
+   "sleep": "PC sleep",
+   "size": "22 x 21 x 7 cm, 2.4 to 3.1 kg",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "An office PC that needs an inverter.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "nuc4060",
+   "name": "Mini PC with RTX 4060 (ROG NUC 14 and others)",
+   "tier": "more",
+   "price": [
+    1140,
+    1200,
+    2107
+   ],
+   "priceNote": "Refurbished $1,000, open box $1,140, new $1,399 and up. Plus a strong 12 V converter, cable, fuse and mount (estimate, $140 to $330).",
+   "priceDate": "2026-12-30",
+   "url": "",
+   "model": {
+    "ms": 25,
+    "kind": "estimate",
+    "text": "About 25 ms. Our RTX 4070 laptop needs 22 ms in the model"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB, several. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "No rating found. Loud fans",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Strong converter. The graphics alone can take up to 135 W",
+   "sleep": "PC sleep, waking is fiddly",
+   "size": "27 x 18 x 6 cm, 2.6 kg (ROG NUC 14)",
+   "weather": "No weather rating found",
+   "verdict": "possible",
+   "why": "As fast as the Jetson with more memory and power use. Only if other large models come.",
+   "good": [
+    "Runs ordinary PC software",
+    "Compresses video"
+   ],
+   "bad": [
+    "100 W and more",
+    "Fans, heat, converter"
+   ],
+   "unchecked": [
+    "Room under the seat"
+   ]
+  },
+  {
+   "id": "laptop4060",
+   "name": "New laptop, RTX 4060",
+   "tier": "more",
+   "price": [
+    1044,
+    1044,
+    1044
+   ],
+   "priceNote": "From.",
+   "priceDate": "2026-12-30",
+   "url": "",
+   "model": {
+    "ms": 25,
+    "kind": "estimate",
+    "text": "About 25 ms"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Usually 5 or 10 to 35 °C",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Own battery",
+   "sleep": "Laptop sleep",
+   "size": "A laptop",
+   "weather": "Battery and screen dislike cold and a hot car",
+   "verdict": "no",
+   "why": "You ruled out a laptop in the car.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "macmini6",
+   "name": "New Mac mini M6 or M5 Pro",
+   "tier": "more",
+   "price": [
+    779,
+    899,
+    1699
+   ],
+   "priceNote": "M6 $779 to $899, M5 Pro $1,549 to $1,699. Inverter not included.",
+   "priceDate": "2026-12-30",
+   "url": "https://www.macprices.net/2026/12/19/save-150-on-apples-m5-pro-mac-mini-now-1549-at-amazon-and-bh/",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Not measured. An M5 Max needs 11 ms"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "Only outside",
+   "watts": null,
+   "heat": "Apple: 10 to 35 °C",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Mains only, so an inverter",
+   "sleep": "Good sleep, the inverter doesn't sleep",
+   "size": "13 x 13 x 5 cm",
+   "weather": "Fails the cold: 10 °C is its limit",
+   "verdict": "no",
+   "why": "Fast and quiet, but built for a wall socket.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "ipad",
+   "name": "iPad Air M1",
+   "tier": "more",
+   "price": null,
+   "priceNote": "Used price not looked up.",
+   "priceDate": null,
+   "url": "https://github.com/zoompilot/jetlink/blob/main/docs/backends.md",
+   "model": {
+    "ms": 25,
+    "kind": "measured",
+    "text": "25.1 ms typical, 26.5 ms at worst"
+   },
+   "detector": "Not looked up",
+   "cameras": "No",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "Apple: use at 0 to 35 °C, don't leave it in a car",
+   "available": "used only",
+   "availableNote": "",
+   "link": "USB cable, JetLink app",
+   "power": "Own battery",
+   "sleep": "Has to be opened for each drive",
+   "size": "A tablet",
+   "weather": "Can't stay in the car",
+   "verdict": "no",
+   "why": "Fast enough, but no cameras or disk, and it can't live in the car.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "iq9",
+   "name": "Qualcomm IQ-9075 board",
+   "tier": "more",
+   "price": [
+    720,
+    900,
+    1240
+   ],
+   "priceNote": "€610 to €1,050, turned into dollars roughly (estimate).",
+   "priceDate": "2026-12-30",
+   "url": "",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Nobody has tried"
+   },
+   "detector": "Not found",
+   "cameras": "Many",
+   "cameraCount": null,
+   "nvme": "Yes",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "short",
+   "availableNote": "Test boards for engineers",
+   "link": "Our own software",
+   "power": "Not checked",
+   "sleep": "Not checked",
+   "size": "A board",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Months of our own work before the first picture.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "j4012s",
+   "name": "Seeed Super J4012 (Orin NX 16 GB)",
+   "tier": "more",
+   "price": [
+    1438,
+    1505,
+    1643
+   ],
+   "priceNote": "$1,449 at Seeed, the plainer J4012 $1,399. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.seeedstudio.com/reComputer-Super-Bundle.html",
+   "model": {
+    "ms": 25,
+    "kind": "estimate",
+    "text": "About the same as the Nano: same memory speed, not measured"
+   },
+   "detector": "103 pictures a second",
+   "cameras": "USB cameras; five at once is untested. Compresses video",
+   "cameraCount": 5,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Rated -10 to 60 °C, with a fan. Seeed says the plainer one isn't stable at its top speed in heat",
+   "available": "unknown",
+   "availableNote": "Listed at Seeed, stock not shown",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "12 to 19 V, up to 40 W",
+   "sleep": "Not checked",
+   "size": "A small box",
+   "weather": "Covers a cool morning and a warm car, not an average January night (about -11 °C)",
+   "verdict": "possible",
+   "why": "Buys video compression and memory for many cameras, not a faster big model.",
+   "good": [
+    "Compresses video",
+    "16 GB"
+   ],
+   "bad": [
+    "Three times the Jetson kit"
+   ],
+   "unchecked": [
+    "JetLink's guide covers only the Orin Nano Super kit"
+   ]
+  },
+  {
+   "id": "j4012i",
+   "name": "Seeed Industrial J4012 (sealed Orin NX 16 GB)",
+   "tier": "more",
+   "price": [
+    1788,
+    1805,
+    1889
+   ],
+   "priceNote": "Seeed. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.seeedstudio.com/reComputer-Industrial-J4012-p-5684.html",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Perhaps 25 ms (estimate), slower if it can't use the Super speed"
+   },
+   "detector": "103 pictures a second",
+   "cameras": "USB, network. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Rated -20 to 60 °C, no fan, needs some moving air (0.7 m/s)",
+   "available": "unknown",
+   "availableNote": "Listed at Seeed, stock not shown",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "12 to 24 V: engine start can dip below 12",
+   "sleep": "Not checked",
+   "size": "16 x 16 x 6 cm",
+   "weather": "Covers an average January night and a warm car. Record cold is still below it",
+   "verdict": "good",
+   "why": "Sealed body and video compression, for USB cameras.",
+   "good": [
+    "No fan",
+    "Compresses video"
+   ],
+   "bad": [
+    "No car-camera sockets"
+   ],
+   "unchecked": [
+    "Engine start",
+    "JetLink's guide covers only the Orin Nano Super kit"
+   ]
+  },
+  {
+   "id": "gmsl",
+   "name": "Seeed Robotics J4012 with car-camera sockets (Orin NX 16 GB)",
+   "tier": "nolimit",
+   "price": [
+    1678,
+    1695,
+    2200
+   ],
+   "priceNote": "The computer only. With five car-grade cameras see the camera project. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://files.seeedstudio.com/Bazaar/product_pdf/100026552.pdf",
+   "model": {
+    "ms": 25,
+    "kind": "estimate",
+    "text": "About the same as the Nano, not measured"
+   },
+   "detector": "103 pictures a second",
+   "cameras": "Four car-grade cameras (GMSL2) and USB. Compresses video",
+   "cameraCount": 5,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Rated -20 to 60 °C at 25 W",
+   "available": "unknown",
+   "availableNote": "Listed, stock not shown",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "24 V converter, listed at $21 to $90 (not in the price)",
+   "sleep": "Not checked",
+   "size": "A small box",
+   "weather": "Covers an average January night and a warm car. Record cold is still below it. The sealed cameras are what helps in rain and snow",
+   "verdict": "first pick",
+   "why": "With no limit, put the money into sealed cameras all around. They add more than a faster computer.",
+   "good": [
+    "Car-grade cameras plug in",
+    "Compresses video",
+    "Cold and heat covered"
+   ],
+   "bad": [
+    "Needs the 24 V converter"
+   ],
+   "unchecked": [
+    "JetLink's guide covers only the Orin Nano Super kit"
+   ]
+  },
+  {
+   "id": "agx64",
+   "name": "Jetson AGX Orin 64 GB kit",
+   "tier": "nolimit",
+   "price": [
+    1974,
+    2678,
+    3639
+   ],
+   "priceNote": "Used from $1,935, typically $2,622; list price $3,499. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://sharpest.ai/sbc/jetson-agx-orin-64gb",
+   "model": {
+    "ms": 13,
+    "kind": "estimate",
+    "text": "About half the Nano's time, from its detector speed. Not measured"
+   },
+   "detector": "213 pictures a second",
+   "cameras": "Many. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Kit rated 0 to 35 °C, with a fan",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Not checked, 15 to 60 W",
+   "sleep": "Not checked",
+   "size": "11 x 11 x 7 cm",
+   "weather": "Fails the cold: an average January night here is about -11 °C",
+   "verdict": "possible",
+   "why": "Only if we later run much larger models of our own.",
+   "good": [
+    "Twice the speed",
+    "64 GB"
+   ],
+   "bad": [
+    "Six times the price",
+    "Today's model already fits in time"
+   ],
+   "unchecked": [
+    "JetLink's guide covers only the Orin Nano Super kit"
+   ]
+  },
+  {
+   "id": "agx32",
+   "name": "Jetson AGX Orin 32 GB kit, older",
+   "tier": "nolimit",
+   "price": [
+    1789,
+    2051,
+    2635
+   ],
+   "priceNote": "Asking prices on eBay. The $700 I listed before came from one doubtful source. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.ebay.com/shop/nvidia-jetson-agx-orin?_nkw=nvidia+jetson+agx+orin",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Not measured"
+   },
+   "detector": "73 pictures a second (derived)",
+   "cameras": "Many. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Not looked up",
+   "available": "used only",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Not checked",
+   "sleep": "Not checked",
+   "size": "11 x 11 x 7 cm",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Nearly the price of the 64 GB one.",
+   "good": [],
+   "bad": [],
+   "unchecked": [
+    "JetLink's guide covers only the Orin Nano Super kit"
+   ]
+  },
+  {
+   "id": "thor",
+   "name": "Jetson AGX Thor kit",
+   "tier": "nolimit",
+   "price": [
+    5499,
+    5499,
+    5499
+   ],
+   "priceNote": "Kit. Modules alone $2,999 and $4,999.",
+   "priceDate": "2026-12-30",
+   "url": "https://www.cnx-software.com/2026/07/22/nvidia-increases-the-price-of-jetson-modules-and-devkits-by-up-to-101/",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "JetLink's guide doesn't cover it"
+   },
+   "detector": "455 pictures a second",
+   "cameras": "Many. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Not looked up",
+   "available": "in stock",
+   "availableNote": "From a search summary",
+   "link": "Not supported by JetLink today",
+   "power": "More than 60 W",
+   "sleep": "Not checked",
+   "size": "A large box",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Four times the detector speed with nothing to use it for.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "k525",
+   "name": "OnLogic Karbon 525 (sealed car PC with NVIDIA graphics)",
+   "tier": "nolimit",
+   "price": [
+    5403,
+    5403,
+    5403
+   ],
+   "priceNote": "OnLogic's own page, before options.",
+   "priceDate": "2026-12-30",
+   "url": "https://www.onlogic.com/store/k525/",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Not measured, depends on the graphics module"
+   },
+   "detector": "Depends on the graphics module",
+   "cameras": "USB, network. Compresses video",
+   "cameraCount": null,
+   "nvme": "Yes",
+   "watts": null,
+   "heat": "Rated -40 to 70 °C, no fan",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "12 to 48 V with ignition timer",
+   "sleep": "Follows the ignition by itself",
+   "size": "Large and heavy",
+   "weather": "Rated for any New Hampshire winter but the record. Of the computers here with NVIDIA graphics, the only one",
+   "verdict": "possible",
+   "why": "The toughest body there is, at twelve times the kit's price.",
+   "good": [
+    "Made for vehicles",
+    "Coldest and hottest rating"
+   ],
+   "bad": [
+    "Price",
+    "Size"
+   ],
+   "unchecked": [
+    "Which graphics module, and its speed"
+   ]
+  },
+  {
+   "id": "neousys",
+   "name": "Neousys Nuvo-9154GC (car PC with camera sockets)",
+   "tier": "nolimit",
+   "price": null,
+   "priceNote": "By quote only.",
+   "priceDate": null,
+   "url": "https://www.neousys-tech.com/en/product/processor/gpu-computing/nvidia-rtx",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Depends on the RTX card (up to 150 W)"
+   },
+   "detector": "Depends on the card",
+   "cameras": "Four car-grade cameras (GMSL2), network. Compresses video",
+   "cameraCount": 4,
+   "nvme": "Yes",
+   "watts": null,
+   "heat": "Not read",
+   "available": "unknown",
+   "availableNote": "By quote",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "8 to 48 V with ignition sensing: the best range here",
+   "sleep": "Follows the ignition",
+   "size": "Large",
+   "weather": "No weather rating found",
+   "verdict": "possible",
+   "why": "Built for exactly this job, for company budgets.",
+   "good": [
+    "Car cameras, ignition and voltage solved"
+   ],
+   "bad": [
+    "Price unknown, surely high",
+    "150 W card"
+   ],
+   "unchecked": [
+    "Price, temperature"
+   ]
+  },
+  {
+   "id": "halo",
+   "name": "Mini PC, Ryzen AI Max+ 395 (Strix Halo)",
+   "tier": "nolimit",
+   "price": [
+    2340,
+    2600,
+    4230
+   ],
+   "priceNote": "64 GB from about $2,400, 128 GB about $3,650 to $3,900. Plus a strong 12 V converter, cable, fuse and mount (estimate, $140 to $330). Framework lists 64 GB at $1,959, on pre-order.",
+   "priceDate": "2026-12-30",
+   "url": "https://computingforgeeks.com/ryzen-ai-max-395-mini-pc-comparison/",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "Not measured. The strongest built-in graphics, perhaps near the Arc B580's 39 ms"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB, several. Compresses video",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Strong converter, 100 W and more",
+   "sleep": "PC sleep",
+   "size": "Large mini PC",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Pays for 64 GB and more of memory that driving doesn't need.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "xavier",
+   "name": "Used Jetson Xavier NX",
+   "tier": "cheap",
+   "price": [
+    229,
+    356,
+    565
+   ],
+   "priceNote": "Used; the middle is an estimate. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://qscompute.com/blog/used-refurbished-jetson-orin-market-guide-2026",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "JetLink doesn't support it"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB",
+   "cameraCount": null,
+   "nvme": "1 TB disk goes inside",
+   "watts": null,
+   "heat": "Not looked up",
+   "available": "used only",
+   "availableNote": "",
+   "link": "None",
+   "power": "9 to 20 V",
+   "sleep": "Not checked",
+   "size": "As the kit",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Too old for the software.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "tbbox",
+   "name": "Thunderbolt graphics box",
+   "tier": "sweet",
+   "price": [
+    300,
+    549,
+    549
+   ],
+   "priceNote": "From about $300 with a card, $549 used with an RTX 4060.",
+   "priceDate": "2026-12-30",
+   "url": "",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "The 3X can't use Thunderbolt"
+   },
+   "detector": "No",
+   "cameras": "No",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "Not looked up",
+   "available": "in stock",
+   "availableNote": "",
+   "link": "None. Only behind a mini PC",
+   "power": "Mains supply",
+   "sleep": "No",
+   "size": "A shoe box",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Doesn't connect to the 3X at all.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "ownboard",
+   "name": "Our own board under a Jetson module, or our own graphics dock",
+   "tier": "sweet",
+   "price": null,
+   "priceNote": "The module alone is $459, more than the whole kit.",
+   "priceDate": null,
+   "url": "",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "As the module"
+   },
+   "detector": "As the module",
+   "cameras": "As designed",
+   "cameraCount": null,
+   "nvme": "As designed",
+   "watts": null,
+   "heat": "As designed",
+   "available": "unknown",
+   "availableNote": "",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "As designed",
+   "sleep": "As designed",
+   "size": "As designed",
+   "weather": "As designed",
+   "verdict": "no",
+   "why": "Costs more than the finished kit before the board is even made.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "solder",
+   "name": "Soldering computing into the 3X",
+   "tier": "free",
+   "price": null,
+   "priceNote": "Not priced.",
+   "priceDate": null,
+   "url": "",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "No free connection inside"
+   },
+   "detector": "No",
+   "cameras": "All its camera inputs are taken",
+   "cameraCount": 0,
+   "nvme": "No",
+   "watts": null,
+   "heat": "As the 3X",
+   "available": "unknown",
+   "availableNote": "",
+   "link": "Inside",
+   "power": "From the 3X",
+   "sleep": "As the 3X",
+   "size": "Inside",
+   "weather": "As the 3X",
+   "verdict": "no",
+   "why": "One slip ends the 3X.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  },
+  {
+   "id": "aaeon",
+   "name": "AAEON BOXER-8621AI (sealed Orin Nano)",
+   "tier": "more",
+   "price": [
+    1313,
+    1330,
+    1414
+   ],
+   "priceNote": "Maker's shop, from a search summary, undated. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://eshop.aaeon.com/ai-embedded-box-pc-nvidia-jetson-orin-nano-boxer-8621ai-jp511n-a1-1010.html",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "25 ms if it can run at the Super speed, not checked"
+   },
+   "detector": "31 (derived) to 110 pictures a second, by speed",
+   "cameras": "USB, network",
+   "cameraCount": null,
+   "nvme": "No: takes only 42 mm disks",
+   "watts": null,
+   "heat": "Rated -15 to 60 °C, no fan, needs some moving air",
+   "available": "unknown",
+   "availableNote": "Stock not looked up",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "12 to 24 V: engine start can dip below 12",
+   "sleep": "Not checked",
+   "size": "Not found",
+   "weather": "Covers an average January night and a warm car. Record cold is still below it",
+   "verdict": "no",
+   "why": "Dearer than Seeed's, and your disk doesn't fit.",
+   "good": [
+    "No fan"
+   ],
+   "bad": [
+    "Takes only 42 mm disks",
+    "Price"
+   ],
+   "unchecked": [
+    "Super speed"
+   ]
+  },
+  {
+   "id": "nru160",
+   "name": "Neousys NRU-160 family (waterproof Orin Nano or NX)",
+   "tier": "nolimit",
+   "price": null,
+   "priceNote": "By quote only.",
+   "priceDate": null,
+   "url": "https://www.neousys-tech.com/en/product/feature/gmsl-camera/nru-160-awp",
+   "model": {
+    "ms": null,
+    "kind": "unknown",
+    "text": "25 ms if it can run at the Super speed, not checked"
+   },
+   "detector": "As the Orin Nano or NX inside",
+   "cameras": "Car-camera or network sockets, by model",
+   "cameraCount": null,
+   "nvme": "Not checked",
+   "watts": null,
+   "heat": "Rated -25 to 70 °C, no fan, waterproof (IP66)",
+   "available": "unknown",
+   "availableNote": "Through dealers",
+   "link": "One USB 3 cable (A to C) to the 3X, with JetLink",
+   "power": "Not checked",
+   "sleep": "Not checked",
+   "size": "Not found",
+   "weather": "Covers an average January night and a warm car. Record cold is still below it",
+   "verdict": "possible",
+   "why": "The best body around the same chip, made for vehicles. Price unknown.",
+   "good": [
+    "Waterproof",
+    "Car-camera sockets"
+   ],
+   "bad": [
+    "No public price"
+   ],
+   "unchecked": [
+    "Price, voltage, speed"
+   ]
+  },
+  {
+   "id": "ruggedx86",
+   "name": "Vehicle PC with Intel N97 or N305 (Arestech, Teguar, Arbor)",
+   "tier": "cheap",
+   "price": [
+    638,
+    977,
+    1463
+   ],
+   "priceNote": "Arbor $599 and $839, Teguar $1,323, Arestech without a price. Search summaries, the middle is an estimate. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://things-embedded.com/us/arestech/cb-2200-2250/",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Too slow (estimate), as the other N305 computers"
+   },
+   "detector": "Low",
+   "cameras": "USB, several. Compresses video",
+   "cameraCount": null,
+   "nvme": "Not checked",
+   "watts": null,
+   "heat": "Arestech rated -40 to 70 °C, no fan. The others not checked",
+   "available": "unknown",
+   "availableNote": "Through dealers",
+   "link": "Network over USB, our own software",
+   "power": "Arestech 9 to 48 V with ignition wire",
+   "sleep": "Follows the ignition by itself (Arestech)",
+   "size": "Small box, not measured",
+   "weather": "The Arestech covers any New Hampshire winter but the record",
+   "verdict": "only with others",
+   "why": "The right body for a car with too little brain.",
+   "good": [
+    "Ignition wire built in",
+    "Takes a low voltage at engine start"
+   ],
+   "bad": [
+    "No big model"
+   ],
+   "unchecked": [
+    "Price of the Arestech"
+   ]
+  },
+  {
+   "id": "rubik",
+   "name": "Rubik Pi 3 (Qualcomm QCS6490, as the Dragon Q6A)",
+   "tier": "cheap",
+   "price": [
+    338,
+    355,
+    439
+   ],
+   "priceNote": "Maker's shop, from a search summary. $179 at launch. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140).",
+   "priceDate": "2026-12-30",
+   "url": "https://www.thundercomm.com/product/rubik-pi/",
+   "model": {
+    "ms": null,
+    "kind": "cannot",
+    "text": "Same chip as the Dragon Q6A, so too slow with the normal tools (estimate)"
+   },
+   "detector": "Not looked up",
+   "cameras": "USB and camera sockets",
+   "cameraCount": null,
+   "nvme": "Not checked",
+   "watts": null,
+   "heat": "No rating found",
+   "available": "short",
+   "availableNote": "Out of stock at Arrow",
+   "link": "Our own software",
+   "power": "Not checked",
+   "sleep": "Not known",
+   "size": "Small board",
+   "weather": "No weather rating found",
+   "verdict": "no",
+   "why": "Dearer twin of the Dragon Q6A.",
+   "good": [],
+   "bad": [],
+   "unchecked": []
+  }
+ ],
+ "weather": [
+  "Average January night in Concord, NH: about -11 °C (12.9 °F). Average July afternoon: 28 °C (83 °F). National Weather Service.",
+  "A closed car in the sun: air at 47 °C after an hour on days of 35 °C and more, dashboard 69 °C (San Diego and Arizona study). In another test, 71 °C at the windscreen but only 35 °C in the footwell. So the box goes low and never on the dash.",
+  "The Jetson kit is rated 0 to 35 °C. Seeed's boxes: -10 to 60 °C with a fan, -20 to 60 °C sealed. OnLogic: -40 to 70 °C.",
+  "Rule for any box: don't start below its limit, hand back to the 3X when hot. The 3X drives by itself meanwhile, on the small model.",
+  "Snow melts off shoes: fix the box above the carpet, with cables leaving downward, and not where water collects. A fan also pulls in dust and damp air, a sealed box doesn't.",
+  "A cold box in a warming, damp car can get wet inside. Start it once the cabin has warmed, not at once.",
+  "More computing doesn't see through snow or a dirty lens. Whether the big model is better at night or in rain is unknown until the free test. Sensors for bad weather are a project of their own."
+ ],
+ "sensors": [
+  "No recommended sensor needs a special box: no car-camera (GMSL) socket and no second disk slot. A cold rating counts more than sockets.",
+  "LiDAR, last in the order: one ordinary network socket, about 22 Mbit/s for a Livox Mid-360 and 50 for a HAP (estimate), up to 23 GB an hour if all of it is kept.",
+  "Heat camera: one USB 2 connection, up to about 130 Mbit/s uncompressed. The Jetson kit's four USB-A sockets share one USB 2 link, so it can't run beside three webcams there: it or the webcams go on the USB-C socket.",
+  "Added radars: one USB adapter with only those radars on it. Nothing goes on the car's own CAN.",
+  "With every sensor the four USB-A sockets are full. More webcams need a hub with its own power on the USB-C socket.",
+  "Computing: no separate model for rain, snow or night is planned. The heat camera needs one small detector pass, shared with the webcams (not measured). A LiDAR detector doesn't fit beside the big model on the Orin Nano: 39 ms published for a small one. Simple geometry on the processor does.",
+  "Power: about 30 W on the 12 V feed beside the Jetson, up to 45 W at start. It comes from the fuse block, not from the Jetson."
+ ],
+ "unchecked": [
+  "Is the big model better on our own drives, at night and in rain? Free to test, and it decides everything.",
+  "JetLink's timing on our 3X, beside our own processes. The 25 ms were measured on a comma four.",
+  "The kit on a January morning and in a hot car. I found no test of either.",
+  "Whether the sealed Industrial J3011 runs at the Super speed. Ask Seeed before buying.",
+  "Whether an Orin NX or AGX works with JetLink. Its guide covers only the Orin Nano Super.",
+  "Engine start: Seeed's boxes want at least 12 V, the kit 9 V. The car's dip hasn't been measured.",
+  "The back of your Micron 2400 disk: it must be flat, without chips. It is listed as one-sided.",
+  "Prices from search summaries and eBay asking prices. Check again on the day. No sold prices were found.",
+  "Watts in the car are known only for the Jetson kit. Others show none."
+ ]
+}

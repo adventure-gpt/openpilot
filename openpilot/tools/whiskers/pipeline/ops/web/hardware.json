@@ -2,15 +2,20 @@
  "checked": "2026-12-30",
  "hold": "Nothing gets ordered until you say so. Earlier approvals are withdrawn, and a good price or a passed test is not a yes.",
  "next": {
-  "part": "case",
-  "text": "Drives are then safe on a long trip, before there is a Jetson. The case stays useful at home. Skip it if you want the Jetson within a few weeks, or if the disk is already in a case."
+  "part": "jetson",
+  "text": "With your spare 1 TB disk inside: storage, the big model, the sign camera and room for cameras in one box. **Two things decide it first:** the free test of the big model at home, and how cold it gets under the seat. The kit and your disk are both rated from 0 °C. In frost the 3X would drive alone, as today."
  },
  "free": {
   "you": [
    [
-    "Say which 2 TB disk it is",
-    "A photo of both sides is enough. Is it a spare one, or the one with the archive?",
+    "Look at the back of the 1 TB disk",
+    "No chips there means it fits the Jetson. A photo is enough.",
     "storage"
+   ],
+   [
+    "A thermometer under the passenger seat",
+    "A cheap one with a memory, for a week in January. It tells whether the $399 kit survives there.",
+    "compute"
    ],
    [
     "One session in an empty lot",
@@ -38,6 +43,11 @@
     "What the cabin camera sees at lane changes",
     "Counted in the recordings, by day and at night.",
     "cameras"
+   ],
+   [
+    "How fast the 1 TB disk writes when it is nearly full",
+    "On the PC, as soon as it is plugged in.",
+    "storage"
    ]
   ]
  },
@@ -45,19 +55,18 @@
   [
    "First buy",
    [
-    "case"
+    "jetson"
    ]
   ],
   [
-   "Just the Jetson",
+   "In a closed box",
    [
-    "jetson"
+    "sealed"
    ]
   ],
   [
    "Cheap way, everything",
    [
-    "case",
     "jetson",
     "c1",
     "c3",
@@ -73,12 +82,25 @@
     "radar",
     "board"
    ]
+  ],
+  [
+   "And for night and weather",
+   [
+    "jetson",
+    "c1",
+    "c3",
+    "c4",
+    "radar",
+    "care",
+    "thermal",
+    "corner"
+   ]
   ]
  ],
  "parts": {
   "case": {
-   "title": "USB case for your 2 TB disk",
-   "note": "The first buy, when you say so. Holds drives on the 3X while there is no connection home.",
+   "title": "USB case for your 1 TB disk",
+   "note": "Optional. Holds drives on the 3X while there is no Jetson.",
    "project": "storage",
    "source": "plan",
    "lines": [
@@ -96,12 +118,13 @@
   },
   "jetson": {
    "title": "Jetson Orin Nano Super",
-   "note": "The computer under the passenger seat. Your own 2 TB disk goes inside it, for $0.",
+   "note": "The first buy, when you say so. The computer under the passenger seat, with your own 1 TB disk inside for $0.",
    "project": "compute",
    "source": "compute",
    "instead": [
     "full",
-    "fenders"
+    "fenders",
+    "sealed"
    ],
    "lines": [
     {
@@ -143,13 +166,63 @@
     }
    ]
   },
+  "sealed": {
+   "title": "The same Jetson in a closed box",
+   "note": "Instead of the kit: closed, and rated down to -10 or -20 °C. Your 1 TB disk still ends at 0 °C, so for frost it needs another disk too.",
+   "project": "compute",
+   "source": "options",
+   "instead": [
+    "jetson",
+    "full",
+    "fenders"
+   ],
+   "lines": [
+    {
+     "item": "Seeed reComputer Super J3011 (-10 to 60 °C), or Industrial J3011 (-20 to 60 °C, no fan) at the high price",
+     "shop": "Seeed, Micro Center, Hackster",
+     "qty": 1,
+     "low": 616,
+     "expected": 769,
+     "high": 999,
+     "basis": "$769 at Seeed with a small disk, $616 at Micro Center but not available there, the Industrial $899 to $999",
+     "link": "https://www.seeedstudio.com/reComputer-Super-Bundle.html"
+    },
+    {
+     "item": "USB 3 cable, A to C, 3 m, to the 3X",
+     "shop": "several",
+     "qty": 1,
+     "low": 12,
+     "expected": 18,
+     "high": 35,
+     "basis": "estimate"
+    },
+    {
+     "item": "12 V lead, 5.5/2.5 mm plug, 25 W or more",
+     "shop": "several",
+     "qty": 1,
+     "low": 10,
+     "expected": 13,
+     "high": 25,
+     "basis": "estimate"
+    },
+    {
+     "item": "Fuse tap, wire, mount, strips",
+     "shop": "several",
+     "qty": 1,
+     "low": 17,
+     "expected": 25,
+     "high": 80,
+     "basis": "estimate"
+    }
+   ]
+  },
   "disk": {
    "title": "A new 500 GB disk",
-   "note": "Only if your 2 TB disk is the one that holds the archive.",
+   "note": "Only if your spare 1 TB disk turns out not to fit the Jetson.",
    "project": "storage",
    "source": "cheap",
    "needs": [
-    "jetson"
+    "jetson|sealed"
    ],
    "lines": [
     {
@@ -210,7 +283,7 @@
    "project": "cameras",
    "source": "cheap",
    "needs": [
-    "jetson",
+    "jetson|sealed",
     "c1"
    ],
    "instead": [
@@ -255,7 +328,7 @@
    "project": "cameras",
    "source": "cheap",
    "needs": [
-    "jetson",
+    "jetson|sealed",
     "c3"
    ],
    "instead": [
@@ -365,7 +438,7 @@
    "project": "board",
    "source": "parts",
    "needs": [
-    "jetson|full"
+    "jetson|sealed|full"
    ],
    "lines": [
     {
@@ -425,6 +498,7 @@
    "source": "parts",
    "instead": [
     "jetson",
+    "sealed",
     "disk",
     "c1",
     "c3",
@@ -622,18 +696,188 @@
      "basis": "estimate"
     }
    ]
+  },
+  "care": {
+   "title": "Glass care and a snow brush",
+   "note": "For what is in the car already.",
+   "project": "weather-care",
+   "source": "sensors",
+   "lines": [
+    {
+     "item": "Water-repellent for the windshield, soft snow brush, washer fluid for -30 °C",
+     "shop": "any car shop",
+     "qty": 1,
+     "low": 15.0,
+     "expected": 25.0,
+     "high": 40.0,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "thermal": {
+   "title": "Heat camera",
+   "note": "Used car camera with 640 x 512 points.",
+   "project": "weather-thermal",
+   "source": "sensors",
+   "needs": [
+    "jetson|sealed"
+   ],
+   "lines": [
+    {
+     "item": "Used 640 x 512 car thermal camera, IP67",
+     "shop": "eBay",
+     "qty": 1,
+     "low": 493.0,
+     "expected": 519.0,
+     "high": 1320.0,
+     "basis": "listed 2026-12-30",
+     "link": "https://www.ebay.com/shop/vehicle-thermal-camera?_nkw=vehicle+thermal+camera"
+    },
+    {
+     "item": "Video converter to USB",
+     "shop": "any",
+     "qty": 1,
+     "low": 15.0,
+     "expected": 40.0,
+     "high": 158.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Holder, cable, fuse",
+     "shop": "any",
+     "qty": 1,
+     "low": 20.0,
+     "expected": 35.0,
+     "high": 80.0,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "corner": {
+   "title": "Two corner radars",
+   "note": "Used Continental ARS 408-21, on their own wire.",
+   "project": "weather-corner-radar",
+   "source": "sensors",
+   "needs": [
+    "jetson|sealed"
+   ],
+   "lines": [
+    {
+     "item": "Used Continental ARS 408-21",
+     "shop": "eBay",
+     "qty": 2,
+     "low": 287.0,
+     "expected": 387.5,
+     "high": 1250.0,
+     "basis": "listed 2026-12-30",
+     "link": "https://www.ebay.com/itm/358535305156"
+    },
+    {
+     "item": "USB to CAN adapter with two ports, for these radars only",
+     "shop": "Waveshare and others",
+     "qty": 1,
+     "low": 80.0,
+     "expected": 100.0,
+     "high": 158.0,
+     "basis": "listed 2026-12-30",
+     "link": "https://www.waveshare.com/usb-can-b.htm"
+    },
+    {
+     "item": "Holders, plugs, wire, fuse",
+     "shop": "any",
+     "qty": 1,
+     "low": 40.0,
+     "expected": 70.0,
+     "high": 150.0,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "lidar": {
+   "title": "LiDAR on the roof",
+   "note": "Livox HAP, the one with road range and a simple network plug.",
+   "project": "weather-lidar",
+   "source": "sensors",
+   "needs": [
+    "jetson|sealed"
+   ],
+   "lines": [
+    {
+     "item": "Livox HAP (TX)",
+     "shop": "AIFitLab, eBay",
+     "qty": 1,
+     "low": 1599.0,
+     "expected": 1899.0,
+     "high": 2600.0,
+     "basis": "listed 2026-12-30",
+     "link": "https://aifitlab.com/products/livox-hap-tx"
+    },
+    {
+     "item": "Roof bar and holder",
+     "shop": "any",
+     "qty": 1,
+     "low": 60.0,
+     "expected": 120.0,
+     "high": 250.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Outdoor network cable, 12 V wire, fuse",
+     "shop": "any",
+     "qty": 1,
+     "low": 30.0,
+     "expected": 50.0,
+     "high": 100.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Water-repellent, spare window film",
+     "shop": "any",
+     "qty": 1,
+     "low": 10.0,
+     "expected": 15.0,
+     "high": 30.0,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "gps": {
+   "title": "Exact GPS",
+   "note": "Knows the place to a few centimeters under open sky, with a correction service.",
+   "project": "weather-lane-gps",
+   "source": "sensors",
+   "lines": [
+    {
+     "item": "ZED-F9P board",
+     "shop": "SparkFun",
+     "qty": 1,
+     "low": 208.0,
+     "expected": 260.0,
+     "high": 260.0,
+     "basis": "listed 2026-12-30",
+     "link": "https://www.sparkfun.com/sparkfun-gps-rtk-sma-breakout-zed-f9p-qwiic.html"
+    },
+    {
+     "item": "Roof antenna and cable",
+     "shop": "any",
+     "qty": 1,
+     "low": 50.0,
+     "expected": 70.0,
+     "high": 140.0,
+     "basis": "estimate"
+    }
+   ]
   }
  },
  "projects": [
   {
    "id": "storage",
    "topic": "computer",
-   "title": "2 TB disk for drives and clips",
+   "title": "1 TB disk for drives and clips",
    "status": "hold",
-   "parts": [
-    "case"
-   ],
+   "parts": [],
    "more": [
+    "case",
     "disk"
    ],
    "sources": [
@@ -641,14 +885,15 @@
     "compute"
    ],
    "need": "Lose no video on long trips, when nothing can be sent home.",
-   "gist": "118 hours of full recordings on board, against 4.6 hours on the 3X today.",
+   "gist": "About 52 hours of full recordings on board, against 4.6 hours on the 3X today. It lives in the Jetson.",
    "text": [
-    "The 3X keeps the last 66 GB, about 4.6 hours at full rate, and then deletes the oldest, copied or not. Your 2 TB disk would hold everything until it is home.",
-    "It can start on the 3X in a $35 USB case, copying only while parked. Later it moves into the Jetson and copies during the drive. Same folders in both places, so nothing has to be converted."
+    "The 3X keeps the last 66 GB, about 4.6 hours at full rate, and then deletes the oldest, copied or not. Your spare disk, a Micron 2400 with 1 TB, holds about six weeks of normal driving until it is home.",
+    "**Good enough? Yes, as a buffer on the way home.** It is a cheap laptop disk whose flash (QLC) turns slow once its fast part is full: perhaps 25 to 45 MB/s (estimate). The 3X needs 4 MB/s, five compressing cameras bring that to 8. **Three plain webcams at full rate would need up to 42: not on this disk.**",
+    "It goes into the Jetson and copies during the drive. If the Jetson is far off, the disk can work on the 3X before that, in a $35 USB case, copying only while parked. Same folders in both places, so nothing has to be converted."
    ],
    "tables": [
     {
-     "title": "What 1,700 GB holds",
+     "title": "What 750 GB of recordings hold",
      "head": [
       "What is recorded",
       "Per hour",
@@ -659,24 +904,163 @@
       [
        "The 3X, everything (measured)",
        "14.4 GB",
-       "118 hours",
-       "3 months"
+       "52 hours",
+       "6 weeks"
       ],
       [
        "And five cameras that compress well",
        "27.9 GB",
-       "61 hours",
-       "7 weeks"
+       "27 hours",
+       "3 weeks"
       ],
       [
        "And one plain webcam instead",
        "34 to 59 GB",
-       "29 to 49 hours",
-       "3 to 6 weeks"
+       "13 to 22 hours",
+       "10 to 18 days"
       ]
      ],
      "pick": 0,
-     "note": "The other 300 GB: 100 for the system and models, 200 always free."
+     "note": "Hours are hours of driving. All recordings share one pool: an empty camera part goes to the drives."
+    },
+    {
+     "title": "How the 1,000 GB are split",
+     "head": [
+      "For",
+      "Room",
+      "Why"
+     ],
+     "pick": 2,
+     "rows": [
+      [
+       "System, models and logs",
+       "100 GB",
+       "The Jetson starts from this disk too"
+      ],
+      [
+       "Always free",
+       "150 GB",
+       "This kind of flash needs empty room to stay fast and to wear evenly"
+      ],
+      [
+       "**Recordings**",
+       "**750 GB**",
+       "Drives from the 3X at 14.4 GB an hour, and camera clips"
+      ]
+     ]
+    },
+    {
+     "title": "The disk, checked",
+     "head": [
+      "",
+      "What it says",
+      "How sure"
+     ],
+     "rows": [
+      [
+       "Size",
+       "M.2, 22 x 80 mm, NVMe. **Fits the Jetson's long slot**",
+       "[Micron's product sheet](https://www.edgeelectronics.com/media/pdf/2400_ssd_product_brief.pdf): \"BA\" in MTFDKBA1T0QFM means 80 mm"
+      ],
+      [
+       "Chips on one side only",
+       "Listed as one-sided. The Jetson needs that",
+       "TechPowerUp, seen in a search summary. Micron's sheet doesn't say it for this size: look at the back once"
+      ],
+      [
+       "Wear",
+       "300 TB of writing",
+       "Micron's product sheet"
+      ],
+      [
+       "Fast writing",
+       "3,600 MB/s, on a brand-new disk",
+       "Micron's product sheet"
+      ],
+      [
+       "Writing once the fast part is full",
+       "No test of the 1 TB found. A 2 TB one: about 230 GB fast, then 50 to 90 MB/s. Half the chips, so perhaps 25 to 45 here",
+       "[A blog](https://blog.rottenwifi.com/micron-2400-mtfdkba512qfm-ssd-benchmarks-real-world-results-specs-and-sustained-writes/) quoting Hardwareluxx. The last number is our estimate"
+      ],
+      [
+       "Cold and heat",
+       "Rated 0 to 70 °C in use",
+       "Shop data, seen in a search summary. Not in Micron's sheet"
+      ]
+     ]
+    },
+    {
+     "title": "Speed and wear against what we need",
+     "head": [
+      "What is recorded",
+      "Writes",
+      "Per year",
+      "300 TB last"
+     ],
+     "rows": [
+      [
+       "The 3X, everything",
+       "4 MB/s",
+       "6.6 TB",
+       "45 years"
+      ],
+      [
+       "And five cameras that compress well",
+       "8 MB/s",
+       "13 TB",
+       "23 years"
+      ],
+      [
+       "And one plain webcam instead",
+       "9 to 16 MB/s",
+       "16 to 27 TB",
+       "11 to 19 years"
+      ],
+      [
+       "And three plain webcams at full rate",
+       "Up to 42 MB/s",
+       "68 TB",
+       "4 years"
+      ]
+     ],
+     "note": "At 75 minutes a day. The last row doesn't fit this disk: too fast for it, and only 5 hours of room. The disk writes somewhat more inside than we send it, so these are the best case."
+    },
+    {
+     "title": "The risks, and what we do about them",
+     "head": [
+      "Risk",
+      "What we do"
+     ],
+     "rows": [
+      [
+       "It slows down when full or hot",
+       "150 GB always free, empty room handed back to the disk (TRIM), copying held to 20 MB/s, a flat thermal pad"
+      ],
+      [
+       "More comes in than it can write",
+       "Recording comes before catching up. Cameras compress, or keep only the minutes around an event"
+      ],
+      [
+       "Many small writes wear this flash and slow it down",
+       "One-minute files, written from start to end in large pieces and never changed. No swap file, and system logs stay in memory"
+      ],
+      [
+       "Power goes while it writes",
+       "Each file is forced onto the disk, read back and compared before it counts. The 3X keeps its copy for 4.6 hours"
+      ],
+      [
+       "The disk dies and holds the only copy",
+       "Bring drives home often, and read the disk's own health counters with every copy"
+      ],
+      [
+       "Cold",
+       "No start below 0 °C, in any box: a closed box rated for -20 °C doesn't make this disk frost-proof. The 3X drives and records alone meanwhile"
+      ],
+      [
+       "Somebody takes it",
+       "The Jetson encrypts it. This version of the disk has no full self-encryption that we could rely on"
+      ]
+     ]
     },
     {
      "title": "Where it lives",
@@ -760,39 +1144,43 @@
     }
    ],
    "decided": [
+    "It is the spare, unused disk: a Micron 2400 with 1 TB (MTFDKBA1T0QFM), by its label. Not 2 TB as we thought. The disk with the archive stays in the desktop (you, December 30).",
     "The disk is mainly on-board storage for when there is no connection to the archive (you, December 30).",
     "The 3X never records straight to the disk, so a loose plug can't cost a recording.",
     "Sound is never recorded by the new cameras, and recordings in the Jetson get encrypted."
    ],
    "open": [
-    "**Which disk is it?** The desktop's drive D: is also a 2 TB NVMe in a Best Buy case, and it holds the drive archive. If that is the one, it stays where it is.",
-    "Are its chips on one side only, and is it 80 mm long at most, without a tall heatsink? The Jetson needs that. A photo of both sides is enough.",
-    "Does the 3X's port feed this disk without a restart, and does it disturb GPS? An old USB stick is enough for a first try.",
-    "It is erased before its first use, so somebody has to look at what is on it."
+    "Are there chips on its back? It is listed as one-sided, and the Jetson needs that. One look, or a photo, settles it.",
+    "How fast it writes once the fast part is full. A free test at home, before it goes into the car: 300 GB in one go, one to three hours.",
+    "Does the 3X's port feed this disk without a restart, and does it disturb GPS? Only matters for the $35 case. An old USB stick is enough for a first try.",
+    "It is unused, but it gets a look before it is erased for its first use."
    ],
    "needs": [
-    "Nothing. It works before there is a Jetson."
-   ]
+    "The Jetson. Or the optional $35 case, to use the disk on the 3X before that."
+   ],
+   "free": "$0"
   },
   {
    "id": "compute",
    "topic": "computer",
-   "title": "Jetson: a computer under the seat",
+   "title": "A computer under the seat",
    "status": "hold",
    "parts": [
     "jetson"
    ],
    "more": [
+    "sealed",
     "disk"
    ],
    "sources": [
+    "options",
     "compute",
     "plan"
    ],
    "need": "More computing in the car, ideally cheap: new hardware or a circuit board of our own is fine.",
-   "gist": "One small computer on one USB cable. The 3X still does the driving.",
+   "gist": "The best value is a Jetson on one USB cable. 64 computers were compared. The 3X still does the driving.",
    "text": [
-    "Of about 30 options it is the only one under $800 that runs comma's big driving model, takes cameras, takes the 2 TB disk inside and sleeps on 12 V.",
+    "Of the 64 options it is the best value that runs comma's big driving model, takes cameras, takes the 1 TB disk inside and sleeps on 12 V. [[computers]]",
     "Before buying, a free test: the big model on your recorded drives, next to today's model. In comma's own tests, known only at second hand, the big model was better on highways (78% against 73%) and worse in turns (51% against 54%)."
    ],
    "tables": [
@@ -837,143 +1225,45 @@
      ]
     },
     {
-     "title": "The options that matter",
+     "title": "The kit, or the closed box?",
      "head": [
-      "Option",
-      "Price",
-      "Big model",
-      "Cameras",
-      "2 TB disk",
-      "In the car"
+      "",
+      "Kit",
+      "Closed box, Seeed"
      ],
      "rows": [
       [
-       "**Jetson Orin Nano Super kit**",
-       "$399",
-       "25 ms measured, with cable",
-       "USB",
-       "Yes, inside",
-       "12 V, 0.3 W asleep. Rated 0 to 35 °C only"
+       "All in",
+       "About $455",
+       "About $825 to $1,055"
       ],
       [
-       "The same chip in a sealed box",
-       "$806 to $899",
-       "The same, if it reaches that speed",
-       "USB, network",
-       "Yes",
-       "Best body: no fan, made for heat and cold"
+       "Rated for",
+       "0 to 35 °C",
+       "-10 to 60 °C, or -20 to 60 °C without a fan"
       ],
       [
-       "Orin NX 16 GB (Seeed J4012)",
-       "$1,503",
-       "About the same",
-       "USB, and car cameras with the right board",
-       "Yes",
-       "Good. You pay for video and memory, not speed"
+       "Your 1 TB disk inside",
+       "Rated 0 to 70 °C",
+       "**The same: from 0 °C.** Real frost needs an industrial disk too, no price looked up"
       ],
       [
-       "AGX Orin 64 GB",
-       "$3,499",
-       "About half the time (estimate)",
-       "Many",
-       "Yes",
-       "Big and dear"
+       "Big model",
+       "25 ms measured",
+       "Nobody has published it"
       ],
       [
-       "comma's Chestnut",
-       "$899",
-       "Yes, with lots of room",
-       "None",
-       "No",
-       "Takes the 3X's only free port"
+       "Sleeps and wakes with the 3X",
+       "Yes, 0.3 W",
+       "Not tested"
       ],
       [
-       "iPhone 18 Pro",
-       "$0 if it is your phone",
-       "14 ms measured",
-       "None",
-       "No",
-       "Your phone is then busy"
-      ],
-      [
-       "Used MacBook Air M1",
-       "$380 to $430",
-       "25 to 30 ms on similar ones",
-       "USB",
-       "Outside",
-       "Still a laptop in the car"
-      ],
-      [
-       "Mini PC with RTX 4060",
-       "$1,000 refurbished",
-       "About 25 ms (estimate)",
-       "Yes",
-       "Yes",
-       "100 W and more"
-      ],
-      [
-       "Intel N150 mini PC",
-       "$285 to $360",
-       "No",
-       "Yes",
-       "Yes",
-       "Only cameras and storage"
-      ],
-      [
-       "Raspberry Pi 5 with Hailo-8",
-       "About $290",
-       "No",
-       "USB",
-       "With an extra board",
-       "Cameras only"
-      ],
-      [
-       "Radxa Dragon Q6A",
-       "$199 to $250",
-       "29 ms once, 83 to 98 with normal tools",
-       "Yes",
-       "Short ones only",
-       "Watch this one"
+       "Below its rating, or when hot",
+       "It stays off and the 3X drives alone, as today",
+       "The same, on fewer days"
       ]
      ],
-     "pick": 0,
-     "note": "The big model has to answer within 50 ms, cable and 3X included. All of the about 30 options are in the document."
-    },
-    {
-     "title": "By budget",
-     "head": [
-      "Budget",
-      "Buy",
-      "You get"
-     ],
-     "rows": [
-      [
-       "$0",
-       "Nothing",
-       "Whether the big model is worth it, and whether a disk on the 3X works"
-      ],
-      [
-       "About $35",
-       "The USB case",
-       "Storage for drives, copying while parked"
-      ],
-      [
-       "**About $455**",
-       "The Jetson, with your disk inside",
-       "Storage, big model, sign camera and cameras in one box. **The one to aim for**"
-      ],
-      [
-       "About $900",
-       "The same in a sealed box, if the kit can't take the cold or heat",
-       "Or Chestnut, if you never want cameras or the disk"
-      ],
-      [
-       "$1,500 and up",
-       "Orin NX with car-grade cameras",
-       "The full camera plan"
-      ]
-     ],
-     "pick": 2
+     "note": "So the closed box alone doesn't solve a frosty morning. It helps in summer, and against dirt and damp. A thermometer under the seat for a week in January tells how often it matters."
     },
     {
      "title": "Steps, and when to stop",
@@ -1019,11 +1309,12 @@
    "open": [
     "Is the big model better at our stops, bends and turns? The free test answers it.",
     "Does JetLink, the open source link between the two, hold its timing on our 3X? It is young and isn't in WhiskersPilot yet: adding it is the work of step 2.",
-    "Cold and heat: the kit is rated for 0 to 35 °C, and a winter night or a car in the sun is outside that.",
-    "Can it carry five cameras at once? Its four USB-A sockets share one USB 2 link."
+    "**Kit or closed box?** The kit is rated for 0 to 35 °C. The average January low in Concord is about -11 °C, and a parked car in the sun passes 38 °C.",
+    "Can it carry five cameras at once? Its four USB-A sockets share one USB 2 link.",
+    "Do Seeed's boxes run at full speed under the big model, and do they sleep and wake with the 3X?"
    ],
    "needs": [
-    "Nothing. Without your disk it starts from a memory card."
+    "Nothing. The big model's free test comes first."
    ]
   },
   {
@@ -1048,7 +1339,8 @@
    "gist": "USB webcams on the Jetson. The first one is tested on a PC at home, for about $57. The Jetson comes on top.",
    "text": [
     "The 3X's own cameras cover the front and the driving. They can't see the next lane beside the car, or anything behind it.",
-    "No hole and no wire outside until the last step. It starts on the biggest doubt: whether a cheap camera sees a fast car early enough at night."
+    "No hole and no wire outside until the last step. It starts on the biggest doubt: whether a cheap camera sees a fast car early enough at night.",
+    "**Bad weather:** all cameras fail for the same reasons at the same moment, so more of them don't back each other up in snow or fog. Night is the big doubt, and the $57 test answers it. [[weather]]"
    ],
    "tables": [
     {
@@ -1221,7 +1513,8 @@
    "gist": "Five cameras see the whole next lane, everything beside the car and 120 m back.",
    "text": [
     "Four fisheyes where Hyundai puts them on the Limited (nose, tail and under both mirrors) and one longer lens behind the rear window. It scores 98 of 100 against 68 for side, rear side and rear cameras as first described.",
-    "**Why it costs so much:** nothing in it is made for Hyundais. The money goes to sealed car cameras at $459 each, a computer with inputs for their cable ($1,639), and about $1,700 for the rest."
+    "**Why it costs so much:** nothing in it is made for Hyundais. The money goes to sealed car cameras at $459 each, a computer with inputs for their cable ($1,639), and about $1,700 for the rest.",
+    "**Bad weather:** sealed doesn't mean clean. Slush on an outside lens ends its picture until somebody wipes it. [[weather]]"
    ],
    "tables": [
     {
@@ -1371,7 +1664,41 @@
    ],
    "needs": [
     "The cheap way's answers. Its bigger computer takes the Jetson's place, on the same power wire and the same cable."
-   ]
+   ],
+   "conditions": {
+    "night": {
+     "grade": "fair",
+     "text": "Made for cars, better than a webcam. Still needs some light"
+    },
+    "rain": {
+     "grade": "fair",
+     "text": "Drops on the lens stay until wind takes them"
+    },
+    "snow": {
+     "grade": "poor",
+     "text": "Outside lenses get covered. Heated ones cost more"
+    },
+    "fog": {
+     "grade": "fair",
+     "text": "Shorter view, like every camera"
+    },
+    "heat": {
+     "grade": "good",
+     "text": "Sealed and rated for cars"
+    },
+    "power": {
+     "grade": "fair",
+     "text": "A bigger computer and seven cameras, on its own fuse"
+    },
+    "space": {
+     "grade": "fair",
+     "text": "Wires through the doors to the mirrors"
+    },
+    "order": {
+     "grade": "poor",
+     "text": "After the cheap way's answers"
+    }
+   }
   },
   {
    "id": "radar",
@@ -1391,7 +1718,8 @@
    "gist": "A small box behind the front bumper. Software built and simulated, never on a car.",
    "text": [
     "One radar sends both the factory cruise and the emergency braking, on wires that don't pass through the 3X. WhiskersPilot has to silence the cruise part, so today the emergency braking goes off with it, for the whole drive.",
-    "The box sits between the radar and its plug and holds back only the cruise messages. If it loses power, the radar is connected as from the factory. Two Sonatas in public logs already drive with such a box."
+    "The box sits between the radar and its plug and holds back only the cruise messages. If it loses power, the radar is connected as from the factory. Two Sonatas in public logs already drive with such a box.",
+    "**Bad weather:** this one works in the dark, in rain and in fog. Snow packed on the grille is its weak spot. [[weather]]"
    ],
    "tables": [
     {
@@ -1481,6 +1809,217 @@
    ],
    "needs": [
     "A drive in the mode Factory AEB, then a bench test. Nothing from the computer or the cameras."
+   ]
+  },
+  {
+   "id": "weather-care",
+   "topic": "sensors",
+   "title": "Clean and check what is there",
+   "status": "hold",
+   "parts": [
+    "care"
+   ],
+   "more": [],
+   "sources": [
+    "sensors",
+    "plan"
+   ],
+   "need": "See and be seen as well as today's sensors can, in any weather.",
+   "gist": "Keep windshield and grille clear, and let WhiskersPilot say when a sensor sees nothing. Records only, warns only.",
+   "text": [
+    "**The best bad-weather sensor is already in the car: its radar.** It needs no light, and rain and fog hardly bother it. Wet snow or ice on the grille blinds it, and WhiskersPilot doesn't notice that today.",
+    "So first comes a warning when a sensor goes blind: no radar objects for minutes while the camera sees cars. That is software only, not built yet. Brushing the grille and the windshield is free. [[weather]]"
+   ],
+   "tables": [
+    {
+     "title": "What to add, if anything, for bad weather",
+     "head": [
+      "Set",
+      "Expected",
+      "From, to",
+      "What you get"
+     ],
+     "pick": 2,
+     "rows": [
+      [
+       "Minimum",
+       "$25",
+       "$15 to $40",
+       "Radar and cameras as they are, but clean, and a warning when one is blind"
+      ],
+      [
+       "Cameras only",
+       "$741",
+       "$669 to $1,248",
+       "Next lane and behind, by day; at night if C1 passes"
+      ],
+      [
+       "Sensible",
+       "$1,335",
+       "$1,197 to $2,806",
+       "And people and deer in the dark"
+      ],
+      [
+       "+ radar",
+       "$2,280",
+       "$1,891 to $5,614",
+       "And crossing traffic, in the dark and fog"
+      ],
+      [
+       "Full, + LiDAR",
+       "$4,364",
+       "$3,590 to $8,594",
+       "And exact shapes ahead, in the dark and light rain"
+      ]
+     ],
+     "note": "Each set includes the ones above it, and from \"Cameras only\" on the Jetson and three webcams. Marked: what our research recommends for night driving with deer around. Nothing is ordered."
+    }
+   ],
+   "decided": [
+    "Nothing gets ordered until you say so"
+   ],
+   "open": [
+    "At what loss of radar objects or lane lines should it warn? Needs the snow recording"
+   ],
+   "needs": [
+    "One night drive with low beams on above 20 mph, and one drive with snow on the road, driven by hand and recorded"
+   ]
+  },
+  {
+   "id": "weather-thermal",
+   "topic": "sensors",
+   "title": "Heat camera ahead",
+   "status": "later",
+   "parts": [
+    "thermal"
+   ],
+   "more": [
+    "jetson",
+    "sealed"
+   ],
+   "sources": [
+    "sensors",
+    "plan"
+   ],
+   "need": "People and deer in the dark, farther than the low beams reach.",
+   "gist": "People and deer in the dark, beyond the low beams. A picture and a warning on the screen, no braking.",
+   "text": [
+    "**The first new sensor that would see something nothing in the car sees.** Warm bodies stand out in the dark and in the glare of headlights. In fog it is the best of the cameras, not a cure.",
+    "It has to sit outside, because heat doesn't pass through a windshield. It shows and warns. It doesn't brake. [[sensors]]"
+   ],
+   "tables": [],
+   "decided": [
+    "It shows and warns only. Nothing here steers or brakes."
+   ],
+   "open": [
+    "Which video output the used unit has",
+    "A free first look: borrow a heat camera for one evening"
+   ],
+   "needs": [
+    "Jetson",
+    "A place in the grille beside the radar, not in front of it"
+   ]
+  },
+  {
+   "id": "weather-corner-radar",
+   "topic": "sensors",
+   "title": "Two radars at the front corners",
+   "status": "later",
+   "parts": [
+    "corner"
+   ],
+   "more": [
+    "jetson",
+    "sealed"
+   ],
+   "sources": [
+    "sensors",
+    "plan"
+   ],
+   "need": "Cars that cross at a junction or cut in, also in the dark and in fog.",
+   "gist": "Crossing cars at junctions and cars cutting in, also in the dark and in fog. Records and warns only.",
+   "text": [
+    "Radars straight ahead would double what the car has. At the front corners they look where nothing in the car looks today.",
+    "They are used parts, they never touch the car's CAN, and they go in while the bumper is off for the radar box. [[sensors]]"
+   ],
+   "tables": [],
+   "decided": [
+    "Never on the car's CAN"
+   ],
+   "open": [
+    "Does the bumper let it through?",
+    "Two radars beside the car's own: do they disturb each other?"
+   ],
+   "needs": [
+    "Jetson",
+    "Bumper cover off: do it together with the radar box",
+    "FCC number on each radar"
+   ]
+  },
+  {
+   "id": "weather-lidar",
+   "topic": "sensors",
+   "title": "One LiDAR on the roof",
+   "status": "later",
+   "parts": [
+    "lidar"
+   ],
+   "more": [
+    "jetson",
+    "sealed"
+   ],
+   "sources": [
+    "sensors",
+    "plan"
+   ],
+   "need": "The exact shape of the road ahead: stopped trucks, parked cars, curbs, snowbanks.",
+   "gist": "The exact shape of the road ahead: stopped trucks, parked cars, curbs, snowbanks. Records first.",
+   "text": [
+    "**It comes last.** It measures shapes exactly, also in the dark. But it is the first to fail in fog and snow, just where help is wanted, and no part of WhiskersPilot can use it yet.",
+    "Smaller ones for $400 to $900 put 1 to 5 points on a car at 40 m: too few for a road. [[sensors]]"
+   ],
+   "tables": [],
+   "decided": [
+    "Own light, but no replacement for radar in fog and snow"
+   ],
+   "open": [
+    "Whether any shop has one in stock",
+    "A place where wipers don't reach: who cleans it while driving?"
+   ],
+   "needs": [
+    "Jetson's network socket",
+    "About 26 W for a moment at start, from the fuse block"
+   ]
+  },
+  {
+   "id": "weather-lane-gps",
+   "topic": "sensors",
+   "title": "Exact GPS with Road Memory",
+   "status": "later",
+   "parts": [
+    "gps"
+   ],
+   "more": [],
+   "sources": [
+    "sensors",
+    "plan"
+   ],
+   "need": "Know where the lane is when snow hides the lines.",
+   "gist": "Knows where the lane was before the snow, on roads already driven. An experiment.",
+   "text": [
+    "**No sensor sees lane lines under snow.** This only knows where they were, on roads driven before. An experiment that needs Road Memory to work first.",
+    "In covered snow you drive. Nothing on this page changes that."
+   ],
+   "tables": [],
+   "decided": [
+    "Never the only reason to steer"
+   ],
+   "open": [
+    "Accuracy under trees"
+   ],
+   "needs": [
+    "A correction service, yearly price not found",
+    "Road Memory proven in the dry first"
    ]
   },
   {
@@ -1880,7 +2419,7 @@
       ],
       [
        "Jetson, long M.2 slot",
-       "**The 2 TB disk**",
+       "**The 1 TB disk**",
        ""
       ],
       [
@@ -2064,13 +2603,13 @@
    "title": "One plan for all car hardware",
    "branch": "whiskerspilot-compute",
    "path": "docs/whiskerspilot/HARDWARE-ARCHITECTURE.md",
-   "blob": "c3f29fb0f1257ee6658aaaa76446a15f01a5a827"
+   "blob": "9fd9350cdf4d08c921f28222ee0e2a54fcf2ff69"
   },
   "compute": {
    "title": "More computing power in the car",
    "branch": "whiskerspilot-compute",
    "path": "docs/whiskerspilot/COMPUTE.md",
-   "blob": "15ea84336dea41296859af4be88eda8f7af240e5"
+   "blob": "d4aa5ac911bd8b67f76f75d298cd1c9400ce6d35"
   },
   "cameras": {
    "title": "Cameras all around the car",
@@ -2121,10 +2660,10 @@
    "blob": "a15384bc6cbe9245ee8b38f42787093081273838"
   },
   "options": {
-   "title": "Panda options, one by one",
-   "branch": "whiskerspilot-steer-after-brake",
-   "path": "docs/whiskerspilot/PANDA-OPTIONS.md",
-   "blob": "3f8b2e6873ae67512f51f77df758cd3c64a30a2e"
+   "title": "Every computer we compared",
+   "branch": "whiskerspilot-compute",
+   "path": "docs/whiskerspilot/COMPUTE-OPTIONS.md",
+   "blob": "e185679805adbb61044a228e2eb0cbdff754b1a5"
   },
   "aeb": {
    "title": "The Sonata's own emergency braking",
@@ -2137,6 +2676,12 @@
    "branch": "whiskerspilot-radaraeb",
    "path": "docs/whiskerspilot/RADAR.md",
    "blob": "7a8f6d6b9321a5dc5625564b845732b273ffaa8b"
+  },
+  "sensors": {
+   "title": "Sensors beyond cameras, and bad weather",
+   "branch": "whiskerspilot-sensors",
+   "path": "docs/whiskerspilot/SENSORS-WEATHER.md",
+   "blob": "3088ac95615ac11a14ea713cd39a8d37be0bf9a3"
   }
  },
  "coverage": {
@@ -2712,5 +3257,12 @@
    "near": 100,
    "behind": 120
   }
- }
+ },
+ "meaning": [
+  "**The radar box** gains most: the sensor behind it hardly cares about dark, rain or fog.",
+  "**Webcams** help by day. At night only the test C1 can say.",
+  "**More steering strength** doesn't help on ice: there the tires are the limit.",
+  "**LiDAR** is no answer to snow or fog.",
+  "**Snow over the lane lines:** no sensor sees them. Then you drive."
+ ]
 }

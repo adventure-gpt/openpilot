@@ -185,6 +185,20 @@ class TestPhone(PageCase):
             beyond = "[...document.querySelectorAll('.gears *')].filter((e) => !e.closest('svg') && e.getBoundingClientRect().right > innerWidth + 1).length"
             self.assertEqual((self.page.evaluate(SMALL), self.page.evaluate(beyond)), ([], 0))
             self.shot(f"hardware-{width}x{height}")
+            for view in ("computers", "sensors", "weather", "review"):
+              link = self.page.locator(f".views a[href$={view}]")
+              if not link.count():  # its data isn't there yet
+                continue
+              link.click()
+              self.page.wait_for_selector(".option, .matrix")
+              if view in ("computers", "sensors"):
+                self.page.locator(".option summary").nth(1).click()
+                for n in (0, 1):
+                  self.page.locator(".compare").nth(n).click()
+              self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"), view)
+              inner = beyond.replace("!e.closest('svg')", "!e.closest('svg, .wide, .matrix')")
+              self.assertEqual((self.page.evaluate(SMALL), self.page.evaluate(inner)), ([], 0), view)
+              self.shot(f"hardware-{view}-{width}x{height}")
           if place == "#/tests":
             self.assertEqual(self.page.locator(".check a").count(), 2)
             self.shot(f"tests-{width}x{height}")

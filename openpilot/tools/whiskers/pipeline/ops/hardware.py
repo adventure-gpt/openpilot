@@ -14,6 +14,7 @@ from openpilot.tools.whiskers.pipeline.ops import improvements
 from openpilot.tools.whiskers.pipeline.ops.sources import read_json
 
 FILE = Path(__file__).resolve().parent / "web" / "hardware.json"
+MORE = {"computers": FILE.with_name("computers.json"), "sensors": FILE.with_name("sensors.json")}  # every computer and every sensor that was compared
 
 
 def newer(git: Callable[..., str]) -> list[str]:
@@ -30,4 +31,4 @@ def newer(git: Callable[..., str]) -> list[str]:
 
 
 def listing() -> dict:
-  return read_json(FILE) | {"newer": read_json(improvements.FOLDER / improvements.STATE).get("documents", [])}
+  return read_json(FILE) | {name: read_json(path) for name, path in MORE.items()} | {"newer": read_json(improvements.FOLDER / improvements.STATE).get("documents", [])}

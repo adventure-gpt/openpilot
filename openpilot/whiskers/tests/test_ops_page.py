@@ -511,20 +511,20 @@ class TestPage(PageCase):
     self.page.wait_for_selector(".gear")
     self.assertIn("Nothing is ordered", self.page.locator(".hero").inner_text())
     total, on = (lambda: self.page.inner_text(".total .big")), (lambda: self.page.locator(".part-row[aria-pressed=true] b").all_text_contents())
-    self.assertEqual((total(), self.page.locator(".map .hub").count()), ("$1,275", 1))
+    self.assertEqual((total(), self.page.locator(".map .hub").count()), ("$1,240", 1))
     self.page.click("[data-key=set0]")
-    self.assertEqual((total(), len(on()), self.page.locator(".map .hub").count()), ("$35", 1, 0))
+    self.assertEqual((total(), on()), ("$455", ["Jetson Orin Nano Super"]))
     self.page.click("[data-key=c4]")  # brings what it needs
-    self.assertEqual((total(), len(on())), ("$1,076", 5))
+    self.assertEqual((total(), len(on())), ("$1,041", 4))
     self.page.click("[data-key=sight]")
     self.assertIn("95%", self.page.inner_text(".sees"))
     self.page.click("[data-key=jetson]")  # and what needs it goes with it
-    self.assertEqual((total(), len(on())), ("$92", 2))
+    self.assertEqual((total(), len(on())), ("$57", 1))
     self.page.click("[data-key=full]")  # instead of the webcams
-    self.assertEqual((total(), len(on())), ("$5,826", 2))
+    self.assertEqual((total(), len(on())), ("$5,791", 1))
     self.page.reload()
     self.page.wait_for_selector(".gear")
-    self.assertEqual(total(), "$5,826")  # kept
+    self.assertEqual(total(), "$5,791")  # kept
     self.page.click("#hw-radar > summary")
     self.assertIn("no price yet", self.page.inner_text("#hw-radar"))
     self.assertEqual(self.page.locator("#hw-radar .from a").first.get_attribute("href")[:46], "https://github.com/adventure-gpt/openpilot/blo")
@@ -537,6 +537,54 @@ class TestPage(PageCase):
     self.page.fill("#search input", "torque interceptor")
     self.assertEqual(self.page.locator(".gear[open] mark").all_text_contents(), ["Torque interceptor"])
     self.shot("hardware-search")
+
+  def test_every_computer_can_be_found_and_compared(self):
+    self.open()
+    self.page.click("nav a[data-page=hardware]")
+    self.page.click(".views a:has-text('Computers')")
+    self.page.wait_for_selector(".option")
+    every = self.page.locator(".option").count()
+    self.assertGreater(every, 40)
+    self.page.click(".finder button:has-text('Big model in time')")
+    self.page.click(".finder button:has-text('Rated below freezing')")
+    names = self.page.locator(".option h4").all_text_contents()
+    self.assertIn("Seeed Super J3011 (Orin Nano 8 GB, boxed)", names)
+    self.assertNotIn("Jetson Orin Nano Super kit, 8 GB", names)  # rated from 0 °C
+    self.page.click(".finder button:has-text('Rated below freezing')")
+    self.page.click(".finder button:has-text('Big model in time')")
+    self.page.click(".finder button:has-text('By speed')")
+    self.assertIn("iPhone", "".join(self.page.locator(".option h4").all_text_contents()[:2]))
+    self.page.fill("#search input", "orin nano super kit")
+    self.page.click(".option:has-text('First pick') summary")
+    self.assertIn("25 ms (measured)", self.page.locator(".option[open]").inner_text())
+    self.page.fill("#search input", "")
+    for name in ("Jetson Orin Nano Super kit, 8 GB", "Seeed Super J3011 (Orin Nano 8 GB, boxed)"):
+      self.page.locator(f"[aria-label='Compare {name}']").click()
+    heads = self.page.locator(".sideby tr").first.locator("th").all_text_contents()
+    self.assertEqual(heads, ["", "Jetson Orin Nano Super kit, 8 GB", "Seeed Super J3011 (Orin Nano 8 GB, boxed)"])
+    self.shot("hardware-compare")
+    self.page.go_back()
+    self.page.wait_for_selector(".gear")  # the back button leaves this part
+    self.page.fill("#search input", "hailo")  # and what is elsewhere on the page is pointed to
+    self.assertIn("in Computers", self.page.inner_text(".also"))
+
+  def test_weather_and_review_say_why(self):
+    self.open()
+    self.page.click("nav a[data-page=hardware]")
+    self.page.wait_for_selector(".views a")
+    if not self.page.locator(".views a:has-text('Weather')").count():
+      self.skipTest("sensors.json is still empty")
+    for view in ("Weather", "Review"):
+      self.page.click(f".views a:has-text('{view}')")
+      self.page.wait_for_selector(".matrix")
+      row = self.page.locator(".matrix th[scope=row] button").last
+      name = row.inner_text()
+      row.click()
+      self.assertEqual(self.page.inner_text(".told h4"), name)
+      self.assertEqual(self.page.locator(".told p").count(), self.page.locator(".matrix th[scope=col]").count())
+      self.page.locator(".matrix th[scope=col] button").nth(1).click()
+      self.assertEqual(self.page.locator(".told p").count(), self.page.locator(".matrix th[scope=row]").count())
+      self.shot(f"hardware-{view.lower()}")
 
   def test_a_changed_document_shows(self):
     state = self.tmp / "improvements" / improvements.STATE
