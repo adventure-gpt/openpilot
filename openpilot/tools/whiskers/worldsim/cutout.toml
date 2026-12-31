@@ -1,0 +1,83 @@
+# A followed car leaves the lane late, 12 m before a car that stands in it. For rules that hold on to the car ahead (second_witness.py).
+# At 65 mph some of these can't be avoided: compare two versions, don't look at the verdict alone.
+
+[[scenario]]
+name = "cut-out 45 mph, 30 m, day"
+speed = "45mph"
+look = "day"
+lanes = "2+0"
+seconds = 20
+add = ["suv ahead=30 speed=45mph lane=0@0,0@4,-1@6", "car ahead=163 speed=0 color=red"]
+
+[[scenario]]
+name = "cut-out 45 mph, 30 m, night"
+speed = "45mph"
+look = "night"
+lanes = "2+0"
+seconds = 20
+add = ["suv ahead=30 speed=45mph lane=0@0,0@4,-1@6", "car ahead=163 speed=0 color=red"]
+
+[[scenario]]
+name = "cut-out 45 mph, 60 m, day"
+speed = "45mph"
+look = "day"
+lanes = "2+0"
+seconds = 20
+add = ["suv ahead=60 speed=45mph lane=0@0,0@4,-1@6", "car ahead=193 speed=0 color=red"]
+
+[[scenario]]
+name = "cut-out 45 mph, 60 m, night"
+speed = "45mph"
+look = "night"
+lanes = "2+0"
+seconds = 20
+add = ["suv ahead=60 speed=45mph lane=0@0,0@4,-1@6", "car ahead=193 speed=0 color=red"]
+
+[[scenario]]
+name = "cut-out 65 mph, 30 m, day"
+speed = "65mph"
+look = "day"
+lanes = "2+0"
+seconds = 20
+add = ["suv ahead=30 speed=65mph lane=0@0,0@4,-1@6", "car ahead=216 speed=0 color=red"]
+
+[[scenario]]
+name = "cut-out 65 mph, 30 m, night"
+speed = "65mph"
+look = "night"
+lanes = "2+0"
+seconds = 20
+add = ["suv ahead=30 speed=65mph lane=0@0,0@4,-1@6", "car ahead=216 speed=0 color=red"]
+
+[[scenario]]
+name = "cut-out 65 mph, 60 m, day"
+speed = "65mph"
+look = "day"
+lanes = "2+0"
+seconds = 20
+add = ["suv ahead=60 speed=65mph lane=0@0,0@4,-1@6", "car ahead=246 speed=0 color=red"]
+
+[[scenario]]
+name = "cut-out 65 mph, 60 m, night"
+speed = "65mph"
+look = "night"
+lanes = "2+0"
+seconds = 20
+add = ["suv ahead=60 speed=65mph lane=0@0,0@4,-1@6", "car ahead=246 speed=0 color=red"]
+
+[[scenario]]
+name = "cut-out 65 mph, 90 m, day"
+speed = "65mph"
+look = "day"
+lanes = "2+0"
+seconds = 20
+add = ["suv ahead=90 speed=65mph lane=0@0,0@4,-1@6", "car ahead=276 speed=0 color=red"]
+
+[[scenario]]
+name = "cut-out 65 mph, 90 m, night"
+speed = "65mph"
+look = "night"
+lanes = "2+0"
+seconds = 20
+add = ["suv ahead=90 speed=65mph lane=0@0,0@4,-1@6", "car ahead=276 speed=0 color=red"]
+
