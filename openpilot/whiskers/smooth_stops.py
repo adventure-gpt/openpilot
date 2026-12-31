@@ -11,7 +11,8 @@ It changes the acceleration that openpilot asks of the car (controlsd, after Lon
 
 Letting off the brake lengthens the stop. What that costs is counted while it happens, and at MAX_EXTRA meters the request is passed through
 unchanged for the rest of the stop. It is also passed through, at once, whenever the plan or the request is HARD or more (from HARD_TO_THE_END on for the
-rest of the stop), the forward collision warning is up, the car ahead is close, or nothing is known about the car ahead. Measured on public Sonata drives (tools/whiskers/simcar_fit.py on
+rest of the stop), the forward collision warning is up, the car ahead is close, or nothing is known about the car ahead.
+Measured on public Sonata drives (tools/whiskers/simcar_fit.py on
 branch whiskerspilot-simcar), openpilot's stops on this car end at a median of 0.6 m/s^2, 0.8 in one of ten.
 
 Written for this fork. Never tried in a car. See docs/whiskerspilot/SMOOTH-STOPS.md.
@@ -50,8 +51,9 @@ MOST_EXTRA = 0.5        # m, and from here on the request is passed through
 MAX_SOFT_TIME = 3.0     # s of softening in one stop
 ROLL_FROM = 0.6         # m/s, slower than this the car may roll in without being told to stop
 STANDS = 0.07           # m/s. The reading falls behind: 0.10 to 0.15 in most stops when the body had come to rest, 0.07 some 0.2 s later
-ROLL_TIME = 2.0         # s
-ROLL_ROOM = 0.35        # m. From 0.28 m/s it takes about 0.2, where the grab took 0.07
+ROLL_TIME = 2.5         # s
+ROLL_ROOM = 0.45        # m. From 0.28 m/s it takes about 0.2, where the grab took 0.07. It was 0.35 and 2 s: let off earlier it rolls in from 0.5 m/s,
+# and was told at 0.12 m/s, still rolling
 ROLL_GAINS = 0.03       # m/s that it may get faster meanwhile: on a slope the light braking may not do
 UPHILL = 0.04           # rad. Steeper, and it could roll back before it is told
 TOLD_SOFT = 0.5         # s that the light braking goes on for after it was told while rolling: its own brakes come on top
