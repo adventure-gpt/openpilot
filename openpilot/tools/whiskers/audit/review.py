@@ -223,6 +223,8 @@ def table(rows, columns):
 
 
 def report(name, d, found, score, others, strips, lacked=(), judgement=None):
+  from openpilot.tools.whiskers.audit import did
+
   yes = lambda key: lambda r: "yes" if r.get(key) else ""  # noqa: E731
   get = lambda key: lambda r: r.get(key)  # noqa: E731
   out = [f"# Drive {name}", ""]
@@ -245,6 +247,7 @@ def report(name, d, found, score, others, strips, lacked=(), judgement=None):
       out.append(f"{k + 1}. **{kind}**, {len(all_)} time{'s' * (len(all_) > 1)} ({total:.1f}): " + ", ".join(f["at"] for f in all_[:10]))
       out.append(f"   - {worst['at']}: {worst['text']}" + (f". {worst['cause'][0].upper()}{worst['cause'][1:]}" if worst["cause"] else ""))
     out.append("")
+  out += did.report(d)
   lines, worse = compared(name, score, others)
   out += ["## Against earlier drives", "", *lines, ""]
   if any(gas := score.get("gas_by_cause", {}).values()):

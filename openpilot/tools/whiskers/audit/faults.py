@@ -10,6 +10,7 @@ import re
 
 import numpy as np
 
+from openpilot.tools.whiskers.audit import did
 from openpilot.tools.whiskers.audit.cars import DT, slowdowns, truth
 from openpilot.tools.whiskers.audit.drive import MPH, clock, runs
 
@@ -85,7 +86,7 @@ def ahead(d, i):
 
 
 def asked_by(d, i):
-  reason = REASONS[int(d.ap_reason[i])] if d.ap_reason[i] else ""
+  reason = did.reason(d, i) or (REASONS[int(d.ap_reason[i])] if d.ap_reason[i] else "")
   return SOURCES.get(int(d.plan_src[i]), "?") + (f", held back by {reason}" if reason else "")
 
 

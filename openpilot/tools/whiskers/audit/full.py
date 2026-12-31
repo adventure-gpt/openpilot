@@ -88,7 +88,7 @@ def one(path, dst):
   s["map_age"] = 1e3
   R, C, plan, mpc, lines, notes, info = [], [], [], [], [], [], {}
   now, alert, row, blank = set(), "", None, np.zeros(33)
-  told = 0.0
+  told, wishes, by_limit, set_was = 0.0, None, False, 0.0
 
   def finish():
     if row is not None:
@@ -201,6 +201,16 @@ def one(path, dst):
         row[1] = np.array([speeds, accels])
     elif k == "whiskersSpeedPlan":
       w, c = m.whiskersSpeedPlan, m.whiskersSpeedPlan.approach
+      if wishes is None:
+        wishes = {n: False for n, f in w.schema.fields.items() if n not in ("slowedBy", "planned", "accel", "approach")}
+        by = w.schema.fields["slowedBy"].schema.enumerants
+        info["slowed_names"] = sorted(by, key=by.get)
+      for name, was in wishes.items():
+        wish = getattr(w, name)
+        if wish.active != was:
+          wishes[name] = wish.active
+          if wish.active:
+            notes.append((t, "wish", f"{name}|{wish.why}"))
       s.update(
         slowed=w.slowedBy.raw,
         ap_reason=REASONS.index(c.reason) if c.reason in REASONS else 0,
@@ -223,6 +233,13 @@ def one(path, dst):
       notes.append((t, "map", json.dumps(note_map(m.whiskersMapInfo))))
     elif k == "whiskersKeepRight":
       s["kr_wanted"] = m.whiskersKeepRight.wanted
+    elif k == "whiskersCarState":
+      now_by = getattr(m.whiskersCarState, "setSpeedByLimit", False)
+      if now_by and not by_limit:
+        notes.append((t, "limit", f"{set_was}|{s['set']}"))
+      by_limit = now_by
+      if not now_by:
+        set_was = s["set"]
     elif k == "whiskersLaneGuard":
       s["lg_wanted"] = m.whiskersLaneGuard.wanted
     elif k == "whiskersModelState":
