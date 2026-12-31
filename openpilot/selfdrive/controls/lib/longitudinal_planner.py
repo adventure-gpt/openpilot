@@ -22,9 +22,10 @@ from openpilot.whiskers.dash_speed import DashSpeed
 from openpilot.whiskers.hard_brake import HardBrake, braking_limit
 from openpilot.whiskers.lead_braking import NOTHING
 from openpilot.whiskers.lead_ease import SURE_SOON, LeadEase
-from openpilot.whiskers.second_witness import witnessed
+from openpilot.whiskers.second_witness import Rushes, witnessed
 from openpilot.whiskers.slowdowns import Slowdowns
 from openpilot.whiskers.start_behind import StartBehind
+from openpilot.whiskers.steady_follow import SteadyFollow
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -63,7 +64,9 @@ class LongitudinalPlanner:
     self.modes = driving_mode.Modes.create(CP, params)
     self.long_follow = features.on(params, "WhiskersLongFollow")
     self.second_witness = features.on(params, "WhiskersSecondWitness")
+    self.rushes = Rushes()
     self.ease_at_steering_limit = features.on(params, "WhiskersSteerLimitSlowdown")
+    self.steady_follow = SteadyFollow(CP.openpilotLongitudinalControl and features.on(params, "WhiskersSteadyFollow"), dt)
     self.dash_speed = DashSpeed(CP.openpilotLongitudinalControl and features.on(params, "WhiskersDashSpeed"), params.get_bool("IsMetric"), dt)
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
@@ -105,6 +108,7 @@ class LongitudinalPlanner:
       self.start_behind.reset()
       self.lead_ease.reset()
       self.lead_ease_soon.reset()
+      self.steady_follow.reset()
 
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
@@ -177,6 +181,10 @@ class LongitudinalPlanner:
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
+    # WhiskersPilot: less gas behind a car that is only a little faster for a moment
+    if not reset_state:
+      output_a_target = self.steady_follow.update(v_ego, sm['radarState'].leadOne, sm['carState'].leftBlinker or sm['carState'].rightBlinker, follow,
+                                                  float(output_a_target))
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 
     # WhiskersPilot: with the car ahead, when it drives off. Before everything that slows down
@@ -202,8 +210,9 @@ class LongitudinalPlanner:
 
     # WhiskersPilot: only when ACCEL_MIN doesn't stop the car in time, and only on a car set up for it
     hard_brake = None
+    rushes = self.second_witness and self.rushes.update(sm)
     if not reset_state:
-      hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState'], witnessed(sm) if self.second_witness else None,
+      hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState'], witnessed(sm, rushes) if self.second_witness else None,
                                           seen=lead_braking)
     if hard_brake is not None:
       self.output_a_target = hard_brake

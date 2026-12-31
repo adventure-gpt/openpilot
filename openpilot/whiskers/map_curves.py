@@ -47,7 +47,8 @@ MAX_SECONDS = 40.0         # longer than any honest slowdown
 SAME_CURVE = 60.0          # m, reports with starts this close together are one curve
 SEEN_DISTANCE = 100.0      # m, how far the model's path is taken to mean something...
 SURE_DISTANCE = 60.0       # ...and how close a curve has to start before a straight path counts against the map
-SEEN_LENGTH = 30.0         # m of the curve that have to be in view
+SEEN_LENGTH = 30.0         # m of the curve that have to be in view...
+SHORTEST = 15.0            # ...or this much, and a shorter curve, one in 25 that the map has, is looked at over this much
 BENDS, STRAIGHT = 0.5, 0.2  # shares of the map's curvature
 STRAIGHT_SECONDS = 0.5
 TAKEN_SECONDS = 1.0        # the plan brakes at least as hard for this long
@@ -142,12 +143,14 @@ class MapCurves:
     heading = np.asarray(sm['modelV2'].orientation.z)
     if len(x) < 2 or len(heading) != len(x):
       return ""
-    near, far = curve.start - self.odometer, curve.end - self.odometer
+    # nothing ended a curve of 12 m before: the car slowed from 36 to 16 mph on a straight road, past a corner of the route that it wasn't taking
+    beside = max(SHORTEST - (curve.end - curve.start), 0.0) / 2
+    near, far = curve.start - beside - self.odometer, curve.end + beside - self.odometer
     low, high = max(near, 0.0), min(far, float(x[-1]), SEEN_DISTANCE)
-    if high - low < min(SEEN_LENGTH, max(far - low, 15.0)):
+    if high - low < min(SEEN_LENGTH, max(far - low, SHORTEST - 0.1)):
       return ""
     seen = abs(float(np.interp(high, x, heading) - np.interp(low, x, heading))) / (high - low)
-    expected = math.radians(curve.heading) / max(curve.end - curve.start, 1.0)
+    expected = math.radians(curve.heading) / (far - near)
     if seen >= BENDS * expected:
       return "bends"
     return "straight" if seen < STRAIGHT * expected and near <= SURE_DISTANCE else ""

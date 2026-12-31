@@ -85,6 +85,10 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersDashSpeed", Place.DRIVING, tr_noop("Set Speed as on the Dash"), tr_noop(
     "The car's speedometer shows a little more than the car drives, about 1 to 2 mph at 70. With this the car settles where the dash shows your set " +
     "speed. Without it the dash shows more than you have set. Needs WhiskersPilot's gas and brake."), default=True, next_drive=True),
+  Feature("WhiskersSteadyFollow", Place.DRIVING, tr_noop("Steadier Behind Cars"), tr_noop(
+    "On the highway the car speeds up toward the average speed of the car ahead, instead of following every little change with the gas and then the " +
+    "brake. It only ever gives less gas, and never brakes less. It lets go when that car really drives off, and when you signal."),
+    default=True, next_drive=True),
   Feature("WhiskersCalmModel", Place.DRIVING, tr_noop("Fewer False Slowdowns"), tr_noop(
     "When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only " +
     "lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on " +
@@ -95,6 +99,11 @@ FEATURES: tuple[Feature, ...] = (
     "Slows down to about 10 mph for a turn on your route once you signal that way, or once the driving model plans to turn, and only a little without that. " +
     "The car may then turn by itself: it doesn't wait for oncoming cars, and it may cut the corner, so be ready to brake and steer. Says so when it isn't " +
     "going to turn."), default=True, next_drive=True, untried=False),
+  Feature("WhiskersSignalTurn", Place.DRIVING, tr_noop("Slow Down for a Turn You Signal"), tr_noop(
+    "Without a route: slows down to about 12 mph for the next street on the side of your turn signal, or for a driveway if there is no street, and " +
+    "for the curves of a highway exit when you signal for it. It goes by the map on this device and can pick the wrong one. " +
+    "You steer, brake for other cars, and press the gas if it slows down too much or too early."),
+    default=True, next_drive=True),
   Feature("WhiskersTryTurns", Place.DRIVING, tr_noop("Try Tight Turns"), tr_noop(
     "Turns at corners on your route by itself when you signal that way, as far as the steering can. At a stop sign or a traffic light it waits for your gas: " +
     "press it once the way is clear, and it tries the turn. It can't see oncoming cars, bicycles or people for you: look first, and be ready to brake and " +
@@ -110,8 +119,8 @@ FEATURES: tuple[Feature, ...] = (
     "Eases off a little on the highway when the radar sees a slower car come from an on-ramp on the right, so that it fits in ahead of you. It never brakes " +
     "hard and only sees cars ahead of your bumper: brake yourself if it gets tight."), default=True, next_drive=True),
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
-    "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
-    "that the road bends, and it never speeds up."), default=True, next_drive=True, untried=False),
+    "Starts to slow down for ramps, sharp curves and corners on your route before the camera can see them. If the camera then sees a straight road, it " +
+    "lets go. It never speeds up."), default=True, next_drive=True, untried=False),
   Feature("WhiskersFactoryCameraLead", Place.DRIVING, tr_noop("Follow Cars with the Car's Own Camera"), tr_noop(
     "Takes the distance and speed of the car ahead from the Sonata's own front camera when WhiskersPilot's camera sees the same car. Meant to notice " +
     "sooner that it brakes. It does nothing if the radar reports objects, which is better."), next_drive=True),

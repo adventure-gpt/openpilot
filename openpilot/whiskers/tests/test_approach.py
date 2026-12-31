@@ -1449,6 +1449,24 @@ class TestFloor(unittest.TestCase):
       speeds.append(car.v)
     assert speeds[-1] > 18.0 and np.abs(np.diff(car.asked)).max() <= approach.FLOOR_JERK * 2 * DT_MDL + 1e-6, "in 20 s, and evenly"
 
+  def test_the_car_ahead_has_turned_off(self):
+    """It slowed ours to 12 mph, and then the road is empty: one in six crept on at that speed for 8 s (simulated)"""
+    def after(lead_v: float, followed: float = 4.0, seconds: float = 3.0, **kwargs) -> float | None:
+      rule, out = Approach(Settings(), DT_MDL), None
+      for n in range(round((followed + seconds) / DT_MDL)):
+        w = known(5.4, leads=((15.0, lead_v),)) if n < followed / DT_MDL else known(5.4, **kwargs)
+        out = rule.floor(w)
+        rule.cap(w, 0.0)
+      return out
+    assert after(5.0) > 0.9
+    assert after(5.0, seconds=1.0) is None, "the road has to be clear for a while all the same"
+    assert after(0.5) is None, "a car that stands: the camera may have lost it"
+    assert after(5.0, followed=1.0) is None, "one that only crossed"
+    assert after(5.0, seconds=approach.FLOOR_LEFT + 1.0) is None, "long gone"
+    assert after(5.0, v_set=10.0) is None, "a slow road"
+    for reason in ({"lines": (Line(60.0),)}, {"turn": 150.0}, {"bends": (Bend(20.0, 50.0, 10.0),)}, {"a_model": -0.7}, {"hint": 0.4}, {"busy": True}):
+      assert after(5.0, **reason) is None, reason
+
   def test_the_gap_does_not_grow(self):
     """3 s behind traffic that drives on, the model content: with 4 s here the gap grew every time that traffic slowed down for a moment"""
     for v in (15.0, 28.0):

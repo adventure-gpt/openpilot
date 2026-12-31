@@ -13,6 +13,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.events import Alert
 from openpilot.whiskers import features
 from openpilot.whiskers.bookmark_notes import ListeningNotice
+from openpilot.whiskers.cars_cruise import CarsCruise
 from openpilot.whiskers.departures import GreenLight, LeadDeparture, WaitingForGas
 from openpilot.whiskers.lights_off import LightsOff
 from openpilot.whiskers.no_gps import NoGps
@@ -41,6 +42,7 @@ class Source(Protocol):
 SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersStopAhead", StopAhead),
   ("WhiskersFinishTurn", TurnTaken),  # two seconds, and it says who steers
+  ("WhiskersFullStop", CarsCruise),  # who has it on expects the stops
   ("WhiskersLinesHidden", LinesHidden),
   ("WhiskersTurnSpeed", YourTurn),
   ("WhiskersLightsOff", LightsOff),

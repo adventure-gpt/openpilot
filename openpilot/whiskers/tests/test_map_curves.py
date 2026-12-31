@@ -196,6 +196,19 @@ class TestCurve(unittest.TestCase):
     assert drive.speed_at(690) > drive.speed_at(last), "and the speed comes back"
     self.check_gentle(drive)
 
+  def test_a_straight_road_where_the_map_has_a_short_curve(self):
+    """A corner of the route that the car isn't taking. Under 15 m of length nothing ended it: 16 mph on a straight road."""
+    for length, radius in ((8.0, 7.0), (12.0, 24.0), (14.0, 14.0), (16.0, 24.0), (25.0, 16.0)):
+      for speed in (30 * MPH, 36 * MPH, 52 * MPH):
+        drive = Drive(length=length, radius=radius, speed=speed)
+        drive.model_sees = False
+        drive.until(x=600)
+        assert drive.source.why == "the model sees a straight road", (length, radius)
+        assert drive.braked[-1][0] < 500 - 20 and min(v for _, v, *_ in drive.log) > 21 * MPH, (length, radius, speed / MPH)
+        self.check_gentle(drive)
+        taken = Drive(length=length, radius=radius, speed=speed).until(x=500)
+        assert taken.v < 17 * MPH, "with the curve in the model's path it slows all the way"
+
   def test_the_map_goes_quiet(self):
     for how in ("stale", "invalid"):
       drive = Drive().until(x=350)

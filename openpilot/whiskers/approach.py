@@ -327,6 +327,12 @@ FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slo
 FLOOR_SPEED = 8.0        # m/s. From 5.5 on was tried on 50 recorded minutes: no faster, and it pushed just before braking for turns...
 # ...but from FLOOR_SLOW on where FLOOR_FAR is missing: with 45 mph set the model stayed at 17 mph on an empty road (simulated)
 FLOOR_SLOW, FLOOR_FAR = 6.5, 9.0  # m/s
+# A car that we followed has turned off: it slowed ours to 12 mph, which is below FLOOR_SLOW, and one in six crept there for 8 s on an empty road (simulated).
+# So for a while after it the push begins sooner and grows faster. Not after one that was nearly standing: the camera loses those for a moment
+FLOOR_LEFT = 10.0        # s
+FLOOR_LEFT_DRIVES = 2.5  # m/s that it still drove when it was last seen
+FLOOR_LEFT_SLOW = 4.5    # m/s, in place of FLOOR_SLOW
+FLOOR_LEFT_JERK = 0.8    # m/s^3, in place of FLOOR_JERK
 FLOOR_CLEAR = 1.5        # s without any reason
 FLOOR_MODEL = -0.6       # m/s^2, a model that brakes more than this has a reason
 FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the model objects, and none at the first. A plain limit would surge
@@ -481,6 +487,7 @@ class Approach:
     self.lead_left = 0.0               # s that a standing car ahead still counts
     self.led_for = 0.0                 # s that the car ahead has been the same one...
     self.followed = 0.0                # s that it has driven behind a car, whatever its distance does: a car beyond a crossing isn't one we came behind
+    self.left = 0.0                    # s left in which a car that we followed counts as just gone
     self.led_at = math.inf             # ...and m to it in the last frame
     self.known_for = 0.0               # the same, with jumps as large as the camera makes far away
     self.pulling = 0.0                 # s left of setting off behind it
@@ -988,6 +995,8 @@ class Approach:
     self.led_for = self.led_for + self.dt if w.leads and abs(ahead - self.led_at) < PULLS_JUMP else 0.0
     self.known_for = self.known_for + self.dt if w.leads and abs(ahead - self.led_at) < max(PULLS_JUMP, LEAD_SAME * ahead) else 0.0
     self.led_at = ahead
+    gone = self.followed >= FOLLOWED and bool(w.leads) and min(w.leads)[1] > FLOOR_LEFT_DRIVES
+    self.left = FLOOR_LEFT if gone else 0.0 if w.leads else max(self.left - self.dt, 0.0)
     if w.v >= STANDING:
       self.followed = min(self.followed + self.dt, PULLS_AFTER) if w.leads else max(self.followed - self.dt, 0.0)
     if planned > 0.0:
@@ -1088,7 +1097,8 @@ class Approach:
     target = min(w.v_set, curve, w.limit + OVER_LIMIT if w.limit > 0.0 else math.inf)
     planned = np.maximum(w.speeds, 0.0)
     self.feels += (w.a_model - self.feels) * self.dt / 1.0
-    slowest = FLOOR_SLOW if min(target, from_here) - w.v >= FLOOR_FAR else FLOOR_SPEED
+    far, left = min(target, from_here) - w.v >= FLOOR_FAR, self.left > 0.0 and not w.leads
+    slowest = (FLOOR_LEFT_SLOW if left else FLOOR_SLOW) if far else FLOOR_SPEED
     reasons = (
       w.v < slowest, w.reach < FLOOR_REACH * w.v, w.busy, any(distance < FLOOR_LEAD * w.v or speed < w.v for distance, speed in w.leads),
       w.hint > FLOOR_HINT and not w.leads,
@@ -1104,7 +1114,7 @@ class Approach:
     wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, most) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
     if self.clear_for < FLOOR_CLEAR:
       return None
-    self.push = float(np.clip(wanted, self.push - 2 * FLOOR_JERK * self.dt, self.push + FLOOR_JERK * self.dt))
+    self.push = float(np.clip(wanted, self.push - 2 * FLOOR_JERK * self.dt, self.push + (FLOOR_LEFT_JERK if far and left else FLOOR_JERK) * self.dt))
     return self.push if self.push > 0.0 else None
 
 

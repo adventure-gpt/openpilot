@@ -19,7 +19,7 @@ from openpilot.tools.whiskers.lead_scenarios import MPH, Camera, Messages, Scena
 from openpilot.tools.whiskers.sonata_car import FactoryCameraList
 from openpilot.whiskers import second_witness
 from openpilot.whiskers.hard_brake import CONFIRM_FRAMES, HardBrake
-from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, STANDS_FRAMES, witnessed
+from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, STANDS_FRAMES, Rushes, witnessed
 
 V = 20.0
 Point = tuple[float, float, float]  # distance, side (left positive), speed over ground
@@ -226,13 +226,16 @@ class TestStands(unittest.TestCase):
   """The end of a queue at 65 mph: the car stands, and the model takes it for one that drives"""
   V = 29.0
 
-  def approach(self, share: float = 0.8, says: float = 20.0, on: bool = True, frames: int = 30, renumber: int = 99, side: float = 0.0, first: float = 125.0):
-    """share: how much of our speed the model's distance shrinks with. says: the speed it gives the car. The object stands, straight ahead"""
+  def approach(self, share: float = 0.8, says: float = 20.0, on: bool = True, frames: int = 30, renumber: int = 99, side: float = 0.0, first: float = 125.0,
+               drives: bool = False):
+    """drives: the radar has the car that the model sees, too.
+    share: how much of our speed the model's distance shrinks with. says: the speed it gives the car. The object stands, straight ahead"""
     drive, self.radar_since = Drive(on), None
     for i in range(frames):
       went = self.V * DT_MDL * i
-      lead = drive.step(0.9, (first - share * went, 0.0, says), {2 if i >= renumber else 1: (first - went, side, 0.0)}, v=self.V)
-      if lead.radar and self.radar_since is None:
+      points = {2 if i >= renumber else 1: (first - went, side, 0.0)} | ({9: (first + 1.0 - share * went, 0.0, says)} if drives else {})
+      lead = drive.step(0.9, (first - share * went, 0.0, says), points, v=self.V)
+      if lead.radar and lead.vLead < 3.0 and self.radar_since is None:
         self.radar_since = i
     return lead
 
@@ -261,11 +264,11 @@ class TestStands(unittest.TestCase):
     for name, how in (("the model's distance hardly shrinks", {"share": 0.3}), ("the model sees it as fast as us", {"says": 27.0}),
                       ("beside the path", {"side": 2.0})):
       with self.subTest(name):
-        self.approach(**how)
+        self.approach(drives=True, **how)
         self.assertIsNone(self.radar_since)
 
   def test_not_before_it_is_sure(self):
-    self.approach(frames=STANDS_FRAMES)
+    self.approach(frames=OLD_ENOUGH - 1)
     self.assertIsNone(self.radar_since)
 
   def test_the_model_changes_to_another_car(self):
@@ -274,6 +277,67 @@ class TestStands(unittest.TestCase):
       went = self.V * DT_MDL * i
       lead = drive.step(0.9, (125.0 - 0.8 * went, 0.0, 20.0) if i < 25 else (60.0, 0.0, 28.0), {1: (125.0 - went, 0.0, 0.0)}, v=self.V)
     self.assertFalse(lead.radar)
+
+
+class TestAlone(unittest.TestCase):
+  """In the dark: the model puts a standing car much too far away and takes it for one that drives"""
+  V = 24.4
+
+  def approach(self, prob: float = 0.6, says: float = 21.0, further: float = 1.45, on: bool = True, others: dict[int, Point] | None = None, still: float = 0.0,
+               side: float = 0.0, v: float = V, frames: int = 25):
+    drive, self.since = Drive(on), None
+    for i in range(frames):
+      gap = 100.0 - v * DT_MDL * i
+      lead = drive.step(prob, (further * gap, 0.0, says), {1: (gap, side, still)} | (others or {}), v=v)
+      if lead.radar and lead.radarTrackId == 1 and self.since is None:
+        self.since = i
+    self.gap = gap
+    return lead
+
+  def test_the_radars_place_counts(self):
+    lead = self.approach()
+    self.assertAlmostEqual(lead.dRel, self.gap, places=1)
+    self.assertAlmostEqual(lead.vLead, 0.0, places=3)
+    self.assertLessEqual(self.since, OLD_ENOUGH)
+    self.assertFalse(self.approach(on=False).radar)
+
+  def test_no_hard_braking_while_the_model_is_unsure(self):
+    """HardBrake takes less than 80% only where the two agree about the distance"""
+    drive = Drive()
+    for i in range(25):
+      gap = 100.0 - self.V * DT_MDL * i
+      drive.step(0.6, (1.45 * gap, 0.0, 21.0), {1: (gap, 0.0, 0.0)}, v=self.V)
+    self.assertFalse(witnessed(drive.sm)[0])
+
+  def test_unsure_for_a_moment(self):
+    drive, there = Drive(), []
+    for i, prob in enumerate([0.45] * 16 + [0.3] * 4 + [0.45] * 4 + [0.2]):
+      gap = 100.0 - self.V * DT_MDL * i
+      there.append(drive.step(prob, (1.45 * gap, 0.0, 21.0), {1: (gap, 0.0, 0.0)}, v=self.V).radar)
+    self.assertTrue(all(there[STANDS_FRAMES + 1:-1]))
+    self.assertFalse(there[-1])
+
+  def test_the_models_distance_rushes_to_it(self):
+    """Then it is about that car, and HardBrake needs no 80%"""
+    for name, corrects, expected in (("112 to 80 m in half a second", 45.0, True), ("as fast as we drive", 0.0, False)):
+      with self.subTest(name):
+        drive, rushes = Drive(), Rushes()
+        for i in range(26):
+          gap = 100.0 - self.V * DT_MDL * i
+          drive.step(0.6, (gap + 40.0 - corrects * DT_MDL * max(i - 14, 0), 0.0, 20.0), {1: (gap, 0.0, 0.0)}, v=self.V)
+          rushing = rushes.update(drive.sm)
+        self.assertEqual(rushing, expected)
+        self.assertEqual(witnessed(drive.sm, rushing)[0], expected)
+
+  def test_when_it_does_not_count(self):
+    for name, how in (("the radar has the car that the model sees", {"others": {9: (118.0, 0.3, 21.0)}}),
+                      ("one drives beyond it, so it is a bridge", {"others": {9: (160.0, 1.0, 25.0)}}),
+                      ("one leaves our lane", {"others": {9: (30.0, 2.0, 24.0)}}), ("the model isn't sure", {"prob": 0.35}), ("as fast as us", {"says": 24.6}),
+                      ("far nearer than the model's car", {"further": 2.2}), ("beside the path", {"side": 2.0}), ("it moves", {"still": 2.5}),
+                      ("slowly", {"v": 12.0, "says": 9.0})):
+      with self.subTest(name):
+        self.approach(**how)
+        self.assertIsNone(self.since)
 
 
 class TestHardBrake(unittest.TestCase):

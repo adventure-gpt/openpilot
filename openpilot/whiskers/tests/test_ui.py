@@ -37,6 +37,28 @@ class TestText(unittest.TestCase):
     now = datetime.datetime(2026, 12, 21, 12, 30)
     assert t.format_arrival(3600, False, now) == '1:30 PM' and t.format_arrival(3600, True, now) == '13:30'
 
+  def drive(self, seconds, left, start=datetime.datetime(2026, 12, 31, 23, 40)):
+    """What the panel shows at 20 frames a second, with a time left that comes once a second. left: seconds to go after so many seconds"""
+    shown, screen = [], t.TimeLeft()
+    for frame in range(int(seconds * 20)):
+      at = frame / 20
+      with mock.patch.object(t, "wall_time", lambda at=at: start + datetime.timedelta(seconds=at)):
+        shown.append((screen.arrival(left(int(at)), False), screen.left(left(int(at)))))
+    return [[a for i, a in enumerate(texts) if i == 0 or texts[i - 1] != a] for texts in zip(*shown, strict=True)]
+
+  def test_the_arrival_time_does_not_go_back_and_forth(self):
+    # as fast as planned, and there just on the full minute; a little faster and slower in turns, as on every recorded drive
+    assert self.drive(120, lambda s: 1200.0 - s)[0] == ['12:00 AM']
+    arrival, left = self.drive(600, lambda s: 1200.0 - s + 6 * math.sin(s / 9))
+    assert len(arrival) == 1 and left == [f'{m} min' for m in range(20, 9, -1)]
+
+  def test_a_later_arrival_is_told(self):
+    # standing at a light for five minutes: later by a minute each minute, never earlier again
+    assert self.drive(300, lambda s: 1225.0)[0] == [f'12:0{m} AM' for m in range(6)]
+    # another route is there at once
+    arrival, left = self.drive(20, lambda s: 1225.0 if s < 10 else 1500.0)
+    assert arrival == ['12:00 AM', '12:05 AM'] and left == ['20 min', '25 min'], (arrival, left)
+
   def test_only_drawable_characters(self):
     assert t.display_text('Café São Paulo → Łódź') == 'Cafe Sao Paulo  odz'
     assert t.display_text('東京') == ''
