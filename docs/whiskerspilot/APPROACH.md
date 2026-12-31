@@ -480,3 +480,17 @@ near freezing, nor for half an hour after.
 The recorded moments again, with the car's own speed: on the ramp neither rule brakes any more (1.5 and 1.2 before), nor at an interchange that it had slowed for from 67 to 59 mph (0000001d,
 13:37). The slowdown for a 16 mph corner at the end of a ramp (00000021, 22:34) is as before. **Not driven yet.** On a flat bend as wide as a ramp, 2.5 m/s² would take
 nine tenths of the steering's power: that hasn't been seen on the road.
+
+**Speeding up toward the ramp (2026-12-31).** The recorded car did 58 to 63 mph there. Left alone it would have been faster: with 65 set and nobody in front of it, it went from 61 to
+64 mph with the ramp in view of the map, and then down to 56 with 1.5 m/s². The ramp is good for 57. Now a slowdown for a curve on the map also begins when the car speeds up and would
+have to brake for that a moment later, and it counts the way that is gone until it brakes, and until it has let go of the brake again. What it slows down to, and what is too little
+to slow down for, is as before.
+
+| `audit/tomorrow.py` and `test_map_curves.py`, a virtual Sonata | Before | Now |
+|---|---|---|
+| The interchange of 0x21, from 10:06 on: hardest braking, fastest, slowest | 1.47 m/s², 63.8 and 55.8 mph | 0.86, 62.5 and 56.5 |
+| 1008 approaches (radius 40 to 400 m, 25 to 70 mph, known 80 to 400 m before): braking of more than 1.2 m/s² | 312 | 184 |
+| More than 1 m/s too fast where the curve begins | 184 | 170 |
+| Slowdowns that weren't there before | | 0 |
+
+**Not driven yet.**
