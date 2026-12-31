@@ -7,8 +7,8 @@ Each model runs in its own process through modeld's own ModelState, on made-up p
 params, no files, no tinygrad cache. If the screen was off, the big CPU cores are switched on for the run, as they are
 while driving, and off again afterwards. It refuses to run while the car is on, and stops if the car comes on.
 
-Where the network for stop signs and lights is built, it is timed too ("signs"), and the stock model once more with it at work beside it, four times a
-second: both share the graphics unit. Look for Signs and Lights is worth turning on if the stock model's times hardly change.
+Where the network for stop signs and lights is built, it is timed too ("signs"), as signsd runs it: on two of the big cores, or on the graphics unit where
+that wasn't built. "knav+signs" is the route model with it at work beside it, four times a second: compare it with "knav".
 
 A driving model gets its pictures straight out of their buffers where that is built (whiskers/camera_warp.py), as in modeld. "knav+copies" is the
 same model with the copies that upstream makes: the difference is what they cost.
@@ -31,6 +31,7 @@ import numpy as np
 from openpilot.common.hardware import COMMA_HARDWARE, HARDWARE
 from openpilot.common.params import Params
 from openpilot.selfdrive.modeld.helpers import knav_path, model_path
+from openpilot.whiskers import signs_cpu
 from openpilot.whiskers.models import ROUTE_MODELS, SLOW_FRAME_SECONDS, STOCK
 
 BIG_CORE = Path("/sys/devices/system/cpu/cpu4/online")
@@ -45,7 +46,7 @@ def installed_models() -> dict[str, Path]:
   """The compiled driving models that are really there: an optional one that didn't build is a short note instead."""
   paths = {STOCK: model_path('driving')} | {name: knav_path(name) for name in ROUTE_MODELS} | {SIGNS: model_path('road_signs_1')}
   if paths[SIGNS].is_file() and paths[SIGNS].stat().st_size >= 1024:
-    paths[BESIDE] = paths[STOCK]
+    paths |= {f"{name}+{SIGNS}": paths[name] for name in (STOCK, *ROUTE_MODELS)}
   camera = camera_size()
   warp = model_path(f"driving_camera_warp_{camera[0]}x{camera[1]}") if camera is not None else None
   if warp is not None and warp.is_file() and warp.stat().st_size >= 1024:
@@ -105,15 +106,17 @@ def measure(name: str, path: Path, camera: tuple[int, int], frames: int, copies:
 
 
 def measure_signs(camera: tuple[int, int], frames: int) -> dict:
-  """signsd's network as signsd runs it: a piece for each picture of the driving model, a new look every fifth. The times are those of the pieces"""
+  """signsd's network as signsd runs it: a new look for every fifth picture of the driving model. The times are those of a whole look on the processor, or on
+  the graphics unit those of the pieces, one for each picture"""
   from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
   from openpilot.whiskers.road_signs import PARTS, Eye
-  from openpilot.whiskers.signsd import EVERY, Network
+  from openpilot.whiskers.signsd import EVERY, Network, OnProcessor
   if COMMA_HARDWARE:
     from openpilot.common.realtime import config_realtime_process
     config_realtime_process([0, 1, 2, 3], 5)  # signsd's
   start = time.monotonic()
-  network, matrix = Network(*camera), Eye.of_camera(*camera, 2648.0)[1]
+  on_processor = signs_cpu.available()
+  network, matrix = (OnProcessor if on_processor else Network)(*camera), Eye.of_camera(*camera, 2648.0)[1]
   picture = np.random.default_rng(0).integers(0, 256, get_nv12_info(*camera)[3], dtype=np.uint8)
   for _ in range(3):
     network(picture, matrix)
@@ -121,6 +124,12 @@ def measure_signs(camera: tuple[int, int], frames: int) -> dict:
   print("ready", flush=True)
   times = []
   for frame in range(max(frames, 2 * EVERY)):
+    if on_processor:
+      if frame % EVERY == 0:
+        network(picture, matrix)
+        times.append(sum(network.took))
+        time.sleep(max(EVERY * FRAME - times[-1], 0.0))
+      continue
     began = time.perf_counter()
     if frame % EVERY == 0:
       network.start(picture, matrix)
@@ -129,7 +138,7 @@ def measure_signs(camera: tuple[int, int], frames: int) -> dict:
       times.append(time.perf_counter() - began)
     time.sleep(max(began + FRAME - time.perf_counter(), 0.0))
   from tinygrad.helpers import GlobalCounters
-  size = sum(model_path(f'road_signs_{n + 1}').stat().st_size for n in range(PARTS))
+  size = signs_cpu.PLAN.stat().st_size if on_processor else sum(model_path(f'road_signs_{n + 1}').stat().st_size for n in range(PARTS))
   return {"model": SIGNS, "load_s": round(loaded, 1), **summarize(times),
           "peak_ram_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
           "gpu_buffers_mb": round(GlobalCounters.mem_used / 1e6), "file_mb": round(size / 1e6)}
@@ -186,7 +195,7 @@ def run(params: Params, frames: int, only: list[str] | None = None) -> list[dict
       command = [sys.executable, __file__, "--one", name.partition("+")[0], str(path), *map(str, camera)]
       command += ["--copies"] if name.endswith(COPIES) else []
       try:
-        other = beside([sys.executable, __file__, "--one", SIGNS, str(path), *map(str, camera)], env) if name == BESIDE else None
+        other = beside([sys.executable, __file__, "--one", SIGNS, str(path), *map(str, camera)], env) if name.endswith(f"+{SIGNS}") else None
       except ChildProcessError as e:  # the other results still count
         results.append({"model": name, "error": str(e)})
         continue
