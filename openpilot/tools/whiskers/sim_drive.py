@@ -466,12 +466,13 @@ def main() -> int:
                  help="how the radar is wired: with a gateway or on the camera side of the harness it and its emergency braking stay on")
   p.add_argument("--radar-points", choices=("on", "off", "both"),
                  help="whether the radar reports the objects it sees. If not given: both in turn for the emergencies, and off for the others")
+  p.add_argument("--angles", choices=("no", "yes", "drops"), default="no", help="whether the power steering takes steering by angle, or drops it after 3 s")
   p.add_argument("--rate", type=float, default=1.0, help="slow motion for a busy PC, such as 0.4: see model_hz, which should be 20")
   args = p.parse_args()
   name, *chosen = args.scenario.split("+")
   if name not in SCENARIOS or not all("=" in c for c in [*chosen, *args.settings]):
     p.error(f"unknown scenario or setting in {args.scenario!r}")
-  for option in [c for c in chosen if c.startswith("radar")]:  # whiskers-ci only gives a scenario's name
+  for option in [c for c in chosen if c.startswith(("radar", "angles="))]:  # whiskers-ci only gives a scenario's name
     chosen.remove(option)
     p.parse_args([args.scenario, f"--{option}"], namespace=args)
   if args.rate < 1.0 and "SLOW_CLOCK_RATE" not in os.environ:
@@ -479,6 +480,7 @@ def main() -> int:
   points = args.radar_points or ("both" if name in EMERGENCIES and not args.honda else "off")
   if points == "both":
     return max(both_ways(args.log))
+  os.environ["SIM_TAKES_ANGLES"] = args.angles
   with OpenpilotPrefix():
     result = drive(name, args.startup, args.log, args.honda, args.strong_braking or name in BRAKE_TESTS, args.radar, points == "on",
                    (*chosen, *args.settings), args.car, args.seed)
@@ -549,12 +551,15 @@ def main() -> int:
     braked = ([m[1] for m in changes] == ["knav"] * (name == "new_route") and all(m[3] and m[4] < 0.3 and m[0] < 15.0 for m in changes) and
               all(on for t, on, *_ in result["control"] if t > 0.5) and end["speed_end"] > 5.0)
     blocked, share = {} if sum(blocked.values()) < 40 else blocked, 0.8
+  by_angle = panda.get("steered_by_angle_s", 0.0)
+  as_expected = {"no": by_angle == 0.0, "drops": 2.0 < by_angle < 10.0, "yes": by_angle > 0.6 * end.get("seconds", 0.0)}[args.angles]
+  false_speeds = panda.get("false_speeds") or {}  # for the power steering, spas_steering.py
   in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
   held_right = name in HOLDS or not result["approach_s"].get("held")
   ok = (braked and told and answered and held_right and
         result["engaged_after_s"] is not None and result["engaged_share"] > share and set(result["dm_messages_by_alert_level"]) == {"none"} and
         end.get("reason") in (("timeout", "collision") if name in EMERGENCIES else ("timeout",)) and
-        in_place and not blocked and not panda.get("relay_malfunction"))
+        in_place and as_expected and not blocked and not panda.get("relay_malfunction") and false_speeds.get("blocked", 0) <= false_speeds.get("sent", 0))
   print("PASS" if ok else f"FAIL (manager log: {args.log})")
   return 0 if ok else 1
 
