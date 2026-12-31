@@ -231,6 +231,14 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertEqual([first for first, passed in ends.items() if passed is not None], list(range(10, min(f for f, p in ends.items() if p is None), 5)))
     self.assertTrue(60 <= max(first for first, passed in ends.items() if passed is not None) <= 80, ends)
 
+  def test_a_red_light_at_55_mph(self):
+    """Told 135 m ahead by map and camera, that takes 2.6 m/s^2 with the time until the brakes are on. It isn't put off until the last 60 m"""
+    told = Told(24.6)
+    while told.v > 0.1 and told.x < 150.0:
+      told.run(0.25, (135.0, {"kind": "signal", "lamp": "red", "onMap": True}))
+    self.assertLess(told.x, 135.5)
+    self.assertLess(max(told.asked), 3.0)
+
   def test_yellow_turns_red_on_the_way(self):
     """At 55 mph, still more than NEAR away: the brakes don't ease off just because it is red now"""
     for first in (130.0, 140.0):

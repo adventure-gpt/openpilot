@@ -273,7 +273,8 @@ class SeenStops:
       need = 0.0
     hardest = self.active.hardest
     if self.active.latest:
-      hardest = self.active.latest if self.active.turned else float(np.interp(ahead, NEAR, (self.active.latest, hardest)))
+      known = self.active.light and (self.active.turned or self.active.both)  # from afar, too: at 55 mph HARDEST isn't enough, and it only gets harder
+      hardest = self.active.latest if known else float(np.interp(ahead, NEAR, (self.active.latest, hardest)))
     if self.active.target == 0.0:
       hardest = min(hardest, float(np.interp(v + min(a_ego, 0.0) * ENDS_SOON, *ENDS)))
     self.moving_up = self.moving_up and self.active.sign and not self.hold and ahead > AT_IT and need < LAST
