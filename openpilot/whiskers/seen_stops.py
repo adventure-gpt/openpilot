@@ -35,8 +35,8 @@ from openpilot.whiskers.approach import TAP, TAP_NEAR, TAP_SPEED
 
 START = 0.9          # m/s^2, begin when stopping in time takes this much...
 START_ALONE = 0.8    # ...a little earlier when only one of the two says so, because it may ask for less
-START_LIGHT = 1.4    # ...and for a red light that map and camera both know, where the road grips. With START the car took 17 to 21 s from 40 mph and spent
-                     # 5 to 7 s of them below 10 mph (simulated); the driver takes 2 to 3
+START_LIGHT = 1.4    # ...and for a red light that map and camera both know, where the road grips, with DELAY counted. With START the car took 18 to 21 s
+                     # from 40 mph and spent 5 to 7 s of them below 10 mph (simulated); the driver takes 2 to 3. Without DELAY it braked with up to 3.0
 GRIP_LEFT = 0.6      # m/s^2 that START_LIGHT leaves of the road's grip where that is in doubt
 START_PLANNED = 2.05  # ...and where approach.py makes the stop: that takes up to 1.8 on the way when all is well
 SAME_STOP = (12.0, 0.35)  # m between its place and this one's, or this share of the way there: from 110 m the camera had a sign 20 m too near
@@ -228,10 +228,13 @@ class SeenStops:
     """Whether a yellow light will be red when a car that drives on gets to the line"""
     return self.yellow.get(reason.id, YELLOW_SEEN) + ahead / max(v, 1.0) > max(YELLOW_REACTS + v / (2.0 * YELLOW_BRAKES), YELLOW_LEAST)
 
-  def _start(self, reason: Reason) -> float:
+  def _due(self, reason: Reason, v: float, ahead: float) -> bool:
+    """Whether it is time to begin"""
+    if self._need(reason, v, ahead) < reason.start:
+      return False
     if not (reason.red and reason.both) or reason.turned or self.grip is None:
-      return reason.start
-    return min(max(self.grip - GRIP_LEFT, reason.start), START_LIGHT)
+      return True
+    return self._need(reason, v, ahead - DELAY * v) >= min(max(self.grip - GRIP_LEFT, reason.start), START_LIGHT)
 
   def _follow(self, v: float) -> None:
     for reason in list(self.reasons.values()):
@@ -250,10 +253,9 @@ class SeenStops:
       planned = len(same) > 0
       if planned:
         ahead = max(ahead, *same)
-      start = START_PLANNED if planned else self._start(reason)
       need = self._need(reason, v, ahead)
       # asked again each time: from afar the place may be told too near, or the car slows anyway
-      if need >= start and v > reason.target + 0.5:
+      if (need >= START_PLANNED if planned else self._due(reason, v, ahead)) and v > reason.target + 0.5:
         if reason.yellow:
           ahead = ahead + YELLOW_MAP if reason.both else ahead * (1.0 - YELLOW_ALONE)
         limit = TOO_LATE_YELLOW if reason.yellow else TOO_LATE_BOTH if reason.both or reason.latest else TOO_LATE

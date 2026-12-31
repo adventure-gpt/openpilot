@@ -623,8 +623,8 @@ class TestSeenStops(OpenpilotTestCase):
       self.assertLess(abs(drive.x - 170.0), 3.0)
       return drive, next(i for i, asked in enumerate(drive.asked) if asked > 0.0) * DT_MDL
     (usual, late), (_, early) = stop(math.inf), stop(None)
-    self.assertGreater(late, early + 2.0)
-    self.assertLess(max(usual.asked), HARDEST)
+    self.assertGreater(late, early + 1.5)
+    self.assertLess(max(usual.asked), 2.0)
     for grip in (1.3, 1.5):  # the wipers on near freezing; freezing, and the road hasn't shown anything yet
       self.assertEqual(stop(grip)[1], early, grip)
     self.assertTrue(early < stop(1.8)[1] < late)
