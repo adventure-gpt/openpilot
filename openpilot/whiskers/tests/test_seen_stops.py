@@ -167,7 +167,7 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertAlmostEqual(hardest[0.0, 12.0][1], hardest[seen_stops.UNSURE, 12.0][1], delta=0.15)  # an easy stop stays as it is
 
   def test_a_light_seen_late(self):
-    """45 mph, 115 m before the line: that takes more than 2.2 m/s^2, and running a red light is worse than braking firmly. A sign and a yellow light stay as they were"""
+    """45 mph, 115 m before the line: more than 2.2 m/s^2, and running a red light is worse than firm brakes. A sign and a yellow light stay as they were"""
     light, yellow, sign = Told(20.0), Told(20.0), Told(20.0)
     for told, kind, lamp in ((light, "signal", "red"), (yellow, "signal", "yellow"), (sign, "stopSign", "red")):
       for _ in range(100):
