@@ -169,11 +169,20 @@ def simulator() -> str:
 
 
 def due(ledger: list[dict], wanted: dict[str, str], todo: list[dict], car: dict[str, str], drives_them: str = "") -> list[tuple[dict, str, str]]:
-  """(batch, commit, its words) that nobody has driven yet in this simulator, batch by batch, so that a comparison is complete as early as possible."""
-  there = {(r["batch"], r["sim"], r["commit"]) for r in ledger
-           if (r["state"] != "failed" or r.get("tries", 1) >= 2) and r.get("simulator", "") == drives_them}
-  every = [(b, c, words(b, c, car)) for b in todo for c in dict.fromkeys(wanted.values())]
-  return [(b, c, sim) for b, c, sim in every if (b["name"], sim, c) not in there]
+  """(batch, commit, its words) that nobody has driven yet, batch by batch, so that a comparison is complete as early as possible.
+  Versions are only compared in one simulator, so one that is driven anew takes the other with it. Alone, a run from any simulator counts: on 2026-12-31
+  the car's version drove the first two batches three times in five hours, and the ones at night and in snow waited."""
+  marks: dict[tuple, set[str]] = defaultdict(set)
+  for r in ledger:
+    if r["state"] != "failed" or r.get("tries", 1) >= 2:
+      marks[r["batch"], r["sim"], r["commit"]].add(r.get("simulator", ""))
+  todo_now = []
+  for b in todo:
+    versions_of = [(c, words(b, c, car)) for c in dict.fromkeys(wanted.values())]
+    there = [marks[b["name"], sim, c] for c, sim in versions_of]
+    if there and not set.intersection(*there):
+      todo_now += [(b, c, sim) for (c, sim), driven_in in zip(versions_of, there, strict=True) if drives_them not in driven_in]
+  return todo_now
 
 
 @contextmanager

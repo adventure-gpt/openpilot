@@ -1170,7 +1170,9 @@ class TestHunt(Temporary):
     names = [b["name"] for b in hunt.batches()]
     self.assertEqual(len(names), len(set(names)))
     for batch in hunt.batches():
-      words = shlex.split(batch["sim"])
+      words, options = shlex.split(batch["sim"]), []
+      if start := next((i for i, w in enumerate(words) if w.startswith("--")), 0):
+        words, options = words[:start], words[start:]
       self.assertIn(words[0], ("suite", "sweep"), batch)
       if words[0] == "suite" and len(words) > 1 and words[1].endswith(".toml"):
         self.assertTrue(simulator.suites([Path(hosts.REPO) / words[1]]), batch)
@@ -1179,7 +1181,8 @@ class TestHunt(Temporary):
         combos = simulator.combinations([w for w in words[1:] if "=" in w])
         made = [s.with_values(c) for s in simulator.pick(scenes, simulator.suites()) for c in combos]
         self.assertEqual(len({m.name for m in made}), len(scenes) * len(combos))
-        self.assertLessEqual(len(made), 30, "more takes GitHub too long")
+        cars = int(options[options.index("--seeds") + 1]) if "--seeds" in options else 1
+        self.assertLessEqual(len(made) * cars, 30, "more takes GitHub too long")
 
   def test_two_at_once_and_nothing_twice(self):
     todo = [{"name": "a", "sim": "suite"}, {"name": "b", "sim": 'sweep "x y" speed=1'}]
@@ -1196,23 +1199,38 @@ class TestHunt(Temporary):
     self.assertIn('worldsim=sweep "x y" speed=1', sum(self.asked, ()))
     hunt.report(self.said.append)
 
-  def test_another_simulator_drives_both_again(self):
-    with mock.patch.object(hunt, "run", self.github), mock.patch.object(hunt, "versions", return_value={"car": "c" * 40, "next": "d" * 40}), \
-         mock.patch.object(hunt, "batches", return_value=[{"name": "a", "sim": "suite"}]), mock.patch.object(hunt, "simulator", return_value="old") as sim:
-      self.assertEqual(hunt.start(None, self.said.append), 2)
-      hunt.collect(self.said.append)
-      self.assertEqual(hunt.start(None, self.said.append), 0)
-      sim.return_value = "new"
+  def test_versions_are_compared_in_one_simulator(self):
+    versions = {"car": "c" * 40}
+    with mock.patch.object(hunt, "run", self.github), mock.patch.object(hunt, "versions", side_effect=lambda db: dict(versions)), \
+         mock.patch.object(hunt, "batches", return_value=[{"name": "a", "sim": "suite"}, {"name": "b", "sim": "sweep"}]), \
+         mock.patch.object(hunt, "simulator", return_value="old") as sim:
       self.assertEqual(hunt.start(None, self.said.append, most=1), 1)
       hunt.collect(self.said.append)
-      self.said.clear()
-      hunt.report(self.said.append)
-      self.assertEqual([line for line in self.said if "against" in line], [], "the old run says nothing about the new one")
-      self.assertEqual(hunt.start(None, self.said.append), 1)
+      sim.return_value = "newer"
+      self.assertEqual(hunt.start(None, self.said.append), 1)  # b, not a again
       hunt.collect(self.said.append)
-    self.assertEqual(len({hunt.folder(r) for r in json.loads((self.tmp / "runs.json").read_text())}), 4)
+      self.assertEqual(hunt.start(None, self.said.append), 0)
+      versions["next"] = "d" * 40
+      sim.return_value = "newest"
+      for _ in range(2):
+        self.assertEqual(hunt.start(None, self.said.append), 2)  # with something to compare, both drive in the same one
+        hunt.collect(self.said.append)
+      self.assertEqual(hunt.start(None, self.said.append), 0)
+      sim.return_value = "after that"
+      self.assertEqual(hunt.start(None, self.said.append), 0)  # compared already
+    ledger = json.loads((self.tmp / "runs.json").read_text())
+    self.assertEqual([(r["batch"], r["commit"][0], r["simulator"]) for r in ledger],
+                     [("a", "c", "old"), ("b", "c", "newer")] + [(b, c, "newest") for b in "ab" for c in "cd"])
+    self.assertEqual(len({hunt.folder(r) for r in ledger}), 6)
+    self.said.clear()
     hunt.report(self.said.append)
     self.assertIn(f"a: {'c' * 9} against {'d' * 9}", " ".join(self.said))
+
+  def test_the_report_never_mixes_two_simulators(self):
+    ledger = [{"batch": "a", "sim": "suite", "commit": c * 40, "state": "done", "simulator": sim} for c, sim in (("c", "old"), ("d", "new"))]
+    hunt.write(hunt.LEDGER, ledger)
+    hunt.report(self.said.append)
+    self.assertIn("a: ddddddddd alone", " ".join(self.said))
 
   KEYS = """    {"WhiskersTurnSpeed", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSeenStops", {PERSISTENT | BACKUP, INT, "0"}},  // 0 off, 1 what the map has too
