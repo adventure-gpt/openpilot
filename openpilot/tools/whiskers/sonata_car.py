@@ -21,6 +21,7 @@ The car's own camera always sends its list of the cars ahead on bus 1, as in all
 setting WhiskersFactoryCameraLead.
 """
 import math
+import os
 import time
 import traceback
 from collections import Counter, deque
@@ -39,6 +40,7 @@ from openpilot.tools.whiskers.radar_gateway.gateway import CAR, RADAR, Gateway
 from openpilot.tools.whiskers.sonata_model import KINDS, Brakes, FactoryCamera, fitted
 
 LAT_ACCEL_FACTOR = 2.96  # m/s^2 at full torque, opendbc's measured value for this car
+REPLY = 0.005            # s from the car's messages to the answer at panda, about what it is on the 3X
 BRAKE_DELAY = 0.1        # s. With the world's lag, the best fit to 101 braking episodes
 BRAKE_JERK = 5.0         # m/s^3; WhiskersPilot asks for more while braking harder than usual, but that is unproven on the car
 G = 9.81
@@ -85,8 +87,11 @@ class Panda:
     self.blocked_by_gas = 0
     self.ever_malfunctioned = False
 
+  def set_time(self, frame: int, late: float = 0.0) -> None:
+    """In the car's time, 10 ms per step: the simulation often runs slower than the clock"""
+    self.safety.set_timer(int(frame * 1e4 + late * 1e6) & 0xFFFFFFFF)
+
   def tick(self, now: float) -> None:
-    self.safety.set_timer(int(now * 1e6) & 0xFFFFFFFF)
     if now - self.last_tick < 1.0:
       return
     self.last_tick = now
@@ -234,6 +239,9 @@ class SonataCar:
     self.requests: deque[float] = deque([0.0] * round(BRAKE_DELAY * 100), maxlen=round(BRAKE_DELAY * 100))
     self.accel_request = self.accel_limited = self.torque = 0.0
     self.spas_state = 1
+    # whether the power steering takes angles: "no", as on every try while driving so far, "yes" while it hears 0 km/h, or "drops" it after 3 s, twice
+    self.takes_angles = os.getenv("SIM_TAKES_ANGLES", "no")
+    self.spas_angle, self.heard_zero, self.angle_frames, self.angle_run = 0.0, -100, 0, 0
     self.scc_at = -math.inf
     self.hardest_request = 0.0
     self.aeb_frames = 0
@@ -256,14 +264,28 @@ class SonataCar:
           torque, active = decode(addr, dat, "CR_Lkas_StrToqReq", "CF_Lkas_ActToi")
           self.torque = torque / CarControllerParams(self.panda.CP).STEER_MAX if active else 0.0
           self.spas_state = 6 if active else self.spas_state
-        elif addr == SPAS11:  # the power steering gets ready for steering by angle (3) and never goes on to 4, as on every try while driving, 2026-12-31
-          self.spas_state = {0: 2, 1: 2, 2: 2, 3: 3}.get(dat[0] & 0xF, self.spas_state)
+        elif addr == EMS_366:
+          self.heard_zero = self.frame
+        elif addr == SPAS11:  # without angles it gets ready (3) and never goes on to 4, as on every try while driving, 2026-12-31
+          asked = dat[0] & 0xF
+          self.spas_angle = int.from_bytes(dat[1:3], "little", signed=True) / 10
+          self.spas_state = {0: 2, 1: 2, 2: 2, 3: 3}.get(asked, self.spas_state)
+          if self.takes_angles != "no" and (asked == 7 or (asked in (4, 5) and self.spas_state in (asked - 1, 5) and self.hears_zero)):
+            self.spas_state = asked
+    self.angle_run = self.angle_run + 1 if self.spas_state == 5 else 0
+    self.angle_frames += self.spas_state == 5
+    if self.spas_state == 5 and (not self.hears_zero or (self.takes_angles == "drops" and self.angle_run > 300)):
+      self.spas_state = 3
     request = self.accel_request if now - self.scc_at < 0.2 else 0.0
     self.accel_limited += min(max(request - self.accel_limited, -BRAKE_JERK * 0.01), 3.0 * 0.01)
     self.requests.append(self.accel_limited)
     if self.brakes is not None:
       self.target, self.world.accel_lag = self.brakes.step(self.accel_limited, self.world.v)
       self.torques.append(self.torque)
+
+  @property
+  def hears_zero(self) -> bool:
+    return self.world.v < 0.3 or self.frame - self.heard_zero < 5
 
   @property
   def accel(self) -> float:
@@ -273,6 +295,8 @@ class SonataCar:
 
   def steering_angle(self, v: float) -> float:
     """Where the torque turns the wheel in the end, degrees, left positive. The world adds the lag"""
+    if self.spas_state == 5:
+      return self.spas_angle
     lat_accel = self.torque * LAT_ACCEL_FACTOR if self.steering is None else self.steering.lat_accel(self.torques[0], v)
     curvature = lat_accel / max(v, 5.0) ** 2
     return math.degrees(self.world.VM.get_steer_from_curvature(curvature, max(v, 5.0), 0.0))
@@ -333,8 +357,10 @@ class SonataCar:
   def update(self, state) -> None:
     try:
       now = time.monotonic()
+      self.panda.set_time(self.frame, REPLY)  # what comes now answers the car's messages of the step before
       self.panda.tick(now)
       self._receive(now)
+      self.panda.set_time(self.frame + 1)
       if state.valid:
         msgs = self._messages(state, now)
         for addr, dat, _ in self.panda.receive(msgs):
@@ -351,5 +377,8 @@ class SonataCar:
 
   def report(self) -> dict:
     return {"safety_param": self.panda.param, "hardest_request": round(self.hardest_request, 2), "sent": sum(self.panda.sent.values()),
-            "blocked": dict(self.panda.blocked), "blocked_by_gas": self.panda.blocked_by_gas, "relay_malfunction": self.panda.ever_malfunctioned,
+            "blocked": {address: n for address, n in self.panda.blocked.items() if address != hex(EMS_366)},
+            "false_speeds": {"sent": self.panda.sent[hex(EMS_366)], "blocked": self.panda.blocked[hex(EMS_366)]},  # panda stops those that are late
+            "steered_by_angle_s": round(self.angle_frames / 100, 1),
+            "blocked_by_gas": self.panda.blocked_by_gas, "relay_malfunction": self.panda.ever_malfunctioned,
             "radar_quiet": time.monotonic() < self.radar.quiet_until, "aeb_braked_s": round(self.aeb_frames / 100, 2)}
