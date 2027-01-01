@@ -586,7 +586,15 @@ the change of the slope per second (fitted on three of them), and next to nothin
 More than 0.25 m/s² off the request, worked out from the recordings: 0x3a 20 → 8 % of the time, 0f 20 → 7, 0c 13 → 4, 07 10 → 4, 0e 9 → 5, the highway drives 1 or less before and after.
 In the closed loop with the measured lateness, the most above the set speed: 0c 10:00 2.7 → 0.5 mph, 0x3a 8:20 1.4 → 0.4. How far it is below it on a climb changes less: there the driving model asks for little.
 
-**Not driven yet.** The closed loop takes the car's lateness from the same measurement that the rule is made for, so it can't show that this is right for a slope or a speed that wasn't recorded.
+**Driven on 0x40 and 0x41** (2026-12-31, 6 min with it on): about 11 and 16 to 18 % of the time still more than 0.25 m/s² off the plan, worked out 14 and 27 without it.
+What is left comes too late: a request takes 0.6 s to reach the wheels. The driving model sees the change of the slope 0.6 and 1.2 s ahead with a correlation of 0.78 to 0.97 and the right
+size (0.88 to 1.03) on nine drives, so the rule now asks 0.8 s ahead of the slope, 1.5 times what the car lacks over 0.9 s. Without a fresh model message it does what it did before.
+
+More than 0.25 m/s² off the plan, worked out from the recordings, without it → as driven → with the view ahead: all nine 14.5 → 9.5 → 7 % of the time, 0x3a 27 → 17 → 9, 0x41 27 → 18 → 11.
+Closed loop with the lateness as measured, 14 hilly stretches of 07, 0c, 0e, 0f, 3a, 3d, 41: most over the set speed 1.0 → 0.43 → 0.26 mph on average, and all ups and downs of the speed
+together 8.5 → 6.5 → 5.6 mph. How far it is under the set speed on average stays at 0.4 mph: there the plan asks for little.
+
+**The view ahead is not driven yet,** and the closed loop takes the car's lateness from the same drives.
 
 ## Red lights after a bend, and brakes that give less (2027-01-01, drive 0000004a)
 

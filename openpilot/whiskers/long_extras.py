@@ -5,12 +5,15 @@ controlsd and card send are the same as before. A part that fails is left out fo
 """
 from __future__ import annotations
 
+import numpy as np
+
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
+from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import dash_distance, driving_mode, features
-from openpilot.whiskers.hill_speed import HillSpeed
+from openpilot.whiskers.hill_speed import AHEAD, HillSpeed
 from openpilot.whiskers.smooth_stops import LEAD_GOES, SmoothStops, lead_is_close
 
 
@@ -20,6 +23,7 @@ class LongExtras:
     self.smooth = SmoothStops(limo=features.on(params, "WhiskersLimoStop")) if ours and features.on(params, "WhiskersSmoothStops") else None
     self.modes = driving_mode.Modes.create(CP, params)
     self.hills = HillSpeed(DT_CTRL) if ours and features.on(params, "WhiskersHillSpeed") else None
+    self.climb: float | None = None  # rad that the road's pitch will have changed by in AHEAD s, as the driving model sees it
     self.dash = ours and features.on(params, "WhiskersDashDistance")
 
   @property
@@ -42,11 +46,19 @@ class LongExtras:
     if self.hills is None:
       return wanted
     try:
-      return self.hills.update(CS.vEgo, wanted, active and not stopping, pitch)
+      return self.hills.update(CS.vEgo, wanted, active and not stopping, pitch, self._climb(sm))
     except Exception:
       cloudlog.exception("steady speed on hills failed, and is off for this drive")
       self.hills = None
       return wanted
+
+  def _climb(self, sm) -> float | None:
+    if not (sm.alive['modelV2'] and sm.valid['modelV2']):
+      self.climb = None
+    elif sm.updated['modelV2']:
+      pitches = sm['modelV2'].orientation.y
+      self.climb = float(np.interp(AHEAD, ModelConstants.T_IDXS, pitches)) if len(pitches) == len(ModelConstants.T_IDXS) else None
+    return self.climb
 
   def _smooth(self, sm, CS, wanted: float, active: bool, stopping: bool, pitch: float) -> float:
     if self.smooth is None:
