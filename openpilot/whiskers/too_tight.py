@@ -17,7 +17,8 @@ them about a quarter tighter than they are driven, as the car slows down more th
   0.95                             39      8                                    10                                  1.8
   0.95, or 0.85 for a second       45      10                                   10                                  2.3
 
-The two that it misses now took 1.10 and 1.11 of torque, the other four began with his hand on the wheel or at 7 to 9 mph. For those there is still "Take Control".
+The two that it misses now took 1.10 and 1.11 of torque, the other four began with his hand on the wheel or at 7 to 9 mph.
+For those there is still "Take Control".
 
 It always goes by what steers at that moment. When angle steering takes the bend after all, the alert ends at once.
 
@@ -111,7 +112,8 @@ class TooTight:
       self.since_chime = 0.0
     # a car that can steer by angle, but doesn't now, perhaps could make it that way
     without_angle = not by_angle and str(sm['whiskersCarState'].angleSteering) != "unknown" and self.angle <= ANGLE_TOO_TIGHT
-    alert = Alert("Steer This Turn", "Too Tight Without Angle Steering" if without_angle else "Too Tight for the Steering Motor", AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, VisualAlert.steerRequired,
+    why = "Too Tight Without Angle Steering" if without_angle else "Too Tight for the Steering Motor"
+    alert = Alert("Steer This Turn", why, AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, VisualAlert.steerRequired,
                   AudibleAlert.prompt if chime else AudibleAlert.none, .2)
     alert.alert_type, alert.event_type = ALERT_TYPE, ET.WARNING
     return alert
