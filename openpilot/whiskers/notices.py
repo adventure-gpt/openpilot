@@ -41,8 +41,8 @@ class Source(Protocol):
 
 # the most urgent first. Without a setting here, the source has its own
 SOURCES: tuple[tuple[str, type[Source]], ...] = (
-  ("WhiskersTooTight", TooTight),  # a second or two before the turn
   ("WhiskersStopAhead", StopAhead),
+  ("WhiskersTooTight", TooTight),  # a second or two before the turn
   ("WhiskersFinishTurn", TurnTaken),  # two seconds, and it says who steers
   ("WhiskersFullStop", CarsCruise),  # who has it on expects the stops
   ("WhiskersLinesHidden", LinesHidden),
