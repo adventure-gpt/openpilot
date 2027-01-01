@@ -14,20 +14,21 @@ from openpilot.whiskers.seen_stops import ALONE, HARDEST, SeenStops
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 from openpilot.whiskers.tests.test_road_signs import GREEN, OFF, RED, Thing
 
-SERVICES = ('modelV2', 'carState', 'whiskersMapInfo', 'extrinsicsCalibration', 'radarState', 'whiskersRoadSigns')
+SERVICES = sorted({'modelV2', 'carState', 'extrinsicsCalibration', 'radarState', 'vehicleParameters', *slowdowns.SERVICES})  # as in plannerd
 
 
 class Messages(dict):
   def __init__(self):
     super().__init__()
     self.updated, self.valid = dict.fromkeys(SERVICES, False), dict.fromkeys(SERVICES, True)
+    self.logMonoTime = dict.fromkeys(SERVICES, 0)
     for name in SERVICES:
       self.send(messaging.new_message(name, valid=True))
     self.updated = dict.fromkeys(SERVICES, False)
 
   def send(self, msg):
     name = msg.which()
-    self[name], self.updated[name], self.valid[name] = getattr(msg.as_reader(), name), True, msg.valid
+    self[name], self.updated[name], self.valid[name], self.logMonoTime[name] = getattr(msg.as_reader(), name), True, msg.valid, msg.logMonoTime
 
 
 class Drive:
@@ -622,12 +623,14 @@ class TestSeenStops(OpenpilotTestCase):
     CP.openpilotLongitudinalControl = True
     down = slowdowns.Slowdowns(CP, DT_MDL)
     self.assertIn("seenStop", down.sources)
+    sources = set(down.sources)
     down.update(Messages(), 10.0, 0.0, 0.0, (40.0,))
     self.assertEqual(down.sources["seenStop"].planned_stops, (40.0,))
     drive = Drive([sign()], [(250.0, "stopSign")]).run(until=215)
     down.sources["seenStop"] = drive.source
     self.assertLess(down.update(drive.sm, drive.v, drive.a, 0.0), -0.4)
     self.assertEqual(down.slowed_by, "seenStop")
+    self.assertEqual(set(down.sources), sources, "a slowdown failed, and was off")
     plan = messaging.new_message('whiskersSpeedPlan')
     down.fill(plan.whiskersSpeedPlan)
     wish = plan.whiskersSpeedPlan.seenStop
