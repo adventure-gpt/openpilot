@@ -4,6 +4,7 @@ import math
 import time
 from itertools import pairwise
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from opendbc.can import CANPacker
 from opendbc.car.car_helpers import interfaces
@@ -557,7 +558,7 @@ class TestOnlyTight(OpenpilotTestCase):
     assert not create(params_of_car(), Params()).only_tight
 
   def test_usual_steering_most_of_the_time(self):
-    for mph, k in ((10, 0.02), (25, 1 / 100), (37, 1 / 250)):  # up to 1.3 m/s^2 sideways
+    for mph, k in ((10, 0.01), (25, 1 / 125), (37, 1 / 280)):  # up to 1 m/s^2 sideways
       car, seen = self.drive(mph * MPH, bends((100, 160, k), (200, 260, -k)), 60)
       assert not seen and not car.sent and not car.false_speeds and car.torque == 6000, (mph, seen)
 
@@ -569,6 +570,18 @@ class TestOnlyTight(OpenpilotTestCase):
         assert [what for _, what in seen] == ["ask", "steers", "turnOver"], (mph, seen)
         assert 150 - 4.5 * v < seen[0][0] and seen[1][0] < 150 - v and 200 < seen[2][0] < 200 + 4 * v, (mph, seen)
         assert car.spas.state == "off" and car.torque > 100 and not car.refused and not car.spas.dropped, mph
+
+  def test_a_path_that_falls_short_of_the_bend(self):
+    # as the driving model in the simulator: 1 s before a bend it has little more than half of it, and all of it once the car is well inside
+    usual = plan
+
+    def short(road, at, v):
+      return usual(lambda x: road(x) * max(0.55, min(1.0, 0.55 + (at - 150) / 60)), at, v)
+
+    with patch(f"{__name__}.plan", short):
+      for mph, k in ((25, 1 / 50), (30, 1 / 75), (36, 1 / 105)):
+        _, seen = self.drive(mph * MPH, bends((150, 220, k)), 300 / (mph * MPH) + 5)
+        assert [what for _, what in seen] == ["ask", "steers", "turnOver"] and seen[1][0] < 150 and seen[2][0] > 220, (mph, seen)
 
   def test_the_wheel_follows_without_a_step(self):
     car = Car(v=25 * MPH, only_tight=True)
@@ -603,7 +616,7 @@ class TestOnlyTight(OpenpilotTestCase):
       car.step()
     assert not car.sent
     for i in range(6000):                                # around both limits: never back and forth
-      car.road = bends((car.at + 20, car.at + 60, (0.53 + 0.1 * math.sin(i / 100)) * car.spas.capacity / car.cs.vEgo ** 2))
+      car.road = bends((car.at + 20, car.at + 60, (0.36 + 0.1 * math.sin(i / 100)) * car.spas.capacity / car.cs.vEgo ** 2))
       car.step()
     assert car.happened() == ["ask", "steers"]
 

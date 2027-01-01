@@ -145,7 +145,8 @@ SCENARIOS = {
   # from a street with 30 onto a ramp that bends, and from it onto a highway with 65: up for the merge after the bend and not in it
   "ramp": {"road": [(200, 0), (120, 110), (2500, 0)], "speed": 13., "lead": None, "lead_gap": 0., "seconds": 55.,
            "map_info": {"curves": True, "reach": 1500., "limits": [(0., 30), (60., 0), (700., 65)], "highway": (60., 700., 65)}},
-  # a bend that takes most of the steering torque: angle steering has it before it begins, and torque again after it, see spas_steering.py
+  # bends that take most of the steering torque: angle steering has them before they begin, and torque again after them, see spas_steering.py
+  "tight_bend_faster": {"road": [(260, 0), (80, 75), (900, 0)], "speed": 13.4, "lead": None, "lead_gap": 0., "seconds": 35.},
   "tight_bend": {"road": [(220, 0), (70, 50), (900, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 45.},
   # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
   "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
@@ -227,7 +228,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   if name in ("limits", "ramp"):
     params.put_bool("WhiskersAutoSetSpeed", True, block=True)
     params.put("WhiskersLimitOver", 5, block=True)
-  if name == "tight_bend":
+  if name.startswith("tight_bend"):
     params.put_bool("WhiskersCurveSpeed", False, block=True)  # it stays that tight
   if name in SIGNALED:
     params.put_bool("WhiskersSignalTurn", True, block=True)
@@ -560,7 +561,9 @@ def main() -> int:
   if args.angles == "yes" and name == "ramp":  # onto a highway: by angle up to 41 mph, by torque after that
     as_expected = 5.0 < by_angle < end.get("seconds", 0.0) - 8.0
   if "WhiskersSpasOnlyTight=0" not in (*chosen, *args.settings) and args.angles != "no":  # as it comes: only for the tight bend, and torque before and after
-    as_expected = 1.0 < by_angle < 0.6 * end.get("seconds", 0.0) if name == "tight_bend" else by_angle < 0.6 * end.get("seconds", 0.0)
+    most = 0.6 * end.get("seconds", 0.0)
+    least = (2.0 if args.angles == "drops" else 5.0) if name.startswith("tight_bend") else -1.0
+    as_expected = least < by_angle < most
   false_speeds = panda.get("false_speeds") or {}  # for the power steering, spas_steering.py
   in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
   held_right = name in HOLDS or not result["approach_s"].get("held")

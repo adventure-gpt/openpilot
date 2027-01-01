@@ -20,9 +20,11 @@ needs that much steering. Taken again below 38, so that it doesn't go back and f
 finishes the bend. Only at 45 mph the usual torque takes over in a bend, too, and the driver is told. panda ends it at 47.
 
 Only for tight turns (WhiskersSpasOnlyTight, on by default): the usual torque steers, and the angle is asked for when the driving model's path needs more in
-the next 4 s than torque holds well: 60 % of the sideways acceleration of full torque, or 72 degrees at the wheel. That is while the road is still straight, so
-it steers before the turn begins. A turn that came without notice stays with torque: nobody hands over in a bend. It goes back to torque once the path has
-needed less than 40 % for 1.5 s, on straight road. Every handback is a state 7, so whether the power steering is ready again after it counts at every turn.
+the next 4 s: 40 % of the sideways acceleration of full torque, or 48 degrees at the wheel. That is well below what torque holds, because the path falls short
+of a bend that is still ahead. In 3.5 recorded hours below 38 mph with 412 turns over 60 %, most of them driven by hand, it would have steered before 72 % of
+them, 2.4 s in the middle, with 36 needless times per hour. From 60 % on: 58 %, 1.8 s and 27. And in the simulator that began only after the bend.
+A turn that came without notice stays with torque: nobody hands over in a bend. It goes back to torque once the path has needed less than 25 % for 1.5 s, on
+straight road. Every handback is a state 7, so whether the power steering is ready again after it counts at every turn.
 Any error in here ends angle steering for the drive, and torque goes on.
 
 A hand on the wheel only pauses it: state 7 at once, and it asks again by itself 0.4 s after the hand is gone, from wherever the wheel is then, slowly at
@@ -85,7 +87,7 @@ WARN = round(1.0 / DT_CTRL)
 WARN_ABOVE = 2.0                     # m/s
 LOOK_AHEAD = 4.0                     # s of the driving model's path
 FULL_ANGLE = 120.0                   # degrees that count as all that torque can do. It reports a fault beyond 90 when it is asked for longer
-START_LOAD, STOP_LOAD = 0.6, 0.4     # of what torque can do
+START_LOAD, STOP_LOAD = 0.4, 0.25    # of what torque can do
 SURE = 4                             # of the model's messages in a row, 0.2 s
 QUIET = round(1.5 / DT_CTRL)         # without a need before it goes back to torque. Also after the model's last message
 AFTER_TURN = round(1.0 / DT_CTRL)    # before it is asked for the next turn
