@@ -24,6 +24,7 @@ from openpilot.whiskers.sign_camera_off import SignCameraOff
 from openpilot.whiskers.speed_chime import SpeedChime
 from openpilot.whiskers.stop_ahead import StopAhead
 from openpilot.whiskers.tight_turn import TightTurnWarning, YourTurn
+from openpilot.whiskers.too_tight import TooTight
 from openpilot.whiskers.trip_goes_on import TripGoesOn
 from openpilot.whiskers.turn_taken import TurnTaken
 from openpilot.whiskers.video_stopped import VideoStopped
@@ -40,6 +41,7 @@ class Source(Protocol):
 
 # the most urgent first. Without a setting here, the source has its own
 SOURCES: tuple[tuple[str, type[Source]], ...] = (
+  ("WhiskersTooTight", TooTight),  # a second or two before the turn
   ("WhiskersStopAhead", StopAhead),
   ("WhiskersFinishTurn", TurnTaken),  # two seconds, and it says who steers
   ("WhiskersFullStop", CarsCruise),  # who has it on expects the stops

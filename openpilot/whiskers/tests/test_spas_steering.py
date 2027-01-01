@@ -307,6 +307,7 @@ class TestSpasSteering(OpenpilotTestCase):
         car.cs.canValid = False
       elif change == "path":
         car.vp = None
+        car.run(1.0)                                     # kept for a second
       elif change == "epsLeft":
         car.eps.never = True
       else:
@@ -483,6 +484,7 @@ class TestSpasSteering(OpenpilotTestCase):
         car.engage(False)
       elif change == "path":
         car.vp = None
+        car.run(1.0)                                     # kept for a second
       elif change == "speed":
         car.spas.max_speed, car.spas.faster = 11.0, 1000
       else:
@@ -802,6 +804,67 @@ class TestOnlyTight(OpenpilotTestCase):
     n = car.torque
     car.run(3)
     assert car.torque >= n + 295 and car.happened().count("ask") == 1
+
+  def test_parameters_missing_for_a_moment(self):
+    car = self.in_a_turn()
+    held, car.vp = car.angle, None
+    car.run(0.9)
+    assert car.spas.state == "steer" and abs(car.angle - held) < 1 and not car.spas.dropped
+    car.vp = SimpleNamespace(stiffnessFactor=1.0, steerRatio=15.0, roll=0.0, angleOffsetDeg=0.0)
+    car.run(0.1)
+    car.vp = None
+    car.run(0.9)
+    assert car.spas.state == "steer"
+    car.run(0.3)
+    assert car.spas.state != "steer" and car.spas.dropped and car.happened()[-1] == "cancel"
+
+  def test_no_step_is_lost_at_the_end(self):
+    """7 in the step in which it ends. Torque as soon as the power steering says that it has left, after 3 steps at most"""
+    for odd in (0, 1):
+      for change in ("left", "hand"):
+        car = self.in_a_turn()
+        for _ in range(odd):
+          car.step()
+        if change == "left":
+          car.eps.stat = 1
+        else:
+          car.hand = 200.0
+        while car.spas.state == "steer":
+          car.step()
+        assert car.sent[-1][:2] == (car.t, 7) and car.torque == 0
+        for _ in range(1 if change == "left" else 3):
+          car.step()
+          assert car.torque == 0 or car.spas.stat != 5
+        assert car.torque > 0, (odd, change)
+
+  def test_it_begins_without_a_step(self):
+    for off in (-4.0, 4.0):
+      car = Car(v=25 * MPH, only_tight=True)
+      car.road = bends()
+      car.angle = off                                    # torque holds the wheel there on a road that leans
+      car.engage()
+      last, steered = off, 0
+      for _ in range(400):
+        car.step()
+        steered += car.spas.state == "steer"
+        assert abs(car.angle - last) < 0.6, (off, last, car.angle)
+        last = car.angle
+      assert steered > 250 and abs(car.angle) < 0.3 and not car.refused
+
+  def test_torque_finishes_a_bend_that_it_can_hold(self):
+    car = Car(v=25 * MPH, only_tight=True)
+    car.spas.again_works = True
+    car.road = bends((150, 250, 1 / 120))                # 1.0 m/s^2
+    car.engage().run(180 / car.cs.vEgo)
+    assert car.spas.state == "steer"
+    car.hand = 200.0
+    car.run(0.5)
+    car.hand, n = 0.0, len(car.sent)
+    car.run(2)
+    assert {s for _, s, _ in car.sent[n:]} <= {7} and car.torque > 200 and not car.spas.by_angle
+    car.angle, car.road = 0.0, bends()
+    car.run(1.2)
+    assert car.spas.state == "steer"
 
   def test_torque_comes_back_in_small_steps(self):
     # nothing was asked for while the angle steered: the car controller begins at 0 and rises by at most 4 of 384 in 10 ms

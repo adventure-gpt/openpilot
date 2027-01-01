@@ -98,6 +98,7 @@ struct WhiskersCarState @0xda96579883444c35 {
   setSpeedOffer @10 :Float32;    # km/h like carState.vCruise: what one press of the set speed button takes, for a new speed limit. 0 if nothing
   setSpeedByLimit @11 :Bool;     # the set speed has just changed by itself for a new speed limit
   angleSteeringDropped @12 :Bool;  # the power steering has just stopped steering by angle, torque takes over: the driver has to help
+  steersByAngle @13 :Bool;       # the power steering steers by angle, or is about to, spas_steering.py
 
   enum LightSwitch {
     unknown @0;
