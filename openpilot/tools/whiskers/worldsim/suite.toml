@@ -125,6 +125,12 @@ seconds = 24
 add = ["light ahead=140 state=red@0"]
 
 [[scenario]]
+name = "red light known to the map"
+speed = "40mph"
+seconds = 24
+add = ["light ahead=140 map=yes state=red@0"]
+
+[[scenario]]
 name = "light turns green"
 speed = "35mph"
 seconds = 30
