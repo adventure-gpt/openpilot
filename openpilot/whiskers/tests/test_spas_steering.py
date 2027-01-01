@@ -1,6 +1,7 @@
 """Angle steering that is always on, against panda's real safety code and a pretend power steering and car"""
 import json
 import math
+from pathlib import Path
 import time
 from collections import defaultdict
 from itertools import pairwise
@@ -27,8 +28,9 @@ MPH = 0.44704
 # until home25 it only steered tight turns by angle between 30 and 41 mph. Since home26 there are no such speeds, the logic for them is kept and tested
 dynamic = mock.patch.multiple(spas_steering, ALWAYS_BELOW=30 * MPH, ALWAYS_UNTIL=33 * MPH, TAKE_BELOW=38 * MPH, GIVE_ABOVE=41 * MPH)
 
-# since home35 it begins below 30 mph only, as the power steering never held an angle for long above 31. What was found out at up to 43 mph is still tested there
-faster = mock.patch.multiple(spas_steering, HOLDS_BELOW=40 * MPH, HOLDS_UNTIL=43 * MPH)
+# since home35 it begins below 30 mph only, as the power steering never held an angle for long above 31. And after a hand it comes
+# back in a bend only if that is slow. The logic for more speed is still tested
+faster = mock.patch.multiple(spas_steering, HOLDS_BELOW=40 * MPH, HOLDS_UNTIL=43 * MPH, BEND_BELOW=99.0)
 
 
 def params_of_car(name=CAR.HYUNDAI_SONATA):
@@ -1128,8 +1130,8 @@ class TestOnlyTight(OpenpilotTestCase):
     car.hand = 200.0
     car.run(0.5)
     held, car.hand, car.angle = car.angle, 0.0, car.angle * 1.5
-    car.run(3)
-    assert car.spas.state == "off" and car.torque > 300   # torque brings it back first
+    car.run(1.9)
+    assert car.spas.state == "off" and car.torque > 200   # torque brings it back first
     car.angle = held
     car.run(0.6)
     assert car.spas.state == "steer" and not car.refused
@@ -1471,8 +1473,8 @@ class TestReturns(OpenpilotTestCase):
       car.run(1)
 
   def test_before_a_bend(self):
-    """Right before a bend that torque can do it isn't asked again, and 22 m before it only if it has held until now. It is before one that torque can't do"""
-    for at, radius, in_a_row, asks in ((2, 90, 1, False), (22, 90, 1, True), (16, 90, 3, False), (22, 40, 1, True), (16, 40, 3, False)):
+    """Right before a bend it isn't asked again, and 16 m before it only if it has held until now"""
+    for at, radius, in_a_row, asks in ((2, 90, 1, False), (22, 90, 1, True), (16, 90, 3, False), (2, 40, 1, False), (22, 40, 1, True), (16, 40, 3, False)):
       car = Car(v=12.0)
       car.spas.returning, car.spas.in_a_row, car.spas.again_works, car.spas.hands_off = True, in_a_row, True, 1000
       car.road = bends((at, 120, 1 / radius))
@@ -1486,22 +1488,37 @@ class TestReturns(OpenpilotTestCase):
         car.run(12)                                       # after it
         assert car.spas.state == "steer"
 
-  def test_lets_go_in_a_bend_that_torque_cannot_do(self):
-    """There it is asked again in the bend if that is slow, but not for a third time"""
-    for v, radius, again in ((7.0, 21, True), (7.0, 50, False), (11.0, 50, False)):
+  def test_lets_go_in_a_bend(self):
+    """Nothing steers while it is asked, and the wheel springs back. So torque finishes the bend, and it comes back right after it"""
+    for v, radius in ((7.0, 21), (7.0, 50), (11.0, 50), (13.0, 120)):
       car = self.drive(v=v)
       car.spas.again_works = True
       car.road = bends((car.at + 30, car.at + 30 + 9 * v, 1 / radius))
       car.run(30 / v + 2)
       assert car.spas.state == "steer" and abs(car.angle) > 10
       self.drop(car)
-      assert (self.until_it_steers(car, 2) is not None) == again, (v, radius)
-      if again:
-        self.drop(car)
-        assert self.until_it_steers(car, 2) is not None
-        self.drop(car)
-        assert self.until_it_steers(car, 2) is None and car.spas.why == "bend"
-      assert not car.refused
+      assert self.until_it_steers(car, 4) is None and car.spas.why == "bend" and car.torque > 350, (v, radius)
+      car.angle = 0.0                                     # torque doesn't turn the wheel here
+      assert self.until_it_steers(car, 5) is not None and not car.refused
+
+  def test_after_a_hand_in_a_bend(self):
+    """Again at once where it is slow. Faster than that torque finishes the bend, or the hand does"""
+    for v, radius, again in ((16 * MPH, 21, True), (25 * MPH, 50, False)):
+      car = self.drive(v=v)
+      car.spas.again_works = True
+      car.road = bends((car.at + 30, car.at + 30 + 12 * v, 1 / radius))
+      car.run(30 / v + 2)
+      assert car.spas.state == "steer" and abs(car.angle) > 20
+      car.grab()
+      car.run(0.5)
+      car.hand = 0.0
+      car.run(2)
+      assert (car.spas.state == "steer") == again and not car.refused and (again or car.torque > 200), v
+
+  def test_the_speed_on_the_driving_screen(self):
+    """It is written there once more. The screen's code can't be imported without a display"""
+    plate = Path(spas_steering.__file__).parents[1] / "selfdrive/ui/whiskers/overlays/angle_steering.py"
+    assert f"HOLDS_MPH = {round(spas_steering.HOLDS_BELOW / MPH)} " in plate.read_text()
 
   def test_an_old_hand_is_forgotten(self):
     """0000004f, 398 s: 38 s after a hand it was asked in the middle of another bend at 30 mph. panda refused, and nothing steered for 0.3 s"""
@@ -1516,7 +1533,6 @@ class TestReturns(OpenpilotTestCase):
       radius = (v * MPH) ** 2 / 2.2
       car.road = bends((car.at + 20, car.at + 400, 1 / radius))
       car.run(4)
-      car.spas.slowed = False                             # and not because it was too fast, either
       car.cs.vEgo = v * MPH
       car.run(5)
       assert car.spas.load > 0.6 and car.happened().count("ask") == asked and car.torque > 500, v

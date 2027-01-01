@@ -17,10 +17,11 @@ Since home29 that answer goes before all else that panda has to send, and how lo
 and it is asked again later, see "Coming back" below. The dash, the brakes and openpilot itself don't read
 0x366. panda stops by itself with a 7, the brake, above its speed, and 0.2 s after this process.
 
-Below 40 mph it always steers by angle, on straight road too (Bryan, 2026-12-31). It goes on up to 43 and is taken again below 40, so that it doesn't go back
-and forth, and both ways only after half a second of straight road: whoever steers finishes the bend. Only at 45 mph the usual torque takes over in a bend,
-too, and the driver is told. panda ends it at 47. Why not faster: two older Hyundai forks hand over at 41 and at 30 mph, one of them because the wheel wobbles
-faster than that, and no bend taken faster needs that much steering. Whether it wobbles here, and from what speed on, is measured: wobble.py.
+It always steers by angle, on straight road too (Bryan, 2026-12-31, below 40 mph). Since home35 only below 30, see "Coming back". It goes on up to 31, so that
+it doesn't go back and forth, and both ways only after half a second of straight road: whoever steers finishes the bend. Only at 45 mph the usual torque takes
+over in a bend, too, and the driver is told. panda ends it at 47. Why not faster: two older Hyundai forks hand over at 41 and at 30 mph, one of them because
+the wheel wobbles faster than that, and no bend taken faster needs that much steering. Whether it wobbles here, and from what speed on, is measured:
+wobble.py.
 
 WhiskersSpasOnlyTight (on by default) is for the speeds above ALWAYS_BELOW at which it may still begin. Since home26 there are none, and the setting changes
 nothing. Until home25 those were 30 to 41 mph: the usual
@@ -67,15 +68,19 @@ How this power steering takes such a first message is not known: it has taken up
 without a fault.
 too_tight.py warns of a bend that torque won't be able to finish, before it begins.
 
-Coming back (home33). Until home32 two times of letting go, or three refusals, ended angle steering above walking pace for the whole drive, and on 0000004a and
-0000004c that was most of it. Now it is asked again after 20 s, then 40, 60, 90 and 120, on a road that is straight for the next 1.5 s, as the power steering
-lets go within 0.2 s of every third start or so. On the road it took every request that came 9 s or more after it had let go. The sixth time in a row ends it
-for the drive, and a minute of steering by angle makes up for one. At walking pace it may begin earlier: a turn out of a stop.
-A fault of its own (the lamp, or "no torque") is more than letting go. All three on the road were gone after 0.07 s, and it took angles again later. They came
-only in times by angle that had been over 31 mph. So after the first one it waits for a minute, and from then on steers by angle below 30 mph only, up to 31.
-The second one ends it for the drive, and so does any that lasts for a second while the car moves: in 78 recorded drives none did. Right after a fault it
-refuses, which is why it isn't asked at once any more. If a hand comes with the letting go, it was the hand, which pauses it as always.
-WhiskersSpasReturns (on by default): without it the second time ends it for the drive. angle_off.py tells the driver, and the driving screen shows it.
+Coming back. Until home32 two times of letting go ended angle steering for the whole drive. home33 and home34 waited for 20, 40, 60, 90 and 120 s, and on
+0000004f three of four tight turns fell into such a wait. Since home35 it is asked again 0.5 s after it has let go, as soon as the road is straight for the
+next 0.5 s. Only if it doesn't hold for 2 s does the wait grow, up to 30 s, and the tenth time in a row ends it for the drive. From the third one in a row on
+it may well fail again, and is only asked where the path is straight for 1.5 s. After a no to the handshake it waits for 2 s at least. How soon after letting
+go by itself the power steering takes a new request isn't known: 6 s is the shortest that was tried. After a 7 from here it took one after 0.7 s.
+Not in a bend: nothing steers during the handshake, and the wheel springs back with about 100 degrees per second. At 30 mph panda refuses an angle that
+changes so fast (0000004f, 398 s: nothing steered for 0.3 s). So torque finishes the bend. Right after a hand it is still done, below 18 mph and if torque
+can't hold it.
+A fault of its own (the lamp, or "no torque") is more than letting go. All four on the road were gone after 0.08 s. They came 4.8 to 6.1 s after the start,
+and only in times by angle that had been over 31 mph. Nothing over that held for longer, and 39 s up to 31 had none. So it begins below 30 mph only, up to 31.
+If there is one all the same it waits for 10 s. The third one ends it for the drive, and so does any that lasts for a second while the car moves: in 78
+recorded drives none did. If a hand comes with the letting go, it was the hand, which pauses it as always.
+WhiskersSpasReturns (on by default): without it the second time ends it for the drive. The driving screen shows why it doesn't steer by angle: see_why().
 
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
@@ -294,7 +299,6 @@ class SpasSteering:
     self.faults = 0                  # short ones of the power steering while it steered by angle
     self.again_in = 0                # steps until it may be asked at more than walking pace again
     self.returning = False           # since it has let go, until it steers
-    self.slowed = False              # since it was too fast for an angle, until it steers: perhaps it only slowed down in the bend
     self.why = "none"                # one of whiskersCarState.angleSteeringWhy: why it doesn't steer by angle now
     self.without: dict[str, float] = {}  # s of that, by reason
     self.good = self.steers_for = 0  # steps of steering by angle while rolling: since the last of them, and this time
@@ -481,9 +485,7 @@ class SpasSteering:
     return self.in_a_row >= CAREFUL
 
   def calm_ahead(self, CS) -> bool:
-    """Whether the model's path is straight for long enough that a start may fail. Or the bend is more than torque can do: then a start is worth it anyway"""
-    if not self.careful and self.load > TORQUE_HOLDS:
-      return True
+    """Whether the model's path is straight for long enough that a start may fail"""
     seconds = CALM_AHEAD if self.careful else CALM_SOON
     path = [angle for t, angle in self.ahead if t <= seconds] if self.ahead_age <= MODEL_KEPT else []
     return len(path) > 0 and all(abs(self.VM.calc_curvature(math.radians(angle), CS.vEgo, 0.0)) * CS.vEgo ** 2 < STRAIGHT for angle in path)
@@ -810,7 +812,7 @@ class SpasSteering:
       self.resume = True
     self.see_end(CS)
     self.see_good(CS)
-    if CS.brakePressed or paused or not CC.enabled or not self.wanted or (self.state == "off" and self.hands_off > RESUME_FOR):
+    if CS.brakePressed or paused or not CC.enabled or not self.wanted or self.free > RESUME_FOR:
       self.resume = False
     if vp is not None:
       self.wheel_accel = abs(self.VM.calc_curvature(math.radians(CS.steeringAngleDeg - vp.angleOffsetDeg), CS.vEgo, 0.0)) * CS.vEgo ** 2
@@ -833,9 +835,7 @@ class SpasSteering:
     self.straight = self.straight + 1 if is_straight else 0
     # on the way out of a turn the path runs away from the wheel, and holding the wheel there would keep the car turning: torque straightens it first
     too_far = (CS.steeringAngleDeg - target) * math.copysign(1.0, CS.steeringAngleDeg) > RESUME_OVER
-    self.slowed = self.state != "steer" and (self.slowed or CS.vEgo > self.take_below)
-    meant = self.resume or ((self.returning or self.slowed) and not self.careful)
-    in_bend = meant and CS.vEgo < BEND_BELOW and self.again_works and self.wheel_accel < RESUME_ACCEL and not too_far and self.load > TORQUE_HOLDS
+    in_bend = self.resume and CS.vEgo < BEND_BELOW and self.again_works and self.wheel_accel < RESUME_ACCEL and not too_far and self.load > TORQUE_HOLDS
     centered = vp is not None and abs(CS.steeringAngleDeg - vp.angleOffsetDeg) < CENTERED
     too_fast = CS.vEgo > GIVE_ALWAYS
     if self.state in ("ask", "steer") and want and (too_fast or (CS.vEgo > self.give_above and self.straight >= STRAIGHT_FOR)):

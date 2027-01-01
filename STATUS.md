@@ -7,6 +7,17 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Angle steering comes back after half a second, and the screen says why it is off (home35), never driven
+
+From drive 0000004f: it was paused for 46 % of the time below 40 mph, and three of four tight turns fell into a wait of 20 to 120 s. No panda change.
+
+- **Comes back:** 0.5 s after the power steering has let go, on straight road. Only if it doesn't hold for 2 s does the wait grow: 0.5, 1, 2, 4, 8, 15, 30 s. Off for the drive after the tenth
+  time in a row, the third short fault, or a fault that stays for a second.
+- **Below 30 mph only, up to 31, from the start.** Every time above that ended with a fault after 4.8 to 6.1 s, if nothing ended it before. 31 to 43 mph is steered by torque.
+- **Not in the middle of a bend:** a hand from 38 s before let it ask in one, panda refused, and nothing steered for 0.3 s. That memory now lapses after 2 s.
+- **The screen says why:** "trying again", "again in 8 s", "after this bend", "hand on wheel", "over 30 mph", or "off:" and the reason. No time is promised in the notice any more.
+- Not solved: why the power steering lets go by itself below 30 mph. It still does.
+
 ## Less needless braking (home34), never driven
 
 Home33 and mends for what the first drive with home32 did wrong. No panda change. Replayed on recordings only, details at the end of `docs/whiskerspilot/APPROACH.md`.
@@ -16,7 +27,7 @@ Home33 and mends for what the first drive with home32 did wrong. No panda change
 - At a red light a standing car just before the map's line counts more than a camera place far in front of it.
 - Not proven: Stop Closer to the Line, as that drive had no painted line in the car's own lane. The last meter is only slightly quicker.
 
-## Angle steering comes back in the same drive, and says when it is off (home33), never driven
+## Angle steering comes back in the same drive, and says when it is off (home33), replaced by home35
 
 Until home32 angle steering was over above 8 mph for the whole drive after the power steering had let go twice, or refused three times. No panda change.
 
