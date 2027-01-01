@@ -32,6 +32,15 @@ answers waiting for over 1 ms, and 11 % instead of 14 % over 0.3 ms: the one mes
 `zeroWaits` in `WhiskersSpasResult` says for every time it steered by angle how long the answers waited, the last five before it ended, and whether openpilot had asked for the end.
 `answer_waits.py` does the same from rlogs and says which guess the numbers point to. Not measured: the time on the bus itself, at least 0.25 ms.
 
+## Stops and bends in home29, never driven
+
+From drive 0000004a (2027-01-01), details in `docs/whiskerspilot/APPROACH.md` and `SMOOTH-STOPS.md`. No panda change.
+
+* Red light after a bend (8:36): braking that is already there goes on while the camera is sure of red, instead of letting go and braking harder later.
+* Stop sign (5:24): brakes that give less than asked are made up for from 0.8 m/s2 on, not only from 1.2, so the braking doesn't grow up to the end. And the last half meter is meant to take less time.
+* One red light that the camera told at two places set off "Red Light Ahead" although the car was stopping for it. It doesn't any more.
+* Slow Down Before Tight Bends counts a road that is tilted to the outside: the steering holds less there, so the car comes in 2 to 3 mph slower.
+
 ## Angle steering with all of the wheel's range in slow corners (home28), never driven
 
 Asked for by Bryan, 2026-12-31: as much of the wheel as tight turns need at low speed, also from a stop, and the protection at higher speeds stays.
