@@ -86,6 +86,7 @@ class Panda:
     self.sent, self.blocked, self.last_tick = Counter(), Counter(), 0.0
     self.blocked_by_gas = 0
     self.ever_malfunctioned = False
+    self.own: list[tuple[int, bytes, int]] = []  # what it has answered by itself, as openpilot sees it
 
   def set_time(self, frame: int, late: float = 0.0) -> None:
     """In the car's time, 10 ms per step: the simulation often runs slower than the clock"""
@@ -104,10 +105,14 @@ class Panda:
 
   def receive(self, msgs: list[tuple[int, bytes, int]]) -> list[tuple[int, bytes, int]]:
     """Returns what the car side hears: its own messages, and what panda forwards from the camera side"""
-    out = []
+    out, self.own = [], []
     for addr, dat, bus in msgs:
       forward = self.safety.safety_fwd_hook(bus, addr) if self.CP is not None else 2 - bus if bus != 1 else -1  # a closed relay is a wire
       self.safety.safety_rx_hook(libsafety_py.make_CANPacket(addr, bus, dat))
+      answer = libsafety_py.make_CANPacket(0, 0, bytes(8))
+      if self.safety.take_own_sent(answer):
+        self.own.append((answer[0].addr, bytes(answer[0].data[0:len(dat)]), bus + 128))
+        self.sent[hex(answer[0].addr)] += 1
       if bus == 0 or forward == 0:
         out.append((addr, dat, bus))
     self.ever_malfunctioned |= self.safety.get_relay_malfunction()
@@ -369,7 +374,8 @@ class SonataCar:
         for addr, dat, _ in self.panda.receive(msgs):
           if addr == FCA11:
             self.brakes_hear_aeb = bool(decode(addr, dat, "FCA_CmdAct")[0])
-        self.pm.send('can', can_list_to_can_capnp(msgs))
+        self.heard_zero = self.frame if any(addr == EMS_366 for addr, _, _ in self.panda.own) else self.heard_zero
+        self.pm.send('can', can_list_to_can_capnp(msgs + self.panda.own))
       self.aeb_frames += self.brakes_hear_aeb
       if self.frame % 10 == 0:
         self._send_panda_state(state)

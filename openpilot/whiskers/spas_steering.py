@@ -10,10 +10,11 @@ switched off. Nobody had tried torque after a 7 either, so it is watched: the ca
 disengages and tells the driver.
 
 The power steering only takes an angle while the engine computer's 0x366 says 0 km/h (it refused at 3 and at 12 to 69 km/h, 2026-12-31). So it is told 0
-while the car rolls, from just before it is asked until angle steering ends for whatever reason: after each real message comes a copy of it with 0 km/h. The
-real ones go on, so it hears both in turn, and whether it stays in state 5 like that nobody had tried when this was written. If it doesn't, torque steers: it
-isn't asked again at speed after MAX_ROLLING times, because nothing steers for up to 0.3 s each time. The dash, the brakes and openpilot itself don't read
-0x366. If this process stops, the false speed stops with it.
+while the car rolls, from just before it is asked until angle steering ends for whatever reason. The real messages go on, so it hears both in turn. Until home23
+each 0 was sent from here, 6 to 10 ms after the real one of every 10 ms, and on two drives it let go of the angle after 0.1 s at most. Since home24 only the
+first one comes from here, and panda answers every real one itself, at once. Whether it stays at 5 like that nobody has tried. If it doesn't, torque steers:
+it isn't asked again at speed after MAX_ROLLING times, because nothing steers for up to 0.3 s each time. The dash, the brakes and openpilot itself don't read
+0x366. panda stops by itself with a 7, the brake, above its speed, and 0.2 s after this process.
 
 Only up to 41 mph: two older Hyundai forks hand over at 41 and at 30 mph, one of them because the wheel wobbles faster than that, and no bend taken faster
 needs that much steering. Taken again below 38, so that it doesn't go back and forth, and both ways only after half a second of straight road: whoever steers
@@ -87,6 +88,7 @@ GIVE_ALWAYS = 45 * CV.MPH_TO_MS      # also in a bend
 PANDA_MPH = 45                       # its name in SPAS_CAPS: 21 m/s, 47 mph
 STRAIGHT = 0.5                       # m/s^2 sideways
 STRAIGHT_FOR = round(0.5 / DT_CTRL)  # an S-bend is straight for a moment, too
+ZERO_MISSING = round(0.03 / DT_CTRL)  # without a 0 from panda: it has to be begun
 FALSE_FIRST = round(0.1 / DT_CTRL)   # it hears 0 km/h for that long before it is asked. Torque still steers. panda: 0.5 s for this and the handshake
 HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doesn't take it
@@ -172,6 +174,7 @@ class SpasSteering:
     self.dropped_times = self.faster = self.rolling = 0
     self.straight = 0                # steps
     self.told_zero = 0               # steps for which it has heard 0 km/h before it is asked
+    self.since_zero = self.since_begun = ZERO_MISSING + 1  # steps since panda sent a 0, and since it was told to begin
     self.real_speed: bytes | None = None  # the engine computer's message of this step
     self.not_paused = 0
     self.no_torque = self.tell = self.warn = self.asked = 0
@@ -183,6 +186,8 @@ class SpasSteering:
 
   def read(self, can) -> None:
     self.silence += 1
+    self.since_zero += 1
+    self.since_begun += 1
     self.real_speed = None
     for address, dat, src in can:
       if address == MDPS11 and src == 0 and len(dat) == 8:
@@ -196,6 +201,7 @@ class SpasSteering:
         self.real_speed = bytes(dat)
       elif address == EMS_366 and src in (SENT, BLOCKED):
         self.counts["falseSpeeds" if src == SENT else "falseSpeedsBlocked"] += 1
+        self.since_zero = 0 if src == SENT else self.since_zero
 
   def note(self, what: str, CS) -> None:
     self.events = [*self.events, {"t": round(self.frame * DT_CTRL, 2), "what": what, "mph": round(CS.vEgo * CV.MS_TO_MPH, 1), "stat": self.stat,
@@ -453,7 +459,9 @@ class SpasSteering:
       self.warn = WARN               # any end but the driver's
     if self.state != "off":
       self.told_zero = 0
-    if self.real_speed is not None and self.real_speed[5] and (self.told_zero or self.state in ("ask", "steer")):
+    if self.real_speed is not None and self.real_speed[5] and (self.told_zero or self.state in ("ask", "steer")) and \
+       min(self.since_zero, self.since_begun) > ZERO_MISSING:
+      self.since_begun = 0
       sends = [false_speed(self.real_speed), *sends]
     if self.state == "steer":
       self.by_speed(CS)

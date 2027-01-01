@@ -18,6 +18,7 @@ from openpilot.selfdrive.pandad import can_list_to_can_capnp
 from openpilot.whiskers.spas_steering import ON, ONLY_TIGHT, RESULT, SpasSteering, create
 
 SONATA = 44036
+OF_PANDA = ("safety_rx_hook", "take_own_sent", "set_timer", "safety_a", "safety_b", "set_controls_allowed")
 MPH = 0.44704
 
 
@@ -80,6 +81,7 @@ class Car:
     self.panda = libsafety_py.libsafety
     self.panda.set_safety_hooks(CarParams.SafetyModel.hyundai, SONATA | HyundaiSafetyFlags.SPAS_TEST | SPAS_CAPS[45])
     self.panda.init_tests()
+    self.panda.take_own_sent(libsafety_py.make_CANPacket(0, 0, bytes(8)))
     self.spas = SpasSteering(params_of_car(), lambda result: setattr(self, "saved", json.loads(json.dumps(result))), only_tight)
     self.road = None                   # curvature at so many m, for the driving model's path
     self.at = 0.0
@@ -114,6 +116,12 @@ class Car:
     kph = int(self.cs.vEgo * 3.6)
     can.append(self.rx(0x366, bytes([0x11, 0xA6, 0x0C, self.t // 10000 % 4, 0x0E, kph, 1])))
     self.eps.hears_speed(kph, True)
+    own = libsafety_py.make_CANPacket(0, 0, bytes(8))
+    if self.panda.take_own_sent(own):                    # panda's own 0, at once
+      assert own[0].addr == 0x366 and bytes(own[0].data[0:7]) == can[-1][1][:5] + b"\0" + can[-1][1][6:]
+      self.false_speeds.append(self.t)
+      self.eps.hears_speed(0, False)
+      can.append((0x366, bytes(own[0].data[0:7]), 128))
     self.rx(0x251, ((round(self.hand) + 1024) & 0x7FF).to_bytes(2, "little") + bytes(6))
     for side in (self.panda.safety_a.state, self.panda.safety_b.state):
       side.brake_pressed = self.cs.brakePressed
@@ -254,7 +262,7 @@ class TestSpasSteering(OpenpilotTestCase):
 
   def test_panda_keeps_refusing(self):
     car = Car(v=3.0)
-    car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in ("safety_rx_hook", "set_timer", "safety_a", "safety_b", "set_controls_allowed")},
+    car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in OF_PANDA},
                                 safety_tx_hook=lambda m: (m[0].data[0] & 0xF) in (0, 1, 2, 7))
     car.engage().run(60)
     assert car.happened().count("ask") == 3 and car.torque > 3000
@@ -314,7 +322,7 @@ class TestSpasSteering(OpenpilotTestCase):
         car.spas.blocked = 3
       at, n = car.t, len(car.false_speeds)
       car.run(0.5)
-      assert len(car.false_speeds) - n <= (7 if change == "epsLeft" else 0), (change, at, car.false_speeds[-1])
+      assert len(car.false_speeds) - n <= (7 if change == "epsLeft" else 1), (change, at, car.false_speeds[-1])
       if change not in ("brake", "off"):
         assert car.torque > 35 and not car.spas.take_over, (change, car.torque)
     for m in car.spas.lost_control(car.cs):
@@ -323,6 +331,7 @@ class TestSpasSteering(OpenpilotTestCase):
   def test_no_false_speed_at_a_standstill(self):
     car = Car(v=3.0).engage().run(2)
     car.cs.vEgo, car.cc.latActive = 0.0, False
+    car.step()                                           # the wheels' speed comes after this one here
     n = len(car.false_speeds)
     car.run(5)
     assert len(car.false_speeds) == n and car.spas.state == "steer"
@@ -343,7 +352,7 @@ class TestSpasSteering(OpenpilotTestCase):
 
   def test_panda_refuses_the_false_speed(self):
     car = Car(v=15.0)
-    car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in ("safety_rx_hook", "set_timer", "safety_a", "safety_b", "set_controls_allowed")},
+    car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in OF_PANDA},
                                 safety_tx_hook=lambda m: m[0].addr != 0x366 and libsafety_py.libsafety.safety_tx_hook(m))
     car.engage().run(600)
     assert car.happened().count("ask") == 3 and car.torque > 20000 and car.saved["counts"]["falseSpeedsBlocked"] > 0 and not car.false_speeds
@@ -557,7 +566,7 @@ class TestSpasSteering(OpenpilotTestCase):
       elif change == "off":
         car.engage(False).run(1)
       elif change == "panda":
-        car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in ("safety_rx_hook", "set_timer", "safety_a", "safety_b", "set_controls_allowed")},
+        car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in OF_PANDA},
                                     safety_tx_hook=lambda m: (m[0].data[0] & 0xF) == 7)
         car.run(0.5)
         assert "pandaRefused" in car.happened()
@@ -692,7 +701,7 @@ class TestOnlyTight(OpenpilotTestCase):
         car.hand = 200.0
       n, false = len(car.sent), len(car.false_speeds)
       car.run(0.03)
-      assert car.spas.state == "cancel" and car.sent[n][1] == 7 and len(car.false_speeds) == false, change
+      assert car.spas.state == "cancel" and car.sent[n][1] == 7 and len(car.false_speeds) <= false + 1, change  # the pedal comes after the speed here
       car.hand = 0.0
       car.run(4)                                         # nor again in this bend
       assert {s for _, s, _ in car.sent[n:]} == {7} and not car.spas.dropped, change
