@@ -33,7 +33,7 @@ NOTHING = {"left": False, "right": False, "signal": "", "lead": None, "temperatu
 def messages(data: dict):
   m = messaging.new_message('carState', valid=True)
   cs = m.carState
-  cs.vEgo = cs.vEgoCluster = 27.0
+  cs.vEgo = cs.vEgoCluster = data.get("v_ego", 27.0)
   cs.vCruiseCluster = 105.0
   cs.leftBlindspot, cs.rightBlindspot = data["left"], data["right"]
   cs.leftBlinker, cs.rightBlinker = data["signal"] == "left", data["signal"] == "right"
@@ -153,7 +153,7 @@ def check_car_info(params, view, shot, selfdrive) -> None:
   picture("car_info_angle_retries", EVERYTHING | {"angle": "waits", "why": "retries"})
   picture("car_info_angle_bend", EVERYTHING | {"angle": "waits", "why": "bend"}, DARK)
   picture("car_info_angle_hand", EVERYTHING | {"why": "hand"}, DARK)
-  picture("car_info_angle_speed", EVERYTHING | {"why": "speed"})
+  picture("car_info_angle_speed", EVERYTHING | {"why": "speed", "v_ego": 16.0})
   picture("car_info_angle_off", EVERYTHING | {"angle": "offFault"}, DARK)
   units(True)
   picture("car_info_metric", EVERYTHING)
