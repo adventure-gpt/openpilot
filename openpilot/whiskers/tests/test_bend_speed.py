@@ -7,7 +7,7 @@ from openpilot.cereal import messaging
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.whiskers.bend_speed import HARDEST, HOLDS, MOST_BANK, OUT, BendSpeed
+from openpilot.whiskers.bend_speed import HARDEST, HOLDS, MOST_BANK, OUT, WIDER, BendSpeed
 from openpilot.whiskers.tests.test_route_turn import FakeSM
 from openpilot.whiskers.tests.test_steering_torque import car_params
 
@@ -82,12 +82,19 @@ class TestBendSpeed(OpenpilotTestCase):
       for same in (drive(roll=side * 0.04), drive(roll=-side * 0.04, known=False), drive(roll=math.nan)):
         assert same.log == flat.log, "nothing is faster or slower than on a flat road"
       outward = drive(roll=-side * 0.04)
-      holds = HOLDS - 0.04 * 9.81
+      holds = HOLDS + WIDER[1][1] - 0.04 * 9.81
       assert all(v ** 2 / 90.0 < holds + 0.15 for v in outward.speeds(-40, -25)), "where it is tightest the steering holds it"
       assert min(outward.speeds(-200, 200)) > math.sqrt(holds * 90.0) - 0.7
       assert min(wish for *_, wish in outward.log if wish is not None) > -0.75
       steep = drive(roll=-side * 0.15)
-      assert min(steep.speeds(-200, 200)) > math.sqrt((HOLDS - MOST_BANK) * 90.0) - 0.7, "a measured tilt that can't be is not believed"
+      assert min(steep.speeds(-200, 200)) > math.sqrt((HOLDS + WIDER[1][1] - MOST_BANK) * 90.0) - 0.7, "a measured tilt that can't be is not believed"
+
+  def test_a_little_more_in_wider_ones(self):
+    """Torque holds 2.5 in the median from 70 m on, and 1.95 below that"""
+    for radius, more in ((50.0, 0.0), (64.0, 0.0), (83.0, WIDER[1][1]), (100.0, WIDER[1][1])):
+      drive = Drive(radius=radius, heading=70.0, speed=17.0)
+      drive.through()
+      assert abs(min(drive.speeds(-200, 200)) - math.sqrt((HOLDS + more) * radius)) < 0.7, (radius, min(drive.speeds(-200, 200)))
 
   def test_only_what_both_show(self):
     for drive in (Drive(share=0.1), Drive(radius=130.0), Drive(radius=25.0), Drive(heading=15.0), Drive(speed=11.0)):
