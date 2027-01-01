@@ -51,5 +51,5 @@ class SetSpeedOffer(Overlay):
     box = rl.Rectangle(zone.x, zone.y + TOP, zone.width, HEIGHT)
     plate(box, theme.CYAN)
     button, number = words(offer, car.vCruiseCluster, ui_state.is_metric)
-    centered(button, box.x + 8, box.width - 16, box.y + 1, 40, theme.ON_CYAN)
-    centered(number, box.x + 8, box.width - 16, box.y + 36, 40, theme.ON_CYAN)
+    centered(button, box.x + 8, box.width - 16, box.y, 36, theme.ON_CYAN)
+    centered(number, box.x + 8, box.width - 16, box.y + 33, 36, theme.ON_CYAN)
