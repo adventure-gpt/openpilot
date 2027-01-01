@@ -19,8 +19,8 @@ rate, and `speeds` has for every 5 mph how much the wheel, the angle asked for a
 A wobble is four swings in a row of 0.75 degrees to either side from 25 mph on, 2 degrees below 15: with the usual torque that
 happened in none of 141 recorded minutes at 30 to 45 mph, and on drive 0x42 by angle not once.
 
-The angle asked for is smoothed over 0.1 s while the wheel is near the middle and the change is under 3 degrees, because the jitter of the model's path probably makes the
-wheel ring at 10 Hz. Turns are asked for as before: nothing changed on the 97 recorded tight ones.
+Tried and left out: smoothing the angle asked for over 0.1 s near the middle. In the closed loop at 39 mph the car weaved as much with it as without, the 97 recorded tight
+turns came out the same, and the wheel caught up with a step where a turn begins. So the angle of the path is asked for as it is, and the swinging is only measured.
 
 If angle steering fails in the middle of a bend, torque still needs almost a second to build up, and the faster the car, the wider it runs: about 1 m at 31 mph in the
 simulator. The mend for that (whiskerspilot-home25-torque-begins) changes panda and isn't in here.

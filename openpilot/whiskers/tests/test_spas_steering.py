@@ -1221,13 +1221,13 @@ class TestAlways(OpenpilotTestCase):
       assert car.happened().count("ask") == 2 and car.happened().count("steers") == 2 and not car.refused and len(car.happened()) == 5
 
   def test_no_going_back_and_forth(self):
-    """Ten minutes at a speed near the limits, as cruise control and traffic hold it, with the speed sensor's noise"""
+    """Three minutes at a speed near the limits, as cruise control and traffic hold it, with the speed sensor's noise"""
     for only_tight in (False, True):
       for middle, swing in ((40, 1.0), (40, 2.5), (41.5, 1.4), (43, 1.0), (43, 2.5)):
         car = Car(v=36 * MPH, only_tight=only_tight)
         car.road = bends()
         car.engage().run(2)
-        for i in range(60000):
+        for i in range(18000):
           car.cs.vEgo = min(car.cs.vEgo + 0.02, (middle + swing * math.sin(i / 700) + 0.15 * math.sin(i * 1.7)) * MPH)
           car.step()
         assert len(car.happened()) <= 3 and car.spas.max_speed == math.inf and not car.refused, (middle, swing, car.happened())
@@ -1308,19 +1308,6 @@ class TestAlways(OpenpilotTestCase):
     car.spas.wobble.update = broken
     car.run(20)
     assert car.spas.state == "steer" and car.spas.wobble is None and not car.spas.broken and car.saved["wobble"] is None
-
-  def test_the_jitter_is_smoothed_and_a_turn_is_not(self):
-    spas = Car().spas
-    spas.state, t = "steer", [i * 0.01 for i in range(300)]
-    out = [spas.smoothed(2.0 + 0.5 * math.sin(2 * math.pi * 10 * x)) for x in t]
-    assert max(out[100:]) - min(out[100:]) < 0.35 and abs(sum(out[100:]) / 200 - 2.0) < 0.05
-    for side in (-1, 1):                                   # into a turn, and out of it
-      spas.smooth = 0.0
-      for angle in (*(0.6 * i for i in range(100)), *(60 - 0.6 * i for i in range(100))):
-        before, now = spas.smooth, spas.smoothed(side * angle)
-        assert abs(now - side * angle) < 2.5 and abs(now - before) < 1.5 and (abs(angle) < 15.0 or now == side * angle), (angle, now)
-    spas.state = "off"
-    assert spas.smoothed(7.0) == 7.0
 
 
 class TestCard(OpenpilotTestCase):

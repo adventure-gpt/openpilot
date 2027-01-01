@@ -134,9 +134,6 @@ SOFT_FOR = round(1.5 / DT_CTRL)
 RESUME_ACCEL = 2.5                   # m/s^2 sideways, as the wheel is. panda refuses angles a little above that
 RESUME_OVER = 10.0                   # degrees that the wheel may be turned further than the path
 TORQUE_HOLDS = 0.6                   # of what torque can do: it finishes such a bend after a hand
-SMOOTH = 0.1                         # s, for small changes of the angle asked for, near the middle
-SMOOTH_UP_TO = 3.0                   # degrees. Less and less smoothed until there
-SMOOTH_NEAR = (10.0, 15.0)           # degrees at the wheel: all of it below, none above
 PARAMETERS_KEPT = round(1.0 / DT_CTRL)  # while it steers
 CENTERED = 15.0                      # degrees at the wheel: the turn hasn't begun, or is over
 STRAIGHT_ANGLE = 25.0                # degrees of the wheel, a bend of 90 m: for walking pace, where even a tight turn takes little sideways
@@ -187,7 +184,6 @@ class SpasSteering:
     self.ahead_age = 0               # steps
     self.off_path = 0                # steps
     self.wheel: deque[float] = deque(maxlen=COMES_FOR + 1)  # degrees, the last 0.1 s
-    self.smooth: float | None = None  # degrees, the angle asked for without the jitter of the model's path
     self.gap: float | None = None    # degrees from the path to where the hand left the wheel, and less and less of them
     self.wheel_accel = 0.0           # m/s^2 sideways, as the wheel is
     self.only_tight = only_tight
@@ -405,16 +401,6 @@ class SpasSteering:
     self.VM.update_params(max(vp.stiffnessFactor, 0.1), max(vp.steerRatio, 0.1))
     return math.degrees(self.VM.get_steer_from_curvature(-curvature, CS.vEgo, vp.roll)) + vp.angleOffsetDeg
 
-  def smoothed(self, target: float) -> float:
-    """The path's angle jitters 10 times a second, and that makes the wheel ring (drive 0x42). In a turn, and for a change that is more than that, as it is"""
-    if self.state != "steer" or self.smooth is None:
-      self.smooth = target
-    change = target - self.smooth
-    low, high = SMOOTH_NEAR
-    tau = SMOOTH * max(0.0, 1.0 - abs(change) / SMOOTH_UP_TO) * max(0.0, min(1.0, (high - abs(target)) / (high - low)))
-    self.smooth += change * DT_CTRL / (DT_CTRL + tau)
-    return self.smooth
-
   def back_in_time(self, target: float) -> float:
     """target, or less, so that the wheel can be back in the middle when the model's path is: only what the path itself takes back counts, as the model shows
     bends too wide. Never more than target, and never to the other side"""
@@ -561,7 +547,7 @@ class SpasSteering:
     else:
       self.coming = False
     steered = self.state == "steer"
-    sends = self.machine(want, target if slow else self.smoothed(target), CS)
+    sends = self.machine(want, target, CS)
     # with the wheel near the middle and staying there, torque takes over unnoticed. After a stop that is nearly always so, and "Take Control" at every start
     # would be a false alarm
     unnoticed = vp is not None and abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT and abs(target) < STRAIGHT_ANGLE and \
