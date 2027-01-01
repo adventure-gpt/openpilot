@@ -252,7 +252,7 @@ FEATURES: tuple[Feature, ...] = (
     default=True, next_drive=True, parked=True),
   Feature("WhiskersSpasReturns", Place.DRIVING, tr_noop("Angle Steering Comes Back"), tr_noop(
     "If the power steering lets go of the angle by itself, WhiskersPilot tries again in the same drive, after 20 seconds at first and later each time. " +
-    "After a short fault of the power steering it waits for a minute, and then only steers by angle below 28 mph. After a second or a longer fault, or if it " +
+    "After a short fault of the power steering it waits for a minute, and then only steers by angle below 30 mph. After a second or a longer fault, or if it " +
     "keeps letting go, it stays off for the rest of the drive. Without this setting it stays off after the second time it lets go. The driving screen always " +
     "says when it is paused or off: then steer tight turns yourself. Needs Steer by Angle at Low Speed."),
     default=True, next_drive=True),

@@ -72,7 +72,7 @@ Coming back (home33). Until home32 two times of letting go, or three refusals, e
 lets go within 0.2 s of every third start or so. On the road it took every request that came 9 s or more after it had let go. The sixth time in a row ends it
 for the drive, and a minute of steering by angle makes up for one. At walking pace it may begin earlier: a turn out of a stop.
 A fault of its own (the lamp, or "no torque") is more than letting go. All three on the road were gone after 0.07 s, and it took angles again later. They came
-only in times by angle that had been over 31 mph. So after the first one it waits for a minute, and from then on steers by angle below 28 mph only, up to 30.
+only in times by angle that had been over 31 mph. So after the first one it waits for a minute, and from then on steers by angle below 30 mph only, up to 31.
 The second one ends it for the drive, and so does any that lasts for a second while the car moves: in 78 recorded drives none did. Right after a fault it
 refuses, which is why it isn't asked at once any more. If a hand comes with the letting go, it was the hand, which pauses it as always.
 WhiskersSpasReturns (on by default): without it the second time ends it for the drive. angle_off.py tells the driver, and the driving screen shows it.
@@ -152,7 +152,7 @@ CALM_AHEAD = 1.5                     # s of straight path, before it is asked ag
 FAULT_WAIT = 60                      # s after a short fault of the power steering
 MAX_FAULTS = 2                       # short ones
 FAULT_STAYS = round(1.0 / DT_CTRL)   # a real one. On the road: 0.07 s at most
-FAULT_TAKE, FAULT_GIVE = 28 * CV.MPH_TO_MS, 30 * CV.MPH_TO_MS  # instead of TAKE_BELOW and GIVE_ABOVE after a short one
+FAULT_TAKE, FAULT_GIVE = 30 * CV.MPH_TO_MS, 31 * CV.MPH_TO_MS  # instead of TAKE_BELOW and GIVE_ABOVE after a short one: 39 s up to 31 were without
 MOVES = 1.0                          # m/s. At a stop, with the engine switched off and on, the lamp may be on for other reasons
 JUDGE = round(0.15 / DT_CTRL)        # after it has let go: its fault came up to 0.02 s later, a hand on the torque sensor up to 0.08
 AFTER_PAUSE = round(0.2 / DT_CTRL)
@@ -684,6 +684,7 @@ class SpasSteering:
       return target
     if self.held is None:
       self.held = self.command
+      self.soft, self.gap = SOFT_FOR, None  # what is left of a soft start would turn the held wheel farther out, by 40 degrees on 0000004c
       self.note("holds", CS, stop=round(stop, 1))
     held = -self.VM.calc_curvature(math.radians(self.held - vp.angleOffsetDeg), CS.vEgo, vp.roll)
     if abs(curvature - held) * stop ** 2 / 2 > HELD_OFF:  # a bend right up to the line

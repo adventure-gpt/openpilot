@@ -14,9 +14,10 @@ Until home32 angle steering was over above 8 mph for the whole drive after the p
 - **Comes back:** 20 s after it has let go, then 40, 60, 90 and 120, on a road that is straight for the next 1.5 s. A minute of angle steering makes up for one. Setting "Angle Steering
   Comes Back" (`WhiskersSpasReturns`), on.
 - **Stays off for the drive:** after the sixth time, after a fault of the power steering that lasts for a second, or after a second short one. After one short fault (0.05 to 0.07 s on the
-  road) it waits for a minute and then steers by angle below 28 mph only.
+  road) it waits for a minute and then steers by angle below 30 mph only.
 - **Says so:** a quiet "Steer Tight Turns for Now" for a pause, "Steer Tight Turns" with a chime when it is off for the drive, and a small "Angle steering: paused / off" on the driving
   screen for as long as it lasts. `WhiskersSpasResult` has `angleSteering`, `againIn`, `offWhy`, `drops` and `faults`.
+- **Before a stop:** a wheel that is held no longer turns farther out if angle steering has just begun (0000004c, 404 s: 215 to 255 degrees).
 
 ## Stops nearer to the line, hills and the set speed (home30), never driven
 

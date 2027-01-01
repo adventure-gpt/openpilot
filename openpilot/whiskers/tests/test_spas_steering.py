@@ -607,6 +607,20 @@ class TestSpasSteering(OpenpilotTestCase):
       car, angles = self.stopping(drifts, known=False)
       assert max(angles) - min(angles) > 30  # with a turn known, and until home28
 
+  def test_held_while_it_still_begins_softly(self):
+    """0000004c, 404.4 s: the wheel was at 215 degrees and the path at 137 when angle steering began, 5 m before a stop. It went out to 255"""
+    for side in (-1, 1):
+      car = Car(v=2.2)
+      car.angle = side * 215.0
+      car.cc.actuators.curvature = -math.tan(math.radians(side * 137.0 / 15.26)) / 2.84
+      car.engage().run(0.15)
+      left, farthest = 5.0, 0.0
+      for _ in range(150):
+        car.stop = left = left - car.cs.vEgo * 0.01
+        car.step()
+        farthest = max(farthest, side * car.angle, side * car.spas.command)
+      assert "holds" in car.happened() and farthest < 217 and car.spas.state == "steer" and not car.refused, (farthest, car.happened())
+
   def test_held_as_it_was_in_a_bend(self):
     car, angles = self.stopping(lambda left: 0.01 if left > 4 else 0.0, after=0.01)
     assert abs(angles[0]) > 20 and max(angles) - min(angles) < 3 and car.spas.state == "steer"
@@ -1337,7 +1351,7 @@ class TestReturns(OpenpilotTestCase):
       car.run(61)
       assert car.spas.drops == 0 and car.spas.status == "ready"
 
-  def test_one_short_fault_then_only_below_28(self):
+  def test_one_short_fault_then_only_below_30(self):
     """As on 0000004a at 196.80 and 0000004c at 162.72: lamp and fault for 0.07 s"""
     for fault, lamp in ((0.05, 2), (0.07, 2), (0.07, 0)):
       car = self.drive(v=33 * MPH)
@@ -1349,13 +1363,13 @@ class TestReturns(OpenpilotTestCase):
       assert car.spas.state == "off" and car.happened().count("ask") == 1
       car.cs.vEgo = 33 * MPH
       car.run(60)
-      assert car.spas.state == "off" and car.spas.status == "ready" and car.saved["maxMph"] == 28.0
-      car.cs.vEgo = 27 * MPH
+      assert car.spas.state == "off" and car.spas.status == "ready" and car.saved["maxMph"] == 30.0
+      car.cs.vEgo = 29.5 * MPH
       assert self.until_it_steers(car, 3) is not None
-      car.cs.vEgo = 29 * MPH
+      car.cs.vEgo = 30.7 * MPH
       car.run(5)
       assert car.spas.state == "steer"
-      car.cs.vEgo = 31 * MPH
+      car.cs.vEgo = 32 * MPH
       car.run(2)
       assert car.spas.state == "off" and car.happened()[-1] == "handedOver"
 
