@@ -147,8 +147,8 @@ SCENARIOS = {
            "map_info": {"curves": True, "reach": 1500., "limits": [(0., 30), (60., 0), (700., 65)], "highway": (60., 700., 65)}},
   # a bend that takes most of the steering torque: angle steering has it before it begins, and torque again after it, see spas_steering.py
   "tight_bend": {"road": [(220, 0), (70, 50), (900, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 45.},
-  # the driver speeds up from walking pace with the gas: angle steering begins while the foot is on it, and has the bend later on
-  "gas_start": {"road": [(220, 0), (70, 50), (900, 0)], "speed": 4., "lead": None, "lead_gap": 0., "seconds": 45., "gas": (0.3, 5.3)},
+  # the driver speeds up from walking pace with the gas: angle steering begins while the foot is on it (0.1 s after engaging), and has the bend later on
+  "gas_start": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 4., "lead": None, "lead_gap": 0., "seconds": 45., "gas": (0.0, 5.0)},
   # and one at 35 mph, where angle steering only comes for the bend. Below 30 it is always there
   "fast_bend": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 15.6, "lead": None, "lead_gap": 0., "seconds": 45.},
   # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes

@@ -314,14 +314,14 @@ class SonataCar:
   def _messages(self, state, now: float) -> list[tuple[int, bytes, int]]:
     f, v = self.frame, state.speed
     kph = v * 3.6
-    braking = state.user_brake > 0 or self.world.brake_pressed  # the bridge's other thread clears user_brake at every step, and a press may not flicker
+    braking = state.user_brake > 0 or self.world.brake_pressed  # the bridge's other thread clears both pedals at every step, and a press may not flicker
     if state.cruise_button and self.panda.CP is not None and now - self.pressed_at > 0.7:  # one that panda misses would be a mismatch for the whole drive
       self.pressed_at, self.button = now, {CruiseButtons.CANCEL: Buttons.CANCEL, CruiseButtons.RES_ACCEL: Buttons.RES_ACCEL}.get(state.cruise_button,
                                                                                                                               Buttons.SET_DECEL)
     button = self.button if now - self.pressed_at < 0.2 else Buttons.NONE
     out = [("TCS11", 0, {}), ("SAS11", 0, {"SAS_Angle": state.steering_angle}), ("LVR12", 0, {"CF_Lvr_Gear": 5}),
            ("MDPS12", 0, {"CR_Mdps_StrColTq": state.user_torque / 100, "CR_Mdps_OutTq": self.torque * 38, "CF_Mdps_ToiActive": self.torque != 0}),
-           ("EMS16", 0, {"CF_Ems_AclAct": state.user_gas > 0, "AliveCounter": f % 4}), ("LKAS11", 2, {"CF_Lkas_MsgCount": f % 16})]
+           ("EMS16", 0, {"CF_Ems_AclAct": state.user_gas > 0 or self.world.gas_pressed, "AliveCounter": f % 4}), ("LKAS11", 2, {"CF_Lkas_MsgCount": f % 16})]
     if f % 2 == 0:
       n = f // 2
       out += [("WHL_SPD11", 0, {f"WHL_SPD_{w}": kph for w in ("FL", "FR", "RL", "RR")} |
