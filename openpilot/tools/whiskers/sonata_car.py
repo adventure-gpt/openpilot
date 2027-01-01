@@ -250,6 +250,7 @@ class SonataCar:
     self.takes_angles = os.getenv("SIM_TAKES_ANGLES", "no")
     self.spas_angle, self.heard_zero, self.angle_frames, self.angle_run = 0.0, -100, 0, 0
     self.fault_frames = 0
+    self.takes_torque_from = 0        # the frame: after an angle it was 0.02 to 0.06 s on five occasions of 2026-12-31
     self.scc_at = -math.inf
     self.hardest_request = 0.0
     self.aeb_frames = 0
@@ -280,12 +281,13 @@ class SonataCar:
           self.spas_state = {0: 2, 1: 2, 2: 2, 3: 3}.get(asked, self.spas_state)
           if self.takes_angles not in ("no", "failed") and (asked == 7 or (asked in (4, 5) and self.spas_state in (asked - 1, 5) and self.hears_zero)):
             self.spas_state = asked
+    self.takes_torque_from = self.frame + 6 if self.spas_state == 5 else self.takes_torque_from
     self.angle_run = self.angle_run + 1 if self.spas_state == 5 else 0
     self.angle_frames += self.spas_state == 5
     if self.spas_state == 5 and (not self.hears_zero or (self.takes_angles == "drops" and self.angle_run > 300)):
-      self.spas_state = 3
+      self.spas_state = 7  # as on 2026-12-31
     if self.spas_state == 5 and self.takes_angles == "fails" and abs(self.spas_angle) > 30:
-      self.spas_state, self.takes_angles = 3, "failed"
+      self.spas_state, self.takes_angles = 7, "failed"
     self.fault_frames = max(self.fault_frames - 1, 0)
     if self.takes_angles == "faults" and self.angle_run > 300:
       self.spas_state, self.takes_angles, self.fault_frames = 7, "yes", 5
@@ -310,7 +312,9 @@ class SonataCar:
     """Where the torque turns the wheel in the end, degrees, left positive. The world adds the lag"""
     if self.spas_state == 5:
       return self.spas_angle
-    lat_accel = self.torque * LAT_ACCEL_FACTOR if self.steering is None else self.steering.lat_accel(self.torques[0], v)
+    torque = self.torque if self.steering is None else self.torques[0]
+    torque = torque if self.frame >= self.takes_torque_from else 0.0
+    lat_accel = torque * LAT_ACCEL_FACTOR if self.steering is None else self.steering.lat_accel(torque, v)
     curvature = lat_accel / max(v, 5.0) ** 2
     return math.degrees(self.world.VM.get_steer_from_curvature(curvature, max(v, 5.0), 0.0))
 

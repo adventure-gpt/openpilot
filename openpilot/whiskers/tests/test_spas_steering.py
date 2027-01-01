@@ -2,6 +2,7 @@
 import json
 import math
 import time
+from collections import defaultdict
 from itertools import pairwise
 from types import SimpleNamespace
 from unittest import mock
@@ -17,7 +18,7 @@ from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
 from openpilot.whiskers import spas_steering
-from openpilot.whiskers.spas_steering import ON, ONLY_TIGHT, RESULT, SpasSteering, create
+from openpilot.whiskers.spas_steering import ON, ONLY_TIGHT, RESULT, TORQUE_BEGINS, SpasSteering, create
 
 SONATA = 44036
 OF_PANDA = ("safety_rx_hook", "take_own_sent", "set_timer", "safety_a", "safety_b", "set_controls_allowed")
@@ -1207,7 +1208,7 @@ class TestOnlyTight(OpenpilotTestCase):
           car.hand = 200.0
         while car.spas.state == "steer":
           car.step()
-        assert car.sent[-1][:2] == (car.t, 7) and car.torque == 0
+        assert car.sent[-1][:2] == (car.t, 7) and car.torque == (change == "left")  # by itself: torque goes out right behind the 7
         for _ in range(1 if change == "left" else 3):
           car.step()
           assert car.torque == 0 or car.spas.stat != 5
@@ -1505,6 +1506,166 @@ class TestAlways(OpenpilotTestCase):
     car.spas.wobble.update = broken
     car.run(20)
     assert car.spas.state == "steer" and car.spas.wobble is None and not car.spas.broken and car.saved["wobble"] is None
+
+
+class TorqueCar(Car):
+  """The same, with openpilot's own CarController for the torque, and a wheel that springs back or is held by it"""
+  def __init__(self, **kwargs):
+    super().__init__(**kwargs)
+    CP = params_of_car()
+    interface = interfaces[CP.carFingerprint](CP)
+    self.controller = interface.CC
+    self.state = SimpleNamespace(out=self.cs, lkas11=defaultdict(int), clu11=defaultdict(int), is_metric=False)
+    self.cs.stockAeb, self.cs.cruiseState = False, SimpleNamespace(enabled=True, speed=10.0)
+    self.command = CarControl()
+    self.torques: list[tuple[int, int, bool]] = []  # when, of 384, let through
+    self.held = True                   # the wheel stays where it is, as it nearly did on the car for 0.1 s
+    self.refuse = False                # panda lets no torque begin above 0
+
+  def needs(self):
+    """of 384, to hold the wheel where it is"""
+    return 384 / 2.96 * self.spas.VM_limits.calc_curvature(math.radians(self.angle), self.cs.vEgo, 0.0) * self.cs.vEgo ** 2
+
+  def step(self):
+    super().step()
+    self.spas.tell_torque(self.controller)
+    self.command.enabled, self.command.latActive = self.cc.enabled, bool(self.cc.latActive and not self.spas.owns)
+    self.command.actuators.torque = max(-1.0, min(1.0, self.needs() / 384)) if self.command.latActive else 0.0
+    _, sends = self.controller.update(self.command.as_reader(), self.state, self.t * 1000)
+    for address, dat, src in sends:
+      if address == 0x340:
+        torque = (int.from_bytes(dat[:4], "little") >> 16 & 0x7FF) - 1024
+        if self.refuse:
+          for side in (self.panda.safety_a.state, self.panda.safety_b.state):
+            side.hyundai_torque_may_begin = False
+        passed = self.panda.safety_tx_hook(libsafety_py.make_CANPacket(address, src, dat))
+        self.torques.append((self.t, torque, passed))
+        self.echo.append((address, dat, 128 if passed else 192))
+
+  def turn(self, side=1, accel=2.0):
+    """In the middle of a steady turn, by angle"""
+    self.engage().run(1.5)
+    self.cc.actuators.curvature = -side * accel / self.cs.vEgo ** 2
+    self.run(3)
+    assert self.spas.state == "steer" and self.needs() * side > 100 and not self.refused and not any(t for _, t, _ in self.torques[-200:])
+    self.torques.clear()
+    return self
+
+  def lets_go(self, stat=7):
+    self.eps.stat, self.eps.again = stat, False
+    return self
+
+
+class TestTorqueBegins(OpenpilotTestCase):
+  """The power steering lets go by itself in the middle of a turn"""
+  def test_torque_is_there_at_once(self):
+    for v in (6.0, 11.2, 15.6):
+      for side in (-1, 1):
+        for accel in (1.0, 2.0, 2.5):
+          car = TorqueCar(v=v).turn(side, accel)
+          needs = abs(car.needs())
+          car.lets_go().run(1)
+          first = next(i for i, (_, torque, _) in enumerate(car.torques) if torque)
+          assert first == 0 and all(passed for *_, passed in car.torques) and car.spas.dropped, (v, accel, first)
+          torques = [side * torque for _, torque, _ in car.torques]
+          assert 0.6 * needs < torques[0] < 0.85 * needs and torques[0] <= 280, (v, accel, needs, torques[:3])
+          assert all(0 <= b - a <= 4 for a, b in pairwise(torques)) and torques[30] > 0.95 * needs, (v, accel, needs, torques[:31])
+          assert [state for _, state, _ in car.sent if state == 7] and not car.refused and car.spas.counts["torqueRefused"] == 0
+
+  def test_from_0_without_it(self):
+    car = TorqueCar(v=11.2).turn()
+    car.spas.begins = False
+    car.lets_go().run(1)
+    torques = [torque for *_, torque, _ in car.torques]
+    assert torques[0] == 0 and max(b - a for a, b in pairwise(torques)) <= 4 and torques[40] < 170
+    assert Params().get(TORQUE_BEGINS, return_default=True) and create(params_of_car(), Params()).begins
+    Params().put(TORQUE_BEGINS, False, block=True)
+    assert not create(params_of_car(), Params()).begins
+
+  def test_left_to_another_state(self):
+    # not a clear end: 4 steps, and torque begins all the same
+    for stat in (1, 3, 6):
+      car = TorqueCar(v=11.2).turn()
+      needs = car.needs()
+      car.lets_go(stat).run(0.5)
+      first = next(i for i, (_, torque, _) in enumerate(car.torques) if torque)
+      assert first <= 5 and car.torques[first][1] > 0.6 * needs and all(passed for *_, passed in car.torques), (stat, car.torques[:8])
+
+  def test_panda_says_no(self):
+    # it isn't stuck at a torque that panda goes on refusing
+    car = TorqueCar(v=11.2).turn()
+    needs, car.refuse = car.needs(), True
+    car.lets_go().run(1.2)
+    passed = [torque for _, torque, passed in car.torques if passed]
+    assert 1 <= car.spas.counts["torqueRefused"] <= 3 and all(ok for *_, ok in car.torques[5:]), car.torques[:9]
+    assert passed[0] <= 4 and all(b - a <= 4 for a, b in pairwise(passed)) and passed[-1] > 0.9 * needs
+
+  def test_any_refused_torque_begins_at_0_again(self):
+    car = TorqueCar(v=11.2)
+    car.spas.wait = 10 ** 6            # torque steers all the time
+    car.angle = 40.0
+    car.engage().run(2)
+    assert car.torques[-1][1] > 150 and not car.spas.used
+    for side in (car.panda.safety_a.state, car.panda.safety_b.state):
+      side.desired_torque_last = 0     # as after a message that came while panda allowed no torque
+    car.torques.clear()
+    car.run(1.2)
+    assert sum(not passed for *_, passed in car.torques) <= 3 and car.torques[-1][1] > 150
+
+  def test_the_drivers_ends_begin_at_0(self):
+    for what in ("hand", "brake", "off"):
+      car = TorqueCar(v=11.2).turn()
+      if what == "hand":
+        car.grab()                     # home29 notices it a bit later than the torque sensor does, see test_a_hand_before_it_is_noticed
+      elif what == "brake":
+        car.cs.brakePressed, car.paused, car.cc.latActive = True, True, False
+      else:
+        car.engage(False)
+      car.step()
+      car.lets_go().run(0.3)
+      torques = [torque for *_, torque, _ in car.torques]
+      assert not torques[0] and max(abs(b - a) for a, b in pairwise(torques)) <= 4 and all(passed for *_, passed in car.torques), what
+      assert what == "hand" or not any(torques)
+
+  def test_a_hand_before_it_is_noticed(self):
+    # panda itself knows a hand after 6 samples. From then on nothing above 0 gets through, whatever openpilot thinks
+    for steps in range(12):
+      car = TorqueCar(v=11.2).turn()
+      car.hand = 200.0
+      car.run(steps / 100)
+      car.lets_go().run(0.3)
+      passed = [(when, torque) for when, torque, ok in car.torques if ok and torque]
+      assert all(abs(b - a) <= 4 for (_, a), (_, b) in pairwise(passed)) and sum(not ok for *_, ok in car.torques) <= 3, (steps, car.torques[:9])
+      assert steps < 5 or passed[0][1] <= 4, (steps, passed[:3])
+
+  def test_the_vibration_of_the_angle_is_no_hand(self):
+    # 0x42, 2026-12-31: 10 Hz on the torque sensor while it steers by angle, up to 285 of it, and a while after that
+    for phase in range(10):
+      for side in (-1, 1):
+        car = TorqueCar(v=11.2).turn(side)
+        needs = abs(car.needs())
+        for i in range(40):
+          car.hand = 145 * math.sin(2 * math.pi * (i + phase) / 10)
+          if i == 20:
+            car.lets_go()
+            car.torques.clear()
+          elif i > 20:
+            car.hand = 285 * math.sin(2 * math.pi * (i + phase) / 10) * (40 - i) / 20
+          car.step()
+        torques = [side * torque for _, torque, _ in car.torques]
+        assert torques[0] > 0.6 * needs and min(torques) > 0.5 * needs and all(passed for *_, passed in car.torques), (phase, side, needs, car.torques)
+
+  def test_on_a_straight_road(self):
+    car = TorqueCar(v=11.2).engage().run(3).lets_go().run(0.5)
+    assert all(abs(torque) <= 4 and passed for _, torque, passed in car.torques)
+
+  def test_an_error_lets_nothing_begin(self):
+    car = TorqueCar(v=11.2).turn()
+    car.spas.said_no = None
+    car.lets_go().run(0.5)
+    torques = [torque for *_, torque, _ in car.torques]
+    assert car.spas.broken and torques[0] <= 4 and max(b - a for a, b in pairwise(torques)) <= 4 and torques[-1] > 100
+    assert all(passed for *_, passed in car.torques)
 
 
 class TestCard(OpenpilotTestCase):
