@@ -23,6 +23,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 from openpilot.whiskers.map_curves import MIN_HEADING, SAME_CURVE, STALE_SECONDS, Curve, MapCurves
+from openpilot.whiskers.route_turn import LEFT, RIGHT, signal_side
 from openpilot.whiskers.seen_lights import SeenLights
 
 SERVICE = 'whiskersRoadMemory'
@@ -42,6 +43,12 @@ GPS_SHARE = 0.25        # of what a new report changes while it brakes, or each 
 
 EXTRA_ROOM = 0.12       # m more than the lane guard keeps anyway
 BEFORE_CURVE = 2.5      # s
+# A turn at a junction that the car always took. Nobody slows down for one as for a bend: on 2027-01-01 (0x4d, 1:37) it began 144 m before one of 13 mph, and
+# the driver pressed the gas twice, signaled 46 m before it and braked with 2.0 to 2.4
+JUNCTION = 25.0, 45.0   # m of radius at most, degrees at least
+JUNCTION_START = 1.5    # m/s^2, begin when slowing down in time takes this much...
+JUNCTION_MOST = 2.0     # ...and never ask for more
+JUNCTION_MARGIN = 6.0   # m
 
 
 class LearnedCurves(MapCurves):
@@ -61,6 +68,14 @@ class LearnedCurves(MapCurves):
         self.curves.append(curve)
       curve.start, curve.end, curve.radius, curve.heading = start, self.odometer + c.end, c.radius, abs(c.heading)
       curve.target, curve.listed = max(c.speed, MIN_CURVE_SPEED), True
+      if c.radius <= JUNCTION[0] and curve.heading >= JUNCTION[1]:
+        curve.start_at, curve.most, curve.margin = JUNCTION_START, JUNCTION_MOST, JUNCTION_MARGIN
+        curve.side = RIGHT if c.heading > 0 else LEFT
+        if self.pushed is not None and abs(c.radius - self.pushed[0]) < 0.1 * c.radius and abs(curve.heading - self.pushed[1]) < 5.0:
+          curve.waved = True
+
+  def _meant(self, sm, curve: Curve) -> bool:
+    return signal_side(sm['carState']) == curve.side or self._model_view(sm, curve) == "bends"
 
 
 class LearnedStops:

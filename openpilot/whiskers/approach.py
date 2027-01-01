@@ -215,6 +215,13 @@ GRIP_ASKED = 1.2         # m/s^2, less than that says nothing about the road
 GRIP_LEAST = 1.1
 GRIP_ABOVE = 3.0         # m/s
 GRIP_SHARE = 0.7         # of what it had then
+# Brakes that are still building up are no slippery road. On 2027-01-01 (0x4c, 1:24 and 2:38) the request had jumped to 2.2 and the brakes were at 1.2 on
+# their way to 1.5 and 2.3: from then on each stop of the drive began far too early, with 0.4, and never took more than 0.8. All six times that this rule spoke
+# up in 350 recorded minutes were like that. So both have to be steady, for GRIP_STEADY_FOR, and braking well afterwards proves the road
+GRIP_GROWS = 0.15        # m/s^2 that the car's braking may have grown by within half a second...
+GRIP_ASKS = 0.3          # ...and the request in the 0.7 s before
+GRIP_STEADY_FOR = 0.5    # s
+GRIP_FOR = 900.0         # s that one such moment counts. Near freezing the first stops after that are careful again in any case (UNPROVEN)
 SIGN_SOON = 0.45         # m/s^2 before World.firm, begin for a sign on the map
 # the model itself brakes for a sign from 60 m on: at 12 mph with 25 m left the driver took the gas pedal, three times on 2026-12-29. Once the place where
 # the car has to stand is settled, it gets no more than what it takes to stand there
@@ -496,7 +503,8 @@ class Approach:
     self.go_gently = 0.0  # m that are left of setting off gently
     self.tapped = False   # the driver has moved the car up with a tap, and the stop is still to come
     self.gas_for = 0.0    # s that the driver has pressed the gas pedal
-    self.grip = math.inf  # m/s^2, the most that the car had when it fell short, for the rest of the drive
+    self.grip = math.inf  # m/s^2, the most that the car had when it fell short, until the brakes prove the road or for GRIP_FOR
+    self.grip_left = self.grip_short = 0.0  # s
     self.odometer = 0.0
     self.green_at = -math.inf  # where the car last drove through a green light of the map
     self.moved = False    # driven by WhiskersPilot since it was engaged: only then a stop is one it made
@@ -651,8 +659,24 @@ class Approach:
     if len(self.history) == self.history.maxlen:
       asked = min(asked for asked, _ in list(self.history)[:-GRIP_FRAMES[1]])
       has = max(has for _, has in list(self.history)[-GRIP_FRAMES[1]:])
-      if asked > GRIP_ASKED and has < GRIP_AT_MOST and asked - has > GRIP_MISSING:
-        self.grip = min(self.grip, max(has, GRIP_LEAST))
+      steady = self._grip_is_steady()
+      short = steady and asked > GRIP_ASKED and has < GRIP_AT_MOST and asked - has > GRIP_MISSING
+      self.grip_short = self.grip_short + self.dt if short else 0.0
+      if self.grip_short >= GRIP_STEADY_FOR - self.dt / 2:
+        self.grip, self.grip_left = min(self.grip, max(has, GRIP_LEAST)), GRIP_FOR
+    else:
+      self.grip_short = 0.0
+
+  def _grip_is_steady(self) -> bool:
+    """Neither the request nor the brakes are still building up"""
+    asked, has = zip(*self.history, strict=True)
+    return asked[-GRIP_FRAMES[1] - 1] - asked[0] <= GRIP_ASKS and sum(has[-4:]) / 4 - sum(has[6:10]) / 4 <= GRIP_GROWS
+
+  def grips(self, proven: bool) -> None:
+    """With every plan, also while the driver has the speed. proven: the car just slowed down well, whoever braked"""
+    self.grip_left = max(self.grip_left - self.dt, 0.0)
+    if proven or (self.grip_left <= 0.0 and math.isfinite(self.grip)):
+      self.grip, self.grip_left = math.inf, 0.0
 
   def _later(self, w: World, even: float) -> float:
     """What to brake with at a stop sign, where braking evenly from here takes this much"""
@@ -1363,6 +1387,8 @@ class PlannerApproach:
       freezing = False
     self.gripped = self.gripped + self.dt if v > GRIP_ABOVE and PROVEN[0] <= -CS.aEgo <= PROVEN[1] else 0.0
     self.proven_for = PROVEN_FOR if self.gripped >= PROVEN_TIME else max(self.proven_for - self.dt, 0.0)
+    if self.rule is not None:
+      self.rule.grips(self.gripped >= PROVEN_TIME)
     gentle = driving_mode.STOPPING[0].firm if slippery else UNPROVEN if freezing and self.proven_for <= 0.0 else math.inf
     return World(
       v=v, a_model=model.action.desiredAcceleration, v_set=v_set, x=x, speeds=speeds, yaw_rates=yaw_rates, roll=sm['vehicleParameters'].roll,

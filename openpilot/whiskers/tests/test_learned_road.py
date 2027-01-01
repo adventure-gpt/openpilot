@@ -11,7 +11,7 @@ from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.whiskers import slowdowns
 from openpilot.whiskers.lane_guard import HALF_WIDTH, STRAIGHT_MARGIN, LaneGuard
-from openpilot.whiskers.learned_road import EXTRA_ROOM, MIN_CURVE_SPEED, SERVICE, STOP_HARDEST, STOP_JERK, LearnedCurves, LearnedMargin, LearnedStops
+from openpilot.whiskers.learned_road import EXTRA_ROOM, JUNCTION_MOST, MIN_CURVE_SPEED, SERVICE, STOP_HARDEST, STOP_JERK, LearnedCurves, LearnedMargin, LearnedStops
 from openpilot.whiskers.map_curves import JERK, MAX_DECEL
 from openpilot.whiskers.tests import test_lane_guard, test_map_curves
 
@@ -26,6 +26,11 @@ class Memory(test_map_curves.FakeSM):
     msg = messaging.new_message('whiskersRoadSigns', valid=True)
     msg.whiskersRoadSigns.looking, msg.whiskersRoadSigns.stops = looking, list(stops)
     self._set('whiskersRoadSigns', msg)
+
+  def signal(self, right: bool, on: bool = True):
+    msg = messaging.new_message('carState', valid=True)
+    msg.carState.rightBlinker, msg.carState.leftBlinker = on and right, on and not right
+    self._set('carState', msg)
 
   def signs(self, *stops):
     msg = messaging.new_message('whiskersMapInfo', valid=True)
@@ -46,6 +51,7 @@ class CurveDrive(test_map_curves.Drive):
     super().__init__(source=LearnedCurves(None, DT_MDL), **kwargs)
     self.comfort, self.seen = comfort, seen
     self.sm = Memory()
+    self.sm.signal(True, False)
     self.sm.road()
     self.sm.map_info = self.say
 
@@ -75,6 +81,27 @@ class TestCurves(unittest.TestCase):
     drive = CurveDrive(comfort=2.0, radius=20.0, length=30.0, at=400, speed=35 * MPH)
     drive.until(x=395)
     assert drive.v >= MIN_CURVE_SPEED - 0.5, drive.v
+
+  def test_a_turn_at_a_junction_is_slowed_for_late(self):
+    """0000004d, 1:37: it began 144 m before the turn, and the driver pressed the gas"""
+    drive = CurveDrive(comfort=6.0, radius=20.0, length=33.0, at=400, speed=33 * MPH)
+    drive.until(x=400)
+    assert 50 < 400 - drive.braked[0][0] < 90, 400 - drive.braked[0][0]
+    assert drive.v < 7.5 and drive.accels.min() >= -JUNCTION_MOST - 1e-6, (drive.v, drive.accels.min())
+
+  def test_the_gas_before_a_turn_at_a_junction(self):
+    """He goes on, until he signals for it after all or the model's path has it"""
+    for signal, sees in ((False, False), (True, False), (False, True)):
+      drive = CurveDrive(comfort=6.0, radius=20.0, length=33.0, at=400, speed=33 * MPH)
+      drive.model_sees = False
+      drive.until(x=335)
+      assert drive.braked and drive.source.active is not None
+      drive.source.reset()
+      drive.v, before = 33 * MPH, len(drive.log)
+      drive.model_sees = sees
+      drive.sm.signal(right=drive.curve()["heading"] < 0, on=signal)
+      drive.until(x=375)
+      assert any(wish is not None and wish < -0.3 for *_, wish, _ in drive.log[before:]) == (signal or sees), (signal, sees)
 
   def test_no_longer_known(self):
     drive = CurveDrive().until(x=350)

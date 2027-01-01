@@ -77,6 +77,27 @@ class TestSignalTurn(OpenpilotTestCase):
     assert min(d for d, wish in street.slowed if wish < 0.3) > -50.0
     assert street.speed_at(-75.0) > 7.0
 
+  def test_the_signal_is_for_one_turn(self):
+    """Drive 4c, 2:38: 3 s after his left turn the signal was still on, and the car braked for the next street on the left"""
+    # the model's path has the second turn; m of the first one with a radius of 15 m; whether the map has that one, too
+    for path, turns, mapped, slows in ((0.0, 20.0, False, False), (0.0, 8.0, True, False), (0.0, 0.0, True, True), (80.0, 20.0, False, True)):
+      for side in (LEFT, RIGHT):
+        roads = ((0.0, side * 90.0, False),) + (((-160.0, side * 52.0, False),) if mapped else ())
+        street = Street(side=side, at=200.0, signal=195.0, plans=path, speed=10.0, roads=roads)
+        source = SignalTurn(car_params(), DT_MDL)
+        messages = street.messages
+
+        def turning(street=street, side=side, messages=messages, turns=turns):
+          messages()
+          msg = messaging.new_message('controlsState')
+          msg.controlsState.curvature = side / 15.0 if 30.0 < street.x < 30.0 + turns else 0.0  # 76 or 30 degrees
+          street.sm.put('controlsState', msg)
+
+        street.messages = turning
+        while street.x < street.at:
+          street.step(source)
+        assert bool([d for d, wish in street.slowed if d < 140.0 and wish < -0.3]) == slows, (path, turns, mapped, side)
+
   def test_set_right_behind_it(self):
     """Drive 35, 2:33: he took it himself, the signal is off, and at 30 mph he presses Set while the map still has the car in the turn"""
     street, source = Street(at=200.0, signal=80.0, until=-5.0, speed=11.0, roads=((0.0, 90.0, False),)), SignalTurn(car_params(), DT_MDL)

@@ -1390,6 +1390,33 @@ class TestReview(unittest.TestCase):
       rule.cap(world(10.0, a=-1.66), -2.19)
     assert rule.grip == math.inf, "the most that the brakes fell short on the dry drives of 2026-12-29"
 
+  # 0000004c on 2027-01-01, 20 per second from 2:37.56 and 1:23.9 on: what the plan asked for, and how much the car slowed down
+  BUILDING_UP = (((0.0, 0.62, 1.2, 1.5, 1.72, 1.85, 2.04, 2.24, 2.15, 2.1), (0.0, 0.0, 0.05, 0.1, 0.19, 0.29, 0.75, 1.18, 1.37, 1.51)),
+                 ((1.17, 1.55, 1.74, 1.94, 2.11, 2.34, 2.5, 2.5, 2.5, 2.5, 2.5), (0.87, 0.99, 0.96, 1.06, 1.23, 1.19, 1.19, 1.26, 1.3, 1.38, 1.65)))
+
+  @staticmethod
+  def brake(rule: Approach, asked, has, every: float) -> None:
+    at = np.arange(0.0, (len(asked) - 1) * every, DT_MDL)
+    times = np.arange(len(asked)) * every
+    for ask, slows in zip(np.interp(at, times, asked), np.interp(at, times, has), strict=True):
+      rule._feel(world(8.0, a=-slows))
+      rule.last = ask
+
+  def test_brakes_that_still_build_up_are_no_snow(self):
+    for (asked, has), every in zip(self.BUILDING_UP, (0.4, 0.25), strict=True):
+      rule = Approach(ONLY["stop"], DT_MDL)
+      self.brake(rule, asked, has, every)
+      assert rule.grip == math.inf, rule.grip
+
+  def test_snow_is_forgotten(self):
+    for proven, seconds, forgotten in ((False, 60.0, False), (True, 0.1, True), (False, approach.GRIP_FOR + 1.0, True)):
+      rule = Approach(ONLY["stop"], DT_MDL)
+      self.brake(rule, (2.0,) * 9, (1.2,) * 9, 0.25)
+      assert rule.grip == 1.2
+      for _ in range(round(seconds / DT_MDL)):
+        rule.grips(proven)
+      assert (rule.grip == math.inf) == forgotten, (proven, seconds)
+
 
 class TestFixedPlace(unittest.TestCase):
   """0000000e, 16:13: a sign on no map after a bend, behind a car that goes on through. The model rolled at 5 mph, and so did the car"""

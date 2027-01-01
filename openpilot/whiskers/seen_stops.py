@@ -29,6 +29,7 @@ import numpy as np
 
 from openpilot.common.params import Params
 from openpilot.whiskers import features
+from openpilot.whiskers.road_signs import MAP_LIGHT_TO_LINE
 from openpilot.whiskers.approach import TAP_NEAR, TAP_SPEED, tap_time
 
 START = 0.9          # m/s^2, begin when stopping in time takes this much...
@@ -75,6 +76,13 @@ QUEUE_STANDS = 1.0   # m/s, slower than that it stands
 QUEUE_GONE = 3.0     # s after that car has gone: a light that is still red by then holds ours. It is seen to turn green a little later than the car goes
 SURELY_RED = 1.5     # s that the camera has to have told of a red light that isn't on the map, before a tap leaves that stop as it is, too
 AFTER_TAP = 0.5      # s until openpilot has the speed again after a tap of the gas. Longer than that, and it was turned off
+# A car that stands just before a light's line on the map, and far beyond where the camera has that line: the place is behind that car, not where the size of
+# the lamps seemed to put it. On 2027-01-01 (0x4d, 0:49) that was 10 m ahead, with a car standing at 35 m and the map's line at 38: it braked with 2.7
+LIGHT_QUEUE = 6.0    # m past the map's line, at most: then ours stands no more than 2 m past it
+LIGHT_QUEUE_FOR = 0.3  # s in a row that it stands
+LIGHT_QUEUE_GONE = 1.0  # s that the radar may lose it
+LIGHT_QUEUE_GAP = 4.0  # m behind it
+LIGHT_QUEUE_MAP = 60.0  # m between the camera's place and the map's light, at most
 LINE_NEAR = 10.0     # m before a stop sign: from here on, where the camera shows room, approach.py's place counts if it is farther than the sign's...
 LINE_FARTHER = 1.2   # ...by this much at most. At 0000003d 6:21 this rule had begun first, and the car stood 0.9 m before the model's place
 MOVE_UP = 0.6        # m/s^2, at most, from there to a stop sign's line, until stopping there takes LAST
@@ -125,6 +133,9 @@ class SeenStops:
     self.leaves: float | None = None    # on the odometer, the stop that approach.py makes and that this press of the gas is for
     self.from_standing = False
     self.waved = -math.inf              # on the odometer: up to here the driver has driven on
+    self.map_lights: tuple[float, ...] = ()  # the lights on the map, on the odometer
+    self.queue_end: float | None = None     # on the odometer, the back of a car that stands ahead
+    self.queue_for = self.queue_gone = 0.0  # s
     self.behind_car = False             # the car stands, or stood last, behind another one before the line: that wasn't our turn yet
     self.planned_stops: tuple[float, ...] = ()  # m to where approach.py means to stand: Slowdowns.update
 
@@ -133,6 +144,7 @@ class SeenStops:
     v, gas = max(v_ego, 0.0), sm['carState'].gasPressed
     self.odometer += v * self.dt
     self.age += self.dt
+    self._see_queue(sm)
     self.gas_for = self.gas_for + self.dt if gas else 0.0
     self.after_tap = 0.0 if gas else self.after_tap + self.dt
     if not gas:
@@ -226,7 +238,7 @@ class SeenStops:
 
   def _follow(self, v: float) -> None:
     for reason in list(self.reasons.values()):
-      ahead = reason.place - self.odometer
+      ahead = self._ahead(reason)
       if reason.listed:
         reason.known, reason.gone = reason.known + self.dt, 0.0
       else:
@@ -251,6 +263,30 @@ class SeenStops:
         if reason.yellow and not self._red_by_then(reason, v, reason.place - self.odometer):
           reason.late = True  # it is through in time: nobody brakes for that
         reason.begun = not reason.late
+
+  def _see_queue(self, sm) -> None:
+    """The car that stands ahead, and the map's lights"""
+    if 'radarState' not in sm.updated or 'whiskersMapInfo' not in sm.updated:  # as where only the signs are replayed
+      return
+    if sm.updated['whiskersMapInfo'] and sm.valid['whiskersMapInfo']:
+      self.map_lights = tuple(self.odometer + s.distance for s in sm['whiskersMapInfo'].stops if str(s.kind) == 'signal' and math.isfinite(s.distance))
+    lead = sm['radarState'].leadOne
+    if lead.present and abs(lead.vLead) < QUEUE_STANDS:
+      self.queue_end, self.queue_for, self.queue_gone = self.odometer + lead.dRel, self.queue_for + self.dt, 0.0
+    else:
+      self.queue_gone += self.dt
+      if self.queue_gone > LIGHT_QUEUE_GONE or lead.present:
+        self.queue_end, self.queue_for = None, 0.0
+
+  def _ahead(self, reason: Reason) -> float:
+    """m to where the car has to stand for it"""
+    ahead = reason.place - self.odometer
+    if not (reason.light and reason.both) or reason.target > 0.0 or self.queue_end is None or self.queue_for < LIGHT_QUEUE_FOR:
+      return ahead
+    light = min(self.map_lights, key=lambda place: abs(place - MAP_LIGHT_TO_LINE - reason.place), default=math.inf)
+    if reason.place + QUEUE < self.queue_end <= light - MAP_LIGHT_TO_LINE + LIGHT_QUEUE and light - reason.place < LIGHT_QUEUE_MAP:
+      return max(ahead, self.queue_end - LIGHT_QUEUE_GAP - self.odometer)
+    return ahead
 
   @staticmethod
   def _in_a_queue(sm, ahead: float) -> bool:
@@ -281,6 +317,7 @@ class SeenStops:
     if self.hold:  # until the gas pedal, which comes as reset()
       self.accel = -LAST
       return min(self.accel, planned)
+    self._see_queue(sm)
     self._follow(v)
 
     begun = [r for r in self.reasons.values() if r.begun]
@@ -295,7 +332,7 @@ class SeenStops:
         self.accel = None
       return self.accel
 
-    ahead = self.active.place - self.odometer
+    ahead = self._ahead(self.active)
     if self.stands is not None and self.active.sign and self.active.target == 0.0 and ahead < LINE_NEAR:
       ahead = max(ahead, min(self.stands, ahead + LINE_FARTHER))
     if v < STANDING and self._in_a_queue(sm, ahead):

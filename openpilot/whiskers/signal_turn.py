@@ -10,6 +10,7 @@ How it slows down, holds the speed in the turn and lets go is TurnSpeed's, also 
   he passes it, and brakes himself if it is that one;
 * driveways and parking lots only if there is no street on that side;
 * the street before the one that he means can be picked, if he signals before it. That was once in 330 recorded minutes, at 30 mph. His gas ends it;
+* not the next street after the turn that the signal was for, while it is still on, unless the model's path goes there, too;
 * none on a motorway, on a route, in the first seconds of a lane change, or once the signal is off.
 
 SignalExit does the same for a highway's exits: the curves of the ramp, slowed down for as MapCurves does on a route. A lane change is signaled as well, so
@@ -27,7 +28,8 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from openpilot.whiskers.map_curves import MapCurves
-from openpilot.whiskers.route_turn import BEFORE, GPS_SHARE, NONE, PAST, RIGHT, SAME_PLACE, STALE_SECONDS, Turn, TurnSpeed, signal_side
+from openpilot.whiskers.route_turn import (BEFORE, GPS_SHARE, NONE, PAST, PLANNED, RIGHT, SAME_PLACE, STALE_SECONDS, Turn, TurnSpeed,
+                                           planned_share, signal_side)
 
 PARAM = "WhiskersSignalTurn"
 
@@ -48,6 +50,10 @@ OUTER_EDGE = 5.5       # m to the edge of the road on that side, 12 m ahead: no 
 OUTER_LINE = 0.4       # how sure the camera is of a line behind the lane's own
 OUTER_FOR = 1.0        # s, smoothed over
 AHEAD = 8              # the model's point 12 m ahead
+# The signal is for one turn. On 2027-01-01 (0x4c, 2:38) it stayed on for 3 s after a left turn, and the car braked with up to 2.2 for the next street on
+# the left, 52 m ahead. That turn was behind the car with 30 degrees, counted from the steering, of the map's 52
+USED = 40.0            # degrees that the car has turned to that side with the signal on, or...
+USED_PASSED = 15.0     # ...this many, and the turn that was chosen is behind it
 CHANGING = ('laneChangeStarting', 'laneChangeFinishing')
 CHANGING_FOR = 4.0     # s of signal. A nudge of the wheel begins a lane change for openpilot, and on 2026-12-29 (0e, 7:55) that lasted 12 s, up to the corner
 
@@ -60,6 +66,8 @@ class SignaledTurn:
     self.branches: list[tuple[float, float, bool]] = []  # m to the crossing, degrees to the right, a driveway
     self.age = math.inf
     self.side, self.signaled = NONE, 0.0
+    self.around = 0.0  # degrees that the car has turned to the signal's side since it came on
+    self.passed = False  # a turn that was chosen since then is behind the car
 
   def _choose(self, v_ego: float) -> Turn | None:
     if self.side == NONE or self.signaled < SIGNAL_FOR:
@@ -79,6 +87,8 @@ class SignaledTurn:
     self.age += self.dt
     side = signal_side(sm['carState'])
     self.signaled = self.signaled + self.dt if side == self.side else 0.0
+    self.around = 0.0 if side == NONE or side != self.side else self.around + math.degrees(side * sm['controlsState'].curvature * moved)
+    self.passed = self.passed and side != NONE and side == self.side
     self.side = side
     self.branches = [(d - moved, h, s) for d, h, s in self.branches]
     old = self.turn
@@ -96,6 +106,7 @@ class SignaledTurn:
       # He took the signal back and drove on, 2026-12-31 (0x35, 2:33): with Set at 30 mph the car braked for the turn 19 m behind it
       passed = side == NONE and v_ego > TOO_FAST
       self.turn = old if old.end > -PAST and side != -old.side and not passed else None
+      self.passed = self.passed or (self.turn is None and side == old.side)
       return self.turn
     new = self._choose(v_ego)
     if old is not None and side == old.side:
@@ -106,6 +117,8 @@ class SignaledTurn:
         new = replace(old, start=old.start + off, end=old.end + off)
     elif new is not None and self.signaled < CHANGING_FOR and str(sm['modelV2'].meta.laneChangeState) in CHANGING:
       new = None
+    if new is not None and self.around > (USED_PASSED if self.passed else USED) and planned_share(sm['modelV2'], new) < PLANNED:
+      new = None  # the next street on that side is his only if the path goes there, too
     self.turn = new
     return new
 

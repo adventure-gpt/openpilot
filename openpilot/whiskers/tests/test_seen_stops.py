@@ -123,6 +123,16 @@ class Told:
       self.frame += 1
     return self
 
+  def step_with(self, *stops):
+    """One step, with what the radar and the map just said"""
+    msg = messaging.new_message('whiskersRoadSigns', valid=True)
+    msg.whiskersRoadSigns.stops = [{"id": 5, "kind": "signal", "action": "stop", "camera": True, "distance": place - self.x, **stop} for place, stop in stops]
+    self.sm.send(msg)
+    wanted = self.source.update(self.sm, self.v, 0.0, 0.0)
+    self.asked.append(-min(wanted or 0.0, 0.0))
+    self.v = max(self.v + min(wanted or 0.0, 0.0) * DT_MDL, 0.0)
+    self.x += self.v * DT_MDL
+
   def gas(self, seconds: float, accel: float = 1.0):
     """The driver presses the gas pedal, as the planner tells it"""
     CS = messaging.new_message('carState', valid=True)
@@ -326,6 +336,32 @@ class TestSeenStops(OpenpilotTestCase):
       self.assertAlmostEqual(drive.at, place, delta=5.0)
       self.assertTrue(drive.source.hold)
     self.assertFalse(Drive(lights(RED), [], level=1).run(until=300).asked)
+
+  def test_a_queue_at_a_light_that_seems_nearer(self):
+    """0000004d, 0:49: the lamps seemed to be 10 m ahead, a car stood at 38 m, and the map has the line there, too"""
+    def drive(car=None, light=150.0, moving=0.0, on_map=True) -> Told:
+      told = Told(10.0)
+      for _ in range(500):
+        told.sm.send(messaging.new_message('radarState', valid=True))
+        if car is not None:
+          radar = messaging.new_message('radarState', valid=True)
+          lead = radar.radarState.leadOne
+          lead.present, lead.dRel, lead.vLead = True, car - told.x, moving
+          told.sm.send(radar)
+        info = messaging.new_message('whiskersMapInfo', valid=True)
+        info.whiskersMapInfo.stops = [{'distance': light - told.x, 'kind': 'signal', 'facesUs': True}]
+        told.sm.send(info)
+        told.sm.updated = dict.fromkeys(SERVICES, True)
+        told.step_with((112.0, {"onMap": on_map, "lamp": "red"}))
+        if told.v < 0.3 or told.x > 113.0:  # from there on the car ahead has it
+          break
+      return told
+    queue = drive(car=140.0)
+    assert queue.x > 113.0 and 5.0 < queue.v < 7.5 and max(queue.asked) < 1.5, (queue.x, queue.v, max(queue.asked))
+    for name, other in {"nobody there": {}, "it goes": {"car": 140.0, "moving": 4.0}, "a car that stands in the junction": {"car": 147.0},
+                        "the map knows nothing": {"car": 140.0, "on_map": False}}.items():
+      other = drive(**other)
+      assert other.v < 1.5 or other.x < 113.0, (name, other.x, other.v)
 
   def test_turns_green(self):
     drive = Drive(lights(RED), [(255.0, "signal")]).run(until=215)

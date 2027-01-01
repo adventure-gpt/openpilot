@@ -80,6 +80,9 @@ class Curve:
     self.listed = False
     self.begun = self.done = False
     self.seconds = self.straight = self.taken = 0.0
+    self.start_at, self.most, self.margin = START, MAX_DECEL, MARGIN
+    self.side = 0
+    self.waved = False  # the driver gave gas for it
 
 
 class MapCurves:
@@ -133,7 +136,7 @@ class MapCurves:
 
   def _required(self, curve: Curve, v_ego: float) -> float:
     """The braking, positive, that brings the car to the curve's speed in time."""
-    return max(v_ego ** 2 - curve.target ** 2, 0.0) / (2 * max(curve.start - self.odometer - MARGIN, 10.0))
+    return max(v_ego ** 2 - curve.target ** 2, 0.0) / (2 * max(curve.start - self.odometer - curve.margin, 10.0))
 
   def _model_view(self, sm, curve: Curve) -> str:
     """What the model's path says where the map has the curve: "bends", "straight" or "" for nothing."""
@@ -154,6 +157,10 @@ class MapCurves:
     if seen >= BENDS * expected:
       return "bends"
     return "straight" if seen < STRAIGHT * expected and near <= SURE_DISTANCE else ""
+
+  def _meant(self, sm, curve: Curve) -> bool:
+    """Whether the car is going to take a curve that the driver gave gas for"""
+    return True
 
   def _end(self, curve: Curve, why: str) -> None:
     curve.done, self.why = True, why
@@ -178,13 +185,13 @@ class MapCurves:
       self._end(curve, "timed out")
 
   def _wanted(self, curve: Curve, v_ego: float, accel: float) -> float:
-    ahead = max(curve.start - self.odometer - MARGIN, 0.0)
-    turning = v_ego * max(accel + START, 0.0) / (2 * JERK)  # m that are gone before it brakes with START, more of them while it speeds up
-    allowed = math.sqrt(curve.target ** 2 + 2 * START * max(ahead - turning, 0.0))  # this fast, slowing down in time takes START
+    ahead = max(curve.start - self.odometer - curve.margin, 0.0)
+    turning = v_ego * max(accel + curve.start_at, 0.0) / (2 * JERK)  # m that are gone before it brakes with START, more of them while it speeds up
+    allowed = math.sqrt(curve.target ** 2 + 2 * curve.start_at * max(ahead - turning, 0.0))  # this fast, slowing down in time takes START
     if ahead > 0 and v_ego > allowed - 0.5:
       # letting go of the brake takes a while, too: it went 2 mph below the curve's speed
-      return -min(self._required(curve, v_ego), MAX_DECEL, math.sqrt(2 * JERK * max(v_ego - curve.target, 0.0)))
-    return float(np.clip((allowed - v_ego) * 0.5, -MAX_DECEL, MAX_ACCEL))
+      return -min(self._required(curve, v_ego), curve.most, math.sqrt(2 * JERK * max(v_ego - curve.target, 0.0)))
+    return float(np.clip((allowed - v_ego) * 0.5, -curve.most, MAX_ACCEL))
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     if self.pushed is not None and math.isinf(self.age) and v_ego < self.pushed[2] - BRAKED:
@@ -205,10 +212,12 @@ class MapCurves:
       if curve.done:
         continue
       if not curve.begun:
-        if not (curve.listed and curve.start - self.odometer > MARGIN and v_ego > curve.target + MIN_OVER):
+        if curve.waved and not self._meant(sm, curve):
+          continue
+        if not (curve.listed and curve.start - self.odometer > curve.margin and v_ego > curve.target + MIN_OVER):
           continue
         in_vain = planned > 0.0 and self._wanted(curve, v_ego, planned) < planned  # it speeds up, and would have to brake for that, too
-        if not in_vain and self._required(curve, v_ego) < START:
+        if not in_vain and self._required(curve, v_ego) < curve.start_at:
           continue
         curve.begun = True
         self.why = f"{round(curve.target * CV.MS_TO_MPH)} mph curve in {round(curve.start - self.odometer)} m"

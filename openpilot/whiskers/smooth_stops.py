@@ -31,9 +31,9 @@ CAP_V = [0.4, 0.5, 2.0]  # m/s^2 of braking allowed at these speeds
 # At walking pace the engine pushes at idle: the car slows by 0 to 0.5 less than asked, more at one stop than at another (23 stops, 2026-12-29 to 31).
 # The last half meter took up to 2.8 s at under 1 mph, and at 00000042 0:44 it gained speed with the brakes on. So while it slows by less than LAZY it gets
 # more, little by little, and never more than the request
-LAZY = 0.2              # m/s^2
+LAZY = 0.2              # m/s^2. With 0.25 and more the car grabs again as it comes to rest: 0.36 to 0.5 m/s^2 in place of 0.3
 LAZY_SEEN = 0.2         # s
-LAZY_BUILD = 1.0        # m/s^3
+LAZY_BUILD = 2.0        # m/s^3. It was 1.0, and 0000004c 10:34 took 1.2 s from 1.2 to 0.9 mph
 LAZY_MOST = 0.5         # m/s^2
 BRAKES_LATE = 0.35      # s until the car does what was asked. So the letting off goes by the speed it will have then, or it always comes that much too late:
 # 0000003d 6:24, 2026-12-31, asked for 0.5 at 0.5 m/s and the car still slowed down with 1.1
