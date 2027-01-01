@@ -40,6 +40,9 @@ wheel more than 200 degrees, it begins to straighten it as early as the model's 
 
 However it begins, what is between the wheel and the path then goes away softly.
 
+It begins with a foot on the gas as without one, also when the driver pulls away from a stop (Bryan, 2026-12-31). Torque steers until the handshake begins.
+So a tap on the gas at a red light makes it steer along the path, too. The brake or a hand ends that.
+
 Torque can't be there already when angle steering ends in a bend by itself: panda never lets both through, and torque rises from 0 by 3 or 4 of 384 every 10 ms.
 So what would end it without need is kept away (vehicleParameters may be missing for a second), the 7 goes out in the same step, and the driver is told at once.
 When the power steering itself has let go (it says 7 then, 2026-12-31), torque goes out right behind that 7, and its first message may already hold
@@ -518,9 +521,9 @@ class SpasSteering:
       self.wait = AFTER_TURN
       self.go("cancel")
       want = False
-    if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
+    if self.state == "off":          # nothing steers during the handshake: only where it is straight. The gas pedal doesn't matter (until home24 it did)
       want = want and not slow and not self.wait and self.refused < MAX_REFUSED and abs(CS.steeringAngleDeg) < MAX_ANGLE and \
-             (in_bend or not CS.gasPressed) and CS.vEgo < TAKE_BELOW and self.wanted
+             CS.vEgo < TAKE_BELOW and self.wanted
       self.coming = want and (in_bend or self.straight > 0)
       if CS.vEgo > WALKING:
         want = want and (in_bend or self.straight >= STRAIGHT_FOR)
