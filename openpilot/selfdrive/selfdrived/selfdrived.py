@@ -26,6 +26,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
+from openpilot.whiskers.angle_ended import AngleEnded
 from openpilot.whiskers.brake_pause import BrakePause, SteeringRefused, TakenOver, put_out_of_drive
 from openpilot.whiskers.steering_only import NOT_BRAKING, SteeringOnly
 from openpilot.whiskers.runs_wide import RunsWide
@@ -150,6 +151,7 @@ class SelfdriveD:
     self.dm_uncertain_alerted = False
     self.route_model = RouteModelFailure()
     self.notices = notices.Notices(self.params)
+    self.angle_ended = AngleEnded()  # WhiskersPilot
     self.attention = Attention(self.CP, self.params)  # WhiskersPilot
     self.runs_wide = RunsWide(self.params)  # WhiskersPilot
     self.brake_pause = BrakePause(self.CP)  # WhiskersPilot: Keep Steering After Braking
@@ -278,6 +280,7 @@ class SelfdriveD:
       if put_out_of_drive(CS, self.brake_pause.paused and self.enabled):  # WhiskersPilot: ends as with Cancel, without the alarm for the wrong gear
         car_events = [e for e in car_events if e.name not in ("wrongGear", "reverseGear")]
         self.events.add(EventName.pedalPressed)
+      car_events = self.angle_ended.update(car_events, CS, self.sm, self.enabled)  # WhiskersPilot: torque may have taken over at once
       self.events.add_from_msg(car_events)
 
       if self.CP.notCar:
@@ -602,6 +605,7 @@ class SelfdriveD:
     # WhiskersPilot: a tight turn, a stop ahead, rain and so on. These only tell the driver
     notice = self.notices.update(self.sm, CS, ET.WARNING in self.state_machine.current_alert_types, self.AM.current_alert.alert_type, self.is_metric)
     only_steering = self.steering_only.update(self.brake_pause.paused and self.enabled, CS, self.sm)
+    notice = self.angle_ended.notice() or notice
     if notice is not None:
       alerts.append(notice)
     if only_steering is not None and (notice is None or only_steering in NOT_BRAKING.values()):  # that nothing brakes comes before everything it could say

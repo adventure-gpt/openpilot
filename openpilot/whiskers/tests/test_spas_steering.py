@@ -81,6 +81,7 @@ class Car:
     self.motor = math.inf              # degrees per second, the most that the power steering's motor does
     self.without = 0                   # steps in which nothing steered although openpilot wanted to
     self.paused = False
+    self.stop = None                   # m to where the car will stand, in its last meters
     self.speed = v
     self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, aEgo=0.0, brakePressed=False, gasPressed=False, steeringPressed=False, canValid=True,
                               steerFaultTemporary=False, steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0)
@@ -149,7 +150,7 @@ class Car:
       self.at += self.cs.vEgo * 0.01
       self.cc.actuators.curvature = self.road(self.at + 0.2 * self.cs.vEgo)
       model = plan(self.road, self.at, self.cs.vEgo) if self.t // 10000 % 5 == 0 else None
-    for m in self.spas.update(self.cs, self.cc, self.vp, can, taken, self.paused, model):
+    for m in self.spas.update(self.cs, self.cc, self.vp, can, taken, self.paused, model, self.stop):
       passed = self.panda.safety_tx_hook(libsafety_py.make_CANPacket(m.address, m.src, m.dat))
       self.echo.append((m.address, m.dat, 128 if passed else 192))
       if m.address == 0x366:
@@ -595,6 +596,86 @@ class TestSpasSteering(OpenpilotTestCase):
     assert not car.spas.take_over
     car.run(0.3)
     assert car.spas.take_over and "noTorque" in car.happened()
+
+  def stopping(self, curvature, known=True, after=0.0, v=3.2):
+    """From 5 m before a stop on at v: the path's curvature there, by m left. Returns the car, standing, and the wheel's angles on the way"""
+    car = Car().begin(v)
+    car.cc.actuators.curvature = after
+    car.run(2)
+    left, angles = 5.0, []
+    while car.cs.vEgo > 0.05:
+      car.cs.vEgo = max(math.sqrt(2 * v ** 2 / 10 * max(left, 0.0)), 0.04)
+      left -= car.cs.vEgo * 0.01
+      car.cc.latActive = car.cs.vEgo > 0.3  # as controlsd
+      car.cc.actuators.curvature = curvature(left)
+      car.stop = left if known else None
+      car.step()
+      angles.append(car.angle)
+    return car, angles
+
+  def test_the_wheel_is_held_in_the_last_meters_of_a_stop(self):
+    """0000004a, 5:24: the path went to 0.016 1/m to the left and back, and the wheel with it, from 3 to 42 degrees"""
+    for most in (0.016, -0.016):
+      def drifts(left, most=most):
+        return most * max(0.0, min(1.0, (4.5 - left) / 1.5))
+      car, angles = self.stopping(drifts)
+      assert max(angles) - min(angles) < 1.5, (min(angles), max(angles))
+      assert car.spas.state == "steer" and car.happened().count("holds") == 1 and not car.refused and not car.spas.dropped and not car.spas.cannot_follow
+      car, angles = self.stopping(drifts, known=False)
+      assert max(angles) - min(angles) > 30  # with a turn known, and until home28
+
+  def test_held_as_it_was_in_a_bend(self):
+    car, angles = self.stopping(lambda left: 0.01 if left > 4 else 0.0, after=0.01)
+    assert abs(angles[0]) > 20 and max(angles) - min(angles) < 3 and car.spas.state == "steer"
+
+  def test_not_held_where_the_bend_goes_on_to_the_line(self):
+    """or the car would stand half a meter beside it"""
+    car, angles = self.stopping(lambda left: 0.06 if left < 4.8 else 0.0)
+    assert min(angles) < -90 and car.spas.let_go and car.spas.held is None and not car.refused
+
+  def test_the_path_counts_again_softly_when_there_is_no_stop_any_more(self):
+    """The light turns green 2 m before the line"""
+    car = Car().begin(3.0)
+    car.run(2)
+    car.stop, car.cc.actuators.curvature = 4.0, -0.016
+    car.run(0.5)
+    assert abs(car.angle) < 1.5
+    car.stop, before, fastest = None, car.angle, 0.0
+    for _ in range(200):
+      car.step()
+      fastest, before = max(fastest, abs(car.angle - before)), car.angle
+    assert car.angle > 30 and fastest < 2.5 and car.spas.held is None and car.spas.state == "steer" and not car.refused
+
+  def test_hand_and_brake_end_it_there_too(self):
+    for change in ("hand", "brake"):
+      car = Car().begin(3.0)
+      car.run(2)
+      car.stop = 3.0
+      car.run(0.2)
+      assert car.spas.held is not None
+      if change == "hand":
+        car.grab()
+      else:
+        car.cs.brakePressed, car.cc.enabled, car.cc.latActive = True, False, False
+      car.step()
+      assert car.spas.state == "cancel" and car.sent[-1][1] == 7, change
+
+  def test_away_from_the_stop_as_before(self):
+    """It held the wheel until the car stood, then the driver pulls away into a turn"""
+    ways = []
+    for known in (True, False):
+      car, _ = self.stopping(lambda left: 0.0, known)
+      car.cs.vEgo = 0.0
+      car.run(2)
+      car.stop, start = None, car.angle
+      car.cc.actuators.curvature = 0.05
+      for i in range(250):
+        car.cs.vEgo = min(i * 0.012, 2.2)
+        car.cc.latActive = car.cs.vEgo > 0.3
+        car.step()
+      ways.append(car.angle)
+      assert car.spas.state == "steer" and car.angle < start - 60
+    assert abs(ways[0] - ways[1]) < 1, ways
 
   def test_a_refused_handshake_is_short(self):
     for eps in (Eps(never=True), Eps(most=2.0)):

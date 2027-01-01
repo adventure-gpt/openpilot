@@ -49,6 +49,8 @@ It also begins with the wheel already turned far, as long as the car takes less 
 While it steers, the torque sensor swings 10 times a second, by up to 446 to both sides, and 150 count as a hand: on its first drive both pauses "by a hand"
 were that. A hand pushes to one side, so see_hand() takes the mean over one such swing, 80 at most on that drive.
 
+In the last meters of a stop the wheel is held where it is, unless a turn is known (last_meters.py) or that would put the car HELD_OFF beside the path.
+
 However it begins, what is between the wheel and the path then goes away softly.
 
 It begins with a foot on the gas as without one, also when the driver pulls away from a stop (Bryan, 2026-12-31). Torque steers until the handshake begins.
@@ -153,6 +155,7 @@ WALKING_GROWS = 200.0                # at walking pace the car hardly moves side
 RESUME_ACCEL = 2.5                   # m/s^2 sideways, as the wheel is. panda refuses angles a little above that
 RESUME_OVER = 10.0                   # degrees that the wheel may be turned further than the path
 TORQUE_HOLDS = 0.6                   # of what torque can do: it finishes such a bend after a hand
+HELD_OFF = 0.4                       # m beside the path where it stands, if the wheel is held in the last meters of a stop. His own stops: 0.1
 PARAMETERS_KEPT = round(1.0 / DT_CTRL)  # while it steers
 CENTERED = 15.0                      # degrees at the wheel: the turn hasn't begun, or is over
 STRAIGHT_ANGLE = 25.0                # degrees of the wheel, a bend of 90 m: for walking pace, where even a tight turn takes little sideways
@@ -214,6 +217,8 @@ class SpasSteering:
     self.off_path = 0                # steps
     self.wheel: deque[float] = deque(maxlen=COMES_FOR + 1)  # degrees, the last 0.1 s
     self.gap: float | None = None    # degrees from the path to where the hand left the wheel, and less and less of them
+    self.held: float | None = None   # degrees, in the last meters of a stop
+    self.let_go = False              # not at this stop any more
     self.wheel_accel = 0.0           # m/s^2 sideways, as the wheel is
     self.motor: float | None = motor  # degrees per second that the power steering's motor does, as last seen
     self.fastest, self.pulls = 0.0, 0  # of this pull, and its steps
@@ -480,6 +485,23 @@ class SpasSteering:
     share = between(self.motor or SHOWN_RATE, SLOW_MOTOR, QUICK_MOTOR, SLOW_EARLY, EARLY)
     return side * max(0.0, abs(target) - share * max(0.0, early))
 
+  def hold(self, CS, target: float, curvature: float, vp, stop: float | None) -> float:
+    """target, or in the last meters of a stop the angle that the wheel was asked for when they began. stop: m, None if there is none or a turn is known"""
+    if stop is None or self.state != "steer" or self.let_go:
+      if self.held is not None:
+        self.soft, self.gap = 0, None  # back to the path softly
+      self.held = None
+      self.let_go = self.let_go and stop is not None
+      return target
+    if self.held is None:
+      self.held = self.command
+      self.note("holds", CS, stop=round(stop, 1))
+    held = -self.VM.calc_curvature(math.radians(self.held - vp.angleOffsetDeg), CS.vEgo, vp.roll)
+    if abs(curvature - held) * stop ** 2 / 2 > HELD_OFF:  # a bend right up to the line
+      self.let_go = True
+      return self.hold(CS, target, curvature, vp, stop)
+    return self.held
+
   def see_path(self, model) -> None:
     """The angles of the model's path from NOW to AHEAD"""
     t, v = list(model.orientationRate.t), list(model.velocity.x)
@@ -520,11 +542,11 @@ class SpasSteering:
   def give_back(self, CS) -> None:
     CS.steeringTorque = self.sensor
 
-  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False, model=None) -> list[CanData]:
+  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False, model=None, stop: float | None = None) -> list[CanData]:
     """See steer(). After any error in it: let go, and torque steers for the rest of the drive"""
     if not self.broken:
       try:
-        return self.steer(CS, CC, vp, can, torque_taken, paused, model)
+        return self.steer(CS, CC, vp, can, torque_taken, paused, model, stop)
       except Exception:
         cloudlog.exception("spas steering failed")
         self.warn = WARN if self.state == "steer" and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE else 0
@@ -538,10 +560,10 @@ class SpasSteering:
       self.state = "off"
     return [spas11(7, CS.steeringAngleDeg, self.alive)] if self.state == "cancel" and self.broken % 2 else []
 
-  def steer(self, CS, CC, vp, can, torque_taken: bool, paused: bool, model) -> list[CanData]:
+  def steer(self, CS, CC, vp, can, torque_taken: bool, paused: bool, model, stop: float | None = None) -> list[CanData]:
     """Every 10 ms. CS: carState, CC: carControl, vp: vehicleParameters or None if it isn't valid, can: (address, data, bus) of this step,
     torque_taken: CF_Mdps_ToiActive, paused: only the steering is on, after braking. panda takes no angle then. model: modelV2 when there is a new one.
-    Returns what to send"""
+    stop: m to where the car will stand, None if that is far or a turn is known, see last_meters.py. Returns what to send"""
     self.frame += 1
     self.read(can)
     self.wait = max(0, self.wait - 1)
@@ -580,12 +602,13 @@ class SpasSteering:
     want = may_steer and healthy and no_hand and not CS.brakePressed and CS.vEgo < self.max_speed
     target = wanted_angle = self.command
     if slow:
-      self.gap = None                # the wheel is held where it is, and the path counts again from there
+      self.gap = self.held = None    # the wheel is held where it is, and the path counts again from there
     if vp is not None and not slow:
       wanted_angle = self.path(CS, CC.actuators.curvature, vp)
       soon = max(CS.vEgoRaw + SOON * max(0.0, min(MAX_ACCEL, CS.aEgo)), 1.0)
       most = max(FAST_ANGLE, min(most_angle(soon), get_max_angle_vm(soon, self.VM_limits, LIMITS)))
       target = max(-most, min(most, self.back_in_time(wanted_angle, min(self.rate(CS), self.motor or SHOWN_RATE))))
+      target = self.hold(CS, target, CC.actuators.curvature, vp, stop)
     is_straight = abs(CS.steeringAngleDeg - target) < min(5.0, self.may_be_behind(CS, self.VM_limits)) and \
                   abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT
     self.straight = self.straight + 1 if is_straight else 0
@@ -626,7 +649,7 @@ class SpasSteering:
                 abs(target - CS.steeringAngleDeg) < self.may_be_behind(CS, self.VM_limits)
     if steered and self.state != "steer" and may_steer and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE and not unnoticed:
       self.warn = WARN               # any end but the driver's
-    off_path = self.state == "steer" and not slow and CS.vEgo > WARN_ABOVE and self.gap is None and \
+    off_path = self.state == "steer" and not slow and self.held is None and CS.vEgo > WARN_ABOVE and self.gap is None and \
                abs(wanted_angle - CS.steeringAngleDeg) > OFF_PATH * self.may_be_behind(CS, self.VM_limits)
     self.off_path = self.off_path + 1 if off_path else 0
     if self.off_path == OFF_PATH_FOR + 1:

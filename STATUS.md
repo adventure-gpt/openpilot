@@ -7,6 +7,20 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Angle steering: a quiet text when torque takes over at once, and a still wheel before a stop (home29), never driven
+
+From drive 0000004a (2027-01-01). No panda change.
+
+* At 3:20.9 the power steering ended angle steering with a fault of 0.05 s, on a straight road at 29 mph. Torque steered 0.09 s after the fault began, but "TAKE CONTROL
+  IMMEDIATELY" was on the screen for 2 s. That alert now waits for 0.25 s (`openpilot/whiskers/angle_ended.py`). If the car says by then that it takes torque, the text is
+  "Usual Steering Took Over", without a sound. If not, it is the old alert. In a bend, or with one within a second, without angle steering before, or a second time within 10 s it
+  comes at once, as before.
+* At 5:24 the wheel turned to 42 degrees by itself in the last 5 m before a stop sign. Angle steering now holds the wheel in the last 7 m before a stop sign or a light
+  (`last_meters.py`, `WhiskersSpasHoldAtStop`, Driving, "Hold the Wheel at a Stop", on by default). Not with the turn signal on, not where the route turns, and not where holding
+  it would put the car 0.4 m beside the path. Not behind a car.
+
+That the power steering ends angle steering by itself is not solved here.
+
 ## Angle steering with all of the wheel's range in slow corners (home28), never driven
 
 Asked for by Bryan, 2026-12-31: as much of the wheel as tight turns need at low speed, also from a stop, and the protection at higher speeds stays.

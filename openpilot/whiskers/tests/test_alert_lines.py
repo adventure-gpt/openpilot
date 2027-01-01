@@ -7,6 +7,7 @@ import pyray as rl
 from openpilot.cereal import log
 from openpilot.selfdrive.ui.onroad import alert_renderer as ar
 from openpilot.selfdrive.ui.whiskers import large_text
+from openpilot.whiskers.angle_ended import quiet_alert
 from openpilot.whiskers.steering_only import SteeringOnly
 from openpilot.whiskers.tight_turn import press_gas
 from openpilot.whiskers.turn_taken import TurnTaken
@@ -32,7 +33,7 @@ class TestSmallAlerts(unittest.TestCase):
     return box, drawn
 
   def test_both_lines(self):
-    alerts = [*SteeringOnly().alerts.values(), TurnTaken().heard, TurnTaken().silent, press_gas(-1), press_gas(1)]
+    alerts = [*SteeringOnly().alerts.values(), TurnTaken().heard, TurnTaken().silent, quiet_alert(), press_gas(-1), press_gas(1)]
     for alert in alerts:
       self.assertTrue(alert.alert_text_2)
       for width in (2100, 1100):
