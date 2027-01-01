@@ -251,6 +251,10 @@ right: by 9 cm to each side in the median, with a period of 3 to 8 s, and by 8 c
 - **On a recorded drive the sign camera's own network has an advantage: it was trained with that drive.** Take one that wasn't, with `--sign-network`.
 - **The sign camera's network measures small drawn signs too tall:** 1.5 times at 130 m, 1.1 at 90 m, right from 70 m. So it first puts a drawn sign too near. Whether
   it does that with real ones isn't measured. For the code that decides use `--model perfect --sign-network perfect`.
+- **The same with the drawn traffic light: a red one that only the camera knows is run at 35 mph and more, and that says little about the car.** The network has it as red from
+  200 m, but measures it 1.2 to 1.5 times too tall until 85 m and right from near. So it seems to grow too slowly, its size isn't certain until 41 to 77 m before the line, and
+  nothing stops for it before that. On the recorded drives lights came out at 0.92 to 0.98 of their height from 100 to 200 m in the median, and none of 12 was told late for that
+  reason (2027-01-01). A plate behind the drawn light doesn't cure it. Use "red light known to the map", as nearly every light on our roads is, or `--sign-network perfect`.
 - **Drawn cars are seen, but not as real ones are.** Their distance comes out 5 to 19% too far, and on a recorded road one that stands is recognized as standing
   15 m later than a real one. So a crash here is a warning, and a narrow pass isn't proof.
 - **On drawn roads the route model weaves more than on real ones.** Started 40 cm beside the middle, from 50 mph up it goes on swinging by 0.3 to 0.6 m to each side,
