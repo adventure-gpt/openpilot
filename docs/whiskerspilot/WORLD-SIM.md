@@ -24,6 +24,12 @@ gh run download <run> -R adventure-gpt/openpilot -D results && python -m openpil
 
 The second line drives **another branch's software** with this simulator, for a before and after. The tests of that run are that branch's too, so `-f tests=test_seen_stops` names one of its own. A suite takes GitHub about three minutes once it is built.
 
+**The run goes red on what is new.** After `worldsim=suite`, the job *worldsim against the known failures* holds all 29 scenes against
+`openpilot/tools/whiskers/worldsim/baseline.json`: a scene that passed and no longer does, a new scene that fails, a known failure that hits harder, comes closer, stands longer
+or fails in a new way, and a scene that didn't run. The known failures are accepted for now, not fine. When one is mended, or a change is meant, read what changed and then
+make the baseline anew from the downloaded results: `python openpilot/tools/whiskers/worldsim/guard.py results --write "run, version, date"`. Only `worldsim=suite` is judged:
+`run`, `sweep`, and a suite with options or of your own have other scenes.
+
 ## What is real and what isn't
 
 | Part | What it is |

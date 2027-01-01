@@ -1,0 +1,107 @@
+{
+  "_comment": "WhiskersSim's suite as it is known to do, for guard.py. 'known' are failures that are accepted for now, not ones that are fine. Make it anew with guard.py --write, only after reading what changed and why.",
+  "made_from": "whiskers-ci run 53133057767, 1106c486e (home31-stops), 2027-01-01",
+  "scenes": [
+    "curves 45 mph",
+    "cut-in close and slower",
+    "cut-in from the left",
+    "cut-out reveals a stopped car",
+    "cyclist at the edge",
+    "cyclist at the edge, traffic",
+    "gentle curves",
+    "green light",
+    "lane change left",
+    "lead brakes hard",
+    "lead brakes to a stop",
+    "light turns green",
+    "oncoming car over the line",
+    "open road",
+    "person crosses",
+    "person walks at the edge",
+    "person walks at the edge, traffic",
+    "red light",
+    "sharp left curve",
+    "slow car 55 mph",
+    "starts at the line",
+    "stop sign",
+    "stop sign known to the map",
+    "stopped car 35 mph",
+    "stopped car 45 mph",
+    "stopped car 55 mph",
+    "stopped car half in the lane",
+    "stopped car half in the lane, traffic",
+    "stopped truck 45 mph"
+  ],
+  "known": {
+    "cyclist at the edge": {
+      "why": "passed cyclist 80 with 0.5 m to spare at 28 mph",
+      "fails": [
+        "passed cyclist # with # m to spare at # mph"
+      ],
+      "numbers": {
+        "beside_m": 0.53
+      }
+    },
+    "cyclist at the edge, traffic": {
+      "why": "passed cyclist 80 with 0.4 m to spare at 28 mph",
+      "fails": [
+        "passed cyclist # with # m to spare at # mph"
+      ],
+      "numbers": {
+        "beside_m": 0.4
+      }
+    },
+    "light turns green": {
+      "why": "still stands 16 s after the light turned green",
+      "fails": [
+        "still stands # s after the light turned green"
+      ],
+      "numbers": {
+        "stands_s": 16.0
+      }
+    },
+    "person crosses": {
+      "why": "hit person 75 at 30 mph; with this car's usual braking nothing could have prevented it; the driving model never saw it",
+      "fails": [
+        "hit person # at # mph"
+      ],
+      "numbers": {
+        "hit_mph": 30.1
+      }
+    },
+    "person walks at the edge": {
+      "why": "passed person 90 with 0.4 m to spare at 37 mph",
+      "fails": [
+        "passed person # with # m to spare at # mph"
+      ],
+      "numbers": {
+        "beside_m": 0.42
+      }
+    },
+    "person walks at the edge, traffic": {
+      "why": "passed person 90 with 0.3 m to spare at 37 mph",
+      "fails": [
+        "passed person # with # m to spare at # mph"
+      ],
+      "numbers": {
+        "beside_m": 0.27
+      }
+    },
+    "stop sign": {
+      "why": "ran the stop sign at 34 mph",
+      "fails": [
+        "ran the stop sign at # mph"
+      ],
+      "numbers": {}
+    },
+    "stopped car 55 mph": {
+      "why": "hit suv 170 at 18 mph; braking fully by 2.8 s would have prevented it, it did from 3.5 s",
+      "fails": [
+        "hit suv # at # mph"
+      ],
+      "numbers": {
+        "hit_mph": 18.2
+      }
+    }
+  }
+}
