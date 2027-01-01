@@ -232,9 +232,9 @@ class Car:
       # Use CarState w/ buttons from the step selfdrived enables on
       self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
 
-    if self.sweep is not None and self.v_cruise_helper.v_cruise_initialized:  # WhiskersPilot: 5 mph at most when engaged slowly
+    if self.sweep is not None:  # WhiskersPilot: 5 mph at most when engaged slowly. Every step, it has to see the one before the engagement too
       kph = self.sweep.set_speed(self.v_cruise_helper.v_cruise_kph, CS, self.sm['carControl'].enabled)
-      if kph != self.v_cruise_helper.v_cruise_kph:
+      if self.v_cruise_helper.v_cruise_initialized and kph != self.v_cruise_helper.v_cruise_kph:
         self.v_cruise_helper.v_cruise_kph = self.v_cruise_helper.v_cruise_cluster_kph = kph
 
     # TODO: mirror the carState.cruiseState struct?

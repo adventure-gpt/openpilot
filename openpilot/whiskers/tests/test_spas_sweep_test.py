@@ -241,7 +241,11 @@ class TestSweep(OpenpilotTestCase):
     assert test is not None
     car.spas = test
     car.engage().run(1).press().run(5).brake().run(0.5)
-    result = Params().get(SWEEP_RESULT)
+    for _ in range(100):               # written in the background
+      result = Params().get(SWEEP_RESULT) or {"tests": [{}]}
+      if "ended" in result["tests"][0]:
+        break
+      time.sleep(0.02)
     assert result["tests"][0]["reachedLock"] and len(result["tests"][0]["samples"]) > 50
 
 
