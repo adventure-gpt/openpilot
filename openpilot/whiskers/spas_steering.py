@@ -41,8 +41,11 @@ wheel more than 200 degrees, it begins to straighten it as early as the model's 
 However it begins, what is between the wheel and the path then goes away softly.
 
 Torque can't be there already when angle steering ends in a bend by itself: panda never lets both through, and torque rises from 0 by 3 or 4 of 384 every 10 ms.
-So what would end it without need is kept away (vehicleParameters may be missing for a second), the 7 goes out in the same step, torque begins in the next one
-if the power steering has already left, and the driver is told at once. too_tight.py warns of a bend that torque won't be able to finish, before it begins.
+So what would end it without need is kept away (vehicleParameters may be missing for a second), the 7 goes out in the same step, and the driver is told at once.
+When the power steering itself has let go (it says 7 then, 2026-12-31), torque goes out right behind that 7, and its first message may already hold
+most of what the bend needs (WhiskersSpasTorqueBegins, panda's hyundai_torque_begins). From there on it rises as slowly as always. If panda refuses, it begins at 0.
+How this power steering takes such a first message is not known: it has taken up to 384 at once after the pauses of two messages above 90 degrees, without a fault.
+ too_tight.py warns of a bend that torque won't be able to finish, before it begins.
 
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
@@ -61,8 +64,9 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers.path_load import path_load
 
 ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "WhiskersSpasResult"
+TORQUE_BEGINS = "WhiskersSpasTorqueBegins"
 
-SPAS11, MDPS11, EMS_366 = 0x390, 0x381, 0x366
+SPAS11, MDPS11, EMS_366, LKAS11 = 0x390, 0x381, 0x366, 0x340
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
 
 MAX_ANGLE = 200.0                    # degrees at the wheel, a bend of 12 m. The lock is at about 474, but from there it doesn't come back in time
@@ -81,7 +85,9 @@ FIRST = ((0, (2, 3, 4, 5)), (3, (3,)), (4, (4,)), (5, (5,)))
 AGAIN = ((3, (3,)), (4, (4,)), (5, (5,)))  # from 7
 FAILED = ((2, (2,)), (3, (3,)), (4, (4,)), (5, (5,)))  # from 6 and 8, as the fork
 STEP_MIN, ASK_MAX = round(0.03 / DT_CTRL), round(0.3 / DT_CTRL)  # the whole handshake took 0.16 s on the car. Nothing steers meanwhile
-LEFT = round(0.04 / DT_CTRL)         # out of state 5 for longer than that: it doesn't steer any more
+LEFT = round(0.04 / DT_CTRL)         # out of state 5 for longer than that: it doesn't steer any more. At 7 it has let go, that counts at once
+BEGIN_TORQUE = 0.75 * 384 / 2.96     # of 384, per m/s^2 sideways that the wheel was held at. panda: 0.85
+BEGIN_MAX = 280                      # panda: 300
 CANCEL_MIN, CANCEL_MAX = round(0.1 / DT_CTRL), round(1.0 / DT_CTRL)
 MAX_BEHIND = 20.0                    # degrees between the angle asked for and the wheel's, for 0.3 s. With speed less: what 0.5 m/s^2 sideways takes
 MIN_BEHIND = 3.0
@@ -153,12 +159,15 @@ def create(CP, params):
     return None
   cloudlog.event("spas steering on")
   return SpasSteering(CP, lambda result: params.put(RESULT, result), bool(params.get(ONLY_TIGHT, return_default=True)),
-                      bool((params.get(RESULT) or {}).get("againWorks")))
+                      bool((params.get(RESULT) or {}).get("againWorks")), bool(params.get(TORQUE_BEGINS, return_default=True)))
 
 
 class SpasSteering:
-  def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False):
+  def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False, torque_begins=True):
     self.save = save
+    self.begins = torque_begins
+    self.torque_begins = 0           # of 384, with its side: what torque may begin with in this step, the one in which the power steering has let go
+    self.torque_refused = False      # by panda, a step or two ago: it has to begin at 0
     self.again_works = again_works   # whether the last request after a 7 was taken
     self.resume = False              # a hand has paused it
     self.free = 0                    # steps without a hand, not even a light one
@@ -197,7 +206,7 @@ class SpasSteering:
     self.real_speed: bytes | None = None  # the engine computer's message of this step
     self.not_paused = 0
     self.no_torque = self.tell = self.warn = self.asked = 0
-    self.counts = {"sent": 0, "blocked": 0, "fromOthers": 0, "falseSpeeds": 0, "falseSpeedsBlocked": 0}
+    self.counts = {"sent": 0, "blocked": 0, "fromOthers": 0, "falseSpeeds": 0, "falseSpeedsBlocked": 0, "torqueRefused": 0}
     self.events: list[dict] = []
     self.speeds: dict[str, dict] = {}
 
@@ -208,6 +217,8 @@ class SpasSteering:
     self.since_zero += 1
     self.since_begun += 1
     self.real_speed = None
+    self.torque_refused = False
+    self.torque_begins = 0
     for address, dat, src in can:
       if address == MDPS11 and src == 0 and len(dat) == 8:
         v = int.from_bytes(dat, "little")
@@ -221,6 +232,9 @@ class SpasSteering:
       elif address == EMS_366 and src in (SENT, BLOCKED):
         self.counts["falseSpeeds" if src == SENT else "falseSpeedsBlocked"] += 1
         self.since_zero = 0 if src == SENT else self.since_zero
+      elif address == LKAS11 and src == BLOCKED:
+        self.torque_refused = True
+        self.counts["torqueRefused"] += 1
 
   def note(self, what: str, CS) -> None:
     self.events = [*self.events, {"t": round(self.frame * DT_CTRL, 2), "what": what, "mph": round(CS.vEgo * CV.MS_TO_MPH, 1), "stat": self.stat,
@@ -265,6 +279,18 @@ class SpasSteering:
     self.wait = WAIT_AFTER_REFUSED
     self.go("cancel")
 
+  def let_torque_begin(self, CS) -> None:
+    """The power steering has let go in a turn: as much torque as held the wheel, but for a margin. For the side and the size see panda's hyundai_torque_begins"""
+    held = max(min(self.wheel), 0.0) + min(max(self.wheel), 0.0)  # the least of the last 0.1 s
+    accel = self.VM_limits.calc_curvature(math.radians(held), CS.vEgoRaw, 0.0) * CS.vEgoRaw ** 2
+    self.torque_begins = int(max(-BEGIN_MAX, min(BEGIN_MAX, accel * BEGIN_TORQUE))) if self.begins else 0
+
+  def tell_torque(self, controller) -> None:
+    """controller: the car's CarController, before it makes this step's messages"""
+    if self.torque_refused:
+      controller.apply_torque_last = 0  # panda counts from there, and would refuse everything above it
+    controller.torque_begins = self.torque_begins
+
   @staticmethod
   def may_be_behind(CS, VM) -> float:
     v = max(CS.vEgoRaw, 1.0)
@@ -302,7 +328,8 @@ class SpasSteering:
       behind = self.command - CS.steeringAngleDeg
       comes_along = len(self.wheel) > COMES_FOR and (self.wheel[-1] - self.wheel[0]) * math.copysign(1.0, behind) > COMES_ALONG * COMES_FOR * DT_CTRL
       self.behind = self.behind + 1 if abs(behind) > may_be_behind and not comes_along else 0
-      if self.left > LEFT:
+      if self.left > LEFT or self.stat == 7:
+        self.let_torque_begin(CS)
         self.said_no("epsLeft", CS)
       elif self.behind > BEHIND:
         self.said_no("notFollowing", CS)
@@ -337,8 +364,9 @@ class SpasSteering:
 
   @property
   def owns(self) -> bool:
-    """Whether the usual torque has to stay away. panda refuses both together, and for the time of one message after the last state 5"""
-    return self.state in ("ask", "steer") or (self.state == "cancel" and self.since < (3 if self.stat == 5 else 1))
+    """Whether the usual torque has to stay away. panda refuses both together, and for the time of one message after the last state 5.
+    When the power steering has let go by itself, torque goes out right behind the 7 (card)"""
+    return self.state in ("ask", "steer") or (self.state == "cancel" and self.since < (3 if self.stat == 5 else 0 if self.torque_begins else 1))
 
   @property
   def by_angle(self) -> bool:
@@ -416,6 +444,7 @@ class SpasSteering:
         self.warn = WARN if self.state == "steer" and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE else 0
         self.tell = 0
         self.state, self.since = "cancel" if self.used else "off", 0
+    self.torque_begins, self.torque_refused = 0, False
     self.broken += 1
     self.warn = max(0, self.warn - 1)
     self.since += 1

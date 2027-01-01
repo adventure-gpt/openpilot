@@ -281,9 +281,9 @@ class SonataCar:
     self.angle_run = self.angle_run + 1 if self.spas_state == 5 else 0
     self.angle_frames += self.spas_state == 5
     if self.spas_state == 5 and (not self.hears_zero or (self.takes_angles == "drops" and self.angle_run > 300)):
-      self.spas_state = 3
+      self.spas_state = 7  # as on 2026-12-31
     if self.spas_state == 5 and self.takes_angles == "fails" and abs(self.spas_angle) > 30:
-      self.spas_state, self.takes_angles = 3, "failed"
+      self.spas_state, self.takes_angles = 7, "failed"
     request = self.accel_request if now - self.scc_at < 0.2 else 0.0
     self.accel_limited += min(max(request - self.accel_limited, -BRAKE_JERK * 0.01), 3.0 * 0.01)
     self.requests.append(self.accel_limited)

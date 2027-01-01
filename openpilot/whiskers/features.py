@@ -246,6 +246,12 @@ FEATURES: tuple[Feature, ...] = (
     "angle, the usual steering goes on. If the car ever shows a steering fault, turn it off."),
     default=True, next_drive=True, parked=True),
 
+  Feature("WhiskersSpasTorqueBegins", Place.DRIVING, tr_noop("Hold the Turn If Angle Steering Stops"), tr_noop(
+    "Only with \"Steer by Angle at Low Speed\". If the power steering lets go of the angle by itself in the middle of a turn, the usual steering takes " +
+    "over with most of the force the turn needs, instead of building it up from nothing for almost a second, in which the car would run wide. The panda " +
+    "allows that once, and never more than held the wheel a moment before. Still take the wheel when you are told to."),
+    default=True, next_drive=True, parked=True),
+
   # *** Alerts ***
   Feature("WhiskersRunsWide", Place.ALERTS, tr_noop("Take Control Only When Needed"), tr_noop(
     "In a bend that takes all the steering has, \"Take Control\" only comes when the car is about to cross the line on the outside or to leave its path, not " +

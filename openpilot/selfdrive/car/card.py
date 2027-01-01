@@ -295,8 +295,10 @@ class Car:
           CC = CC.as_builder()
           CC.latActive, CC.actuators.torque = False, 0.0
           CC = CC.as_reader()
+        self.spas.tell_torque(self.CI.CC)
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos)
-      can_sends = [*can_sends, *spas_sends]
+      # WhiskersPilot: panda takes torque only behind the 7 that ends the angle, and the angle only behind the last torque
+      can_sends = [*can_sends, *spas_sends] if self.spas is None or self.spas.owns else [*spas_sends, *can_sends]
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 
       self.CC_prev = CC
