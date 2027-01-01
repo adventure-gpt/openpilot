@@ -1,12 +1,16 @@
-"""Says before a turn that the usual steering torque can't finish it, when it won't be steered by angle (WhiskersPilot): WhiskersTooTight, for selfdrived.
+"""Says before a turn that the steering can't finish it (WhiskersPilot): WhiskersTooTight, for selfdrived.
 
-spas_steering.py steers tight turns by angle, which has no such limit. But it may be off, refused by the power steering, above its speed, or a hand or a fault
-has ended it in the turn. Then torque has to do it. openpilot's "Take Control" comes when the motor already gives all it has and the car is running wide. This
-looks at the next 4 s of the driving model's path instead. TightTurnWarning in tight_turn.py does it by the map, but only on a route.
+spas_steering.py steers tight turns by angle, up to 200 degrees at the wheel. Corners at 5 to 10 mph take up to 400. The model's path shows them less tight than
+they are, so 150 in it is enough to speak: of 110 recorded turns over 200 degrees it had shown that in 109, 1 s before in half of them. In 303 minutes with the
+steering on it would have spoken 25 times, 17 of them where over 150 were needed. It also speaks when the wheel isn't where the path wants it (angleOffPath).
 
-The limits come from 118 recorded minutes with the steering on. Of 12 turns that took over 0.8 of what torque can do, 10 were over it in the path before, 9 of
-them by 1.4 s or more. If torque had steered everywhere it would have spoken 30 times, 19 of them where over 0.7 was needed. Above 38 mph, where torque always
-steers, 0.8 came six times and was never needed, 0.9 once.
+Angle steering may also be off, refused by the power steering, above its speed, or a hand or a fault has ended it in the turn. Then torque has to do it.
+openpilot's "Take Control" comes when the motor already gives all it has and the car is running wide. This looks at the next 4 s of the driving model's path
+instead. TightTurnWarning in tight_turn.py does it by the map, but only on a route.
+
+The limits for torque come from 118 recorded minutes with the steering on. Of 12 turns that took over 0.8 of what torque can do, 10 were over it in the path
+before, 9 of them by 1.4 s or more. If torque had steered everywhere it would have spoken 30 times, 19 of them where over 0.7 was needed. Above 38 mph, where
+torque always steers, 0.8 came six times and was never needed, 0.9 once.
 
 It says something and changes nothing about the driving.
 """
@@ -20,11 +24,13 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.selfdrived.events import ET, Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
-from openpilot.whiskers.path_load import path_load
+from openpilot.whiskers.path_load import path_angle, path_load
 
 ALERT_TYPE = f"whiskersTooTight/{ET.WARNING}"
 TOO_TIGHT, TOO_TIGHT_FAST = 0.8, 0.9  # of what torque can do
 FAST = 17.0              # m/s, 38 mph
+ANGLE_TOO_TIGHT = 150.0  # degrees at the wheel, while it steers by angle
+ANGLE_OVER_BELOW = 100.0
 OVER_BELOW = 0.5         # the turn is over...
 OVER_AFTER = 1.0         # ...after so many s
 SURE = 3                 # of the model's messages in a row, 0.15 s
@@ -42,6 +48,8 @@ class TooTight:
     self.sure = 0                 # of the model's messages
     self.easy = math.inf          # s since the path needed much
     self.by_torque = 0.0          # s that torque steers, without a hand
+    self.angle = 0.0              # degrees at the wheel that the path needs
+    self.angle_sure = 0           # of the model's messages
     self.show = 0.0               # s still to show it
     self.since_chime = math.inf   # s
     self.heard = CHIME_SECONDS    # s of the chime under way
@@ -59,18 +67,24 @@ class TooTight:
     self.easy += DT_CTRL
     known = self.VM is not None and sm.alive['modelV2'] and sm.valid['modelV2']
     by_angle = sm['whiskersCarState'].steersByAngle and sm.alive['whiskersCarState']
-    torque_alone = known and engaged and not by_angle and not CS.steeringPressed and not CS.brakePressed and not CS.standstill
-    self.by_torque = self.by_torque + DT_CTRL if torque_alone else 0.0
+    nobody_else = known and engaged and not CS.steeringPressed and not CS.brakePressed and not CS.standstill
+    self.by_torque = self.by_torque + DT_CTRL if nobody_else and not by_angle else 0.0
+    off_path = by_angle and sm['whiskersCarState'].angleOffPath
     if not known:
-      self.sure = 0
+      self.sure = self.angle_sure = 0
     elif sm.updated['modelV2']:
       self.load = path_load(sm['modelV2'], self.VM, self.capacity)
       self.sure = self.sure + 1 if self.load > (TOO_TIGHT_FAST if CS.vEgo > FAST else TOO_TIGHT) else 0
-      self.easy = 0.0 if self.load > OVER_BELOW else self.easy
-    if self.by_torque < TORQUE_FOR or self.easy > OVER_AFTER:
+      self.angle = path_angle(sm['modelV2'], self.VM)
+      self.angle_sure = self.angle_sure + 1 if self.angle > ANGLE_TOO_TIGHT else 0
+      hard = self.angle > ANGLE_OVER_BELOW if by_angle else self.load > OVER_BELOW
+      self.easy = 0.0 if hard else self.easy
+    if off_path:
+      self.easy = 0.0
+    if not (nobody_else if by_angle else self.by_torque >= TORQUE_FOR) or self.easy > OVER_AFTER:
       self.show = 0.0
       return None
-    if self.sure >= SURE:
+    if off_path or (self.angle_sure if by_angle else self.sure) >= SURE:
       if self.show <= 0.0 and self.since_chime > AGAIN_AFTER:
         self.heard = 0.0
       self.show = SHOW_SECONDS

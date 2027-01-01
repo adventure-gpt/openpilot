@@ -18,3 +18,10 @@ def path_load(model, VM: VehicleModel, capacity: float) -> float:
       angle = math.degrees(VM.get_steer_from_curvature(rate / v, v, 0.0))
       load = max(load, abs(rate * v) / capacity, abs(angle) / FULL_ANGLE)
   return load if math.isfinite(load) else 0.0
+
+
+def path_angle(model, VM: VehicleModel) -> float:
+  """The most degrees at the wheel that the model's path needs in the next LOOK_AHEAD s"""
+  points = zip(model.orientationRate.t, model.orientationRate.z, model.velocity.x, strict=False)
+  angle = max((abs(math.degrees(VM.get_steer_from_curvature(rate / v, v, 0.0))) for t, rate, v in points if t <= LOOK_AHEAD and v >= PLAN_MIN), default=0.0)
+  return angle if math.isfinite(angle) else 0.0

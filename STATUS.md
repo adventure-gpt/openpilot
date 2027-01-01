@@ -7,6 +7,19 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Out of a tight corner in time (home25, HUNT 171), never driven
+
+By angle the wheel came back with at most 100 degrees per second from up to 420, a driver does it with 260 to 500: in corners at 5 to 10 mph home24 turned too far to
+the inside, without a word. Now the wheel is never turned more than 200 degrees by angle, moves with 120 per second (panda: 125, unchanged), begins to come back
+by the model's path, and "Steer This Turn" comes before a corner over that, and whenever the wheel can't be where the path wants it. A motor that is slower than
+that, but follows, no longer ends angle steering in the middle of the corner.
+
+Simulated car on 97 recorded tight turns, the real spas_steering.py and panda's code, over 0.5 m too far to the inside: wheel over 290 degrees 20 of 28 before, 1 now
+(a wheel that the driver threw back with 516 per second, warned). 200 to 290 degrees: 14 of 27 before, none now. All 55 told before the wheel passed 200.
+The price: in corners over 200 degrees the car runs wide if nobody steers, by 2.6 m in the middle of those over 290. **The driver has to steer sharp corners.**
+No closed loop with the driving model has such a corner: on a drawn one of 14 m it speeds up and leaves the road, home24 just the same.
+Assumed, not measured: that the power steering holds an angle while rolling, and 120 degrees per second there. Parked the wheel reached 117 when 100 was asked.
+
 ## Steering by angle up to 41 mph (home19, 2026-12-31), never driven
 
 On by default (`WhiskersSpasSteering`). The Sonata's power steering takes parking steering messages (SPAS11) only while the engine computer's 0x366 says 0 km/h, seen

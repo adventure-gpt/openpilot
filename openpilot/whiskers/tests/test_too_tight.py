@@ -14,7 +14,7 @@ TIMES = [10 * (i / 32) ** 2 for i in range(33)]
 
 
 class Messages(dict):
-  def __init__(self, accel_at, v, by_angle):
+  def __init__(self, accel_at, v, by_angle, off_path=False):
     """accel_at: m/s^2 sideways in so many s"""
     super().__init__()
     model = messaging.new_message("modelV2").modelV2
@@ -22,7 +22,7 @@ class Messages(dict):
     model.orientationRate.z = [accel_at(t) / v for t in TIMES]
     model.velocity.x = [v] * 33
     state = messaging.new_message("whiskersCarState").whiskersCarState
-    state.steersByAngle = by_angle
+    state.steersByAngle, state.angleOffPath = by_angle, off_path
     self["modelV2"], self["whiskersCarState"] = model.as_reader(), state.as_reader()
     self.alive = self.valid = dict.fromkeys(self, True)
     self.updated = dict.fromkeys(self, False)
@@ -38,10 +38,10 @@ class TestTooTight(OpenpilotTestCase):
     self.source.read_settings(Params())
     self.shown = ""
 
-  def drive(self, seconds, accel=lambda t: 0.0, v=10.0, by_angle=False, engaged=True, **car_state):
+  def drive(self, seconds, accel=lambda t: 0.0, v=10.0, by_angle=False, engaged=True, off_path=False, **car_state):
     """[alert or None] for every step"""
     CS = SimpleNamespace(**({"steeringPressed": False, "brakePressed": False, "standstill": False, "vEgo": v} | car_state))
-    sm, seen = Messages(accel, v, by_angle), []
+    sm, seen = Messages(accel, v, by_angle, off_path), []
     for i in range(round(seconds * 100)):
       sm.updated["modelV2"] = i % 5 == 0
       alert = self.source.update(sm, CS, engaged, self.shown, False)
@@ -66,6 +66,21 @@ class TestTooTight(OpenpilotTestCase):
     tight = lambda t: 4.0  # noqa: E731
     for state in ({"by_angle": True}, {"engaged": False}, {"steeringPressed": True}, {"brakePressed": True}, {"standstill": True}):
       assert not any(self.drive(3, tight, **state)), state
+
+  def test_a_corner_that_is_too_tight_by_angle_too(self):
+    assert not any(self.drive(3, lambda t: 1.2, v=5.0, by_angle=True))      # 120 degrees
+    self.drive(3, by_angle=True)
+    seen = self.drive(3, lambda t: 2.0 if t > 2 else 0.0, v=5.0, by_angle=True)  # 200
+    first = next(i for i, a in enumerate(seen) if a is not None)
+    assert first < 25 and all(seen[first:]) and 25 <= sum(a.audible_alert != AudibleAlert.none for a in seen[first:]) <= 35
+    for state in ({"engaged": False}, {"steeringPressed": True}, {"brakePressed": True}, {"standstill": True}):
+      assert not any(self.drive(3, lambda t: 2.0, v=5.0, by_angle=True, **state)), state
+
+  def test_a_wheel_that_cannot_be_where_the_path_is(self):
+    self.drive(6, by_angle=True)
+    assert all(self.drive(1, by_angle=True, off_path=True)[1:])
+    assert self.drive(4, by_angle=True)[-1] is None
+    assert not any(self.drive(1, off_path=True))                            # torque steers: its own limits count
 
   def test_when_a_hand_leaves_it_to_torque_in_the_turn(self):
     tight = lambda t: 4.0  # noqa: E731

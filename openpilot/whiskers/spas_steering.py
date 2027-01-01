@@ -33,6 +33,11 @@ steering and the time that torque takes to come back. Not while the wheel is tur
 straightens it. Brake and Cancel end it, and nothing is resumed after them. If torque
 can hold the rest of the bend, it finishes it, because nothing steers during the handshake.
 
+The wheel only comes back at 120 degrees per second by angle, in corners at 5 to 10 mph a driver does it with 260 to 500. With up to 420 degrees at the wheel
+and 100 per second (home24) the car turned up to 34 m too far to the inside in 20 of 28 recorded corners, in a simulation, without a word. So it never turns the
+wheel more than 200 degrees, it begins to straighten it as early as the model's path needs, and it tells the driver to steer, before a tighter corner
+(too_tight.py) and whenever the wheel can't be where the path wants it. In such a corner the car runs wide without the driver, as with torque, only less.
+
 However it begins, what is between the wheel and the path then goes away softly.
 
 Torque can't be there already when angle steering ends in a bend by itself: panda never lets both through, and torque rises from 0 by 3 or 4 of 384 every 10 ms.
@@ -43,6 +48,7 @@ panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed 
 What happened, by speed: WhiskersSpasResult.
 """
 import math
+from collections import deque
 from types import SimpleNamespace
 
 from opendbc.car import DT_CTRL
@@ -59,8 +65,17 @@ ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "Whisk
 SPAS11, MDPS11, EMS_366 = 0x390, 0x381, 0x366
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
 
-MAX_ANGLE = 420.0                    # degrees, the lock is at about 474
-LIMITS = SimpleNamespace(ANGLE_LIMITS=AngleSteeringLimitsVM(MAX_ANGLE, MAX_ANGLE_RATE=2.0), STEER_STEP=2)  # 100 degrees per second, as tried on the car
+MAX_ANGLE = 200.0                    # degrees at the wheel, a bend of 12 m. The lock is at about 474, but from there it doesn't come back in time
+RATE = 120.0                         # degrees per second. panda: 125. Tried on the car: 100, and the wheel reached 117 then
+LIMITS = SimpleNamespace(ANGLE_LIMITS=AngleSteeringLimitsVM(MAX_ANGLE, MAX_ANGLE_RATE=RATE / 50), STEER_STEP=2)
+NOW, AHEAD = 0.2, 1.5                # s of the model's path: where the wheel is asked to be now, and how far it looks for the way back
+BACK_RATE = 0.9 * RATE
+EARLY = 0.5                          # of what the wheel would come back too late. All of it turned in no less often, and ran wider
+MODEL_KEPT = round(0.2 / DT_CTRL)
+COMES_ALONG = 70.0                   # degrees per second toward the angle asked for: that is following, too. How fast the motor is while rolling is unknown
+COMES_FOR = round(0.1 / DT_CTRL)
+OFF_PATH = 2.0                       # times what the wheel may be behind: it can't be where the path wants it
+OFF_PATH_FOR = round(0.2 / DT_CTRL)
 # what is sent, and what the power steering has to say then
 FIRST = ((0, (2, 3, 4, 5)), (3, (3,)), (4, (4,)), (5, (5,)))
 AGAIN = ((3, (3,)), (4, (4,)), (5, (5,)))  # from 7
@@ -150,6 +165,10 @@ class SpasSteering:
     self.soft = SOFT_FOR             # steps since it began to steer
     self.coming = False              # it is about to be asked
     self.parameters, self.parameters_age = None, 0
+    self.ahead: list[tuple[float, float]] = []  # s from NOW on, and the angle of the model's path there, without offset
+    self.ahead_age = 0               # steps
+    self.off_path = 0                # steps
+    self.wheel: deque[float] = deque(maxlen=COMES_FOR + 1)  # degrees, the last 0.1 s
     self.gap: float | None = None    # degrees from the path to where the hand left the wheel, and less and less of them
     self.wheel_accel = 0.0           # m/s^2 sideways, as the wheel is
     self.only_tight = only_tight
@@ -280,7 +299,9 @@ class SpasSteering:
         self.said_no(f"refusedAfter{self.answers[self.step][0]}", CS)
     elif self.state == "steer":
       self.left = 0 if self.stat == 5 else self.left + 1
-      self.behind = self.behind + 1 if abs(self.command - CS.steeringAngleDeg) > may_be_behind else 0
+      behind = self.command - CS.steeringAngleDeg
+      comes_along = len(self.wheel) > COMES_FOR and (self.wheel[-1] - self.wheel[0]) * math.copysign(1.0, behind) > COMES_ALONG * COMES_FOR * DT_CTRL
+      self.behind = self.behind + 1 if abs(behind) > may_be_behind and not comes_along else 0
       if self.left > LEFT:
         self.said_no("epsLeft", CS)
       elif self.behind > BEHIND:
@@ -325,6 +346,11 @@ class SpasSteering:
     return not self.broken and (self.state in ("ask", "steer") or self.coming)
 
   @property
+  def cannot_follow(self) -> bool:
+    """It steers, but the wheel isn't where the path wants it, in or out of a tight corner: for too_tight.py"""
+    return self.state == "steer" and self.off_path > OFF_PATH_FOR
+
+  @property
   def take_over(self) -> bool:
     """Neither angle nor torque: card makes a steering fault of it, openpilot disengages"""
     return self.tell > 0
@@ -343,10 +369,34 @@ class SpasSteering:
     self.VM.update_params(max(vp.stiffnessFactor, 0.1), max(vp.steerRatio, 0.1))
     return math.degrees(self.VM.get_steer_from_curvature(-curvature, CS.vEgo, vp.roll)) + vp.angleOffsetDeg
 
+  def back_in_time(self, target: float) -> float:
+    """target, or less, so that the wheel can be back in the middle when the model's path is: only what the path itself takes back counts, as the model shows
+    bends too wide. Never more than target, and never to the other side"""
+    if not self.ahead or self.ahead_age > MODEL_KEPT:
+      return target
+    side = math.copysign(1.0, target)
+    now = side * self.ahead[0][1]
+    early = max(now - side * angle - BACK_RATE * t for t, angle in self.ahead) if now > 0.0 else 0.0
+    return side * max(0.0, abs(target) - EARLY * max(0.0, early))
+
+  def see_path(self, model) -> None:
+    """The angles of the model's path from NOW to AHEAD"""
+    t, v = list(model.orientationRate.t), list(model.velocity.x)
+    points = [(at, math.degrees(self.VM.get_steer_from_curvature(-rate / speed, speed, 0.0)))
+              for at, rate, speed in zip(t, model.orientationRate.z, v, strict=False) if at < AHEAD and speed > 1.0]
+    before, after = [p for p in points if p[0] <= NOW], [p for p in points if p[0] > NOW]
+    self.ahead = []
+    if before and after and all(math.isfinite(angle) for _, angle in points):
+      (t0, a0), (t1, a1) = before[-1], after[0]
+      self.ahead = [(0.0, a0 + (a1 - a0) * (NOW - t0) / (t1 - t0)), *((at - NOW, angle) for at, angle in after)]
+    self.ahead_age = 0
+
   def look_ahead(self, model) -> None:
     """Every 10 ms. model: modelV2 when there is a new one. Sets need: whether a turn is coming that torque doesn't hold well, or is still under way"""
     self.quiet += 1
+    self.ahead_age += 1
     if model is not None:
+      self.see_path(model)
       self.load = path_load(model, self.VM, self.capacity)
       self.tight = self.tight + 1 if self.load > START_LOAD else 0
       if self.load > STOP_LOAD:
@@ -398,6 +448,7 @@ class SpasSteering:
       self.parameters, self.parameters_age = vp, 0
     elif self.state == "steer" and self.parameters_age < PARAMETERS_KEPT:
       vp, self.parameters_age = self.parameters, self.parameters_age + 1
+    self.wheel.append(CS.steeringAngleDeg)
     self.hands_off = 0 if CS.steeringPressed else self.hands_off + 1
     self.free = 0 if CS.steeringPressed or abs(CS.steeringTorque) > LIGHT_HAND else self.free + 1
     self.soft = min(self.soft + 1, SOFT_FOR)
@@ -412,11 +463,12 @@ class SpasSteering:
     healthy = CS.canValid and vp is not None and self.silence < SILENT and not (self.lamp or CS.steerFaultTemporary or CS.steerFaultPermanent)
     may_steer = (CC.latActive or slow) and CC.enabled and self.not_paused >= AFTER_PAUSE
     want = may_steer and healthy and no_hand and not CS.brakePressed and CS.vEgo < self.max_speed
-    target = self.command
+    target = wanted_angle = self.command
     if slow:
       self.gap = None                # the wheel is held where it is, and the path counts again from there
     if vp is not None and not slow:
-      target = self.path(CS, CC.actuators.curvature, vp)
+      wanted_angle = self.path(CS, CC.actuators.curvature, vp)
+      target = max(-MAX_ANGLE, min(MAX_ANGLE, self.back_in_time(wanted_angle)))
     is_straight = abs(CS.steeringAngleDeg - target) < min(5.0, self.may_be_behind(CS, self.VM_limits)) and \
                   abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT
     self.straight = self.straight + 1 if is_straight else 0
@@ -438,7 +490,7 @@ class SpasSteering:
       self.go("cancel")
       want = False
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
-      want = want and not slow and not self.wait and self.refused < MAX_REFUSED and \
+      want = want and not slow and not self.wait and self.refused < MAX_REFUSED and abs(CS.steeringAngleDeg) < MAX_ANGLE and \
              (in_bend or not CS.gasPressed) and CS.vEgo < TAKE_BELOW and self.wanted
       self.coming = want and (in_bend or self.straight > 0)
       if CS.vEgo > WALKING:
@@ -457,6 +509,11 @@ class SpasSteering:
                 abs(target - CS.steeringAngleDeg) < self.may_be_behind(CS, self.VM_limits)
     if steered and self.state != "steer" and may_steer and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE and not unnoticed:
       self.warn = WARN               # any end but the driver's
+    off_path = self.state == "steer" and not slow and CS.vEgo > WARN_ABOVE and self.gap is None and \
+               abs(wanted_angle - CS.steeringAngleDeg) > OFF_PATH * self.may_be_behind(CS, self.VM_limits)
+    self.off_path = self.off_path + 1 if off_path else 0
+    if self.off_path == OFF_PATH_FOR + 1:
+      self.note("offPath", CS)
     if self.state != "off":
       self.told_zero = 0
     if self.real_speed is not None and self.real_speed[5] and (self.told_zero or self.state in ("ask", "steer")) and \

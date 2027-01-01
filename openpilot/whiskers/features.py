@@ -251,8 +251,9 @@ FEATURES: tuple[Feature, ...] = (
     "In a bend that takes all the steering has, \"Take Control\" only comes when the car is about to cross the line on the outside or to leave its path, not " +
     "as soon as it turns a little less than planned. Also warns in slow turns at corners that the steering can't finish."), default=True, next_drive=True),
   Feature("WhiskersTooTight", Place.ALERTS, tr_noop("Turn Too Tight"), tr_noop(
-    "Warns with a sound before a turn that needs more than the steering motor gives, when the car can't steer it by angle either, so that you can steer it " +
-    "yourself. It goes by the driving model's path for the next 4 seconds, and doesn't notice every such turn."), default=True),
+    "Warns with a sound before a turn that is tighter than the car can steer by itself, so that you can steer it yourself. That is so in sharp corners at " +
+    "walking or parking speed, and in any turn that needs more than the steering motor gives when the car can't steer it by angle. " +
+    "It goes by the driving model's path for the next 4 seconds, and doesn't notice every such turn."), default=True),
   Feature("WhiskersStopAhead", Place.ALERTS, tr_noop("Stop Ahead Warning"), tr_noop(
     "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, " +
     "because the map doesn't know their color. It never brakes. A missing sign on the map means nothing."), default=True),

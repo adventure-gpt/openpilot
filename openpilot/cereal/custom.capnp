@@ -99,6 +99,7 @@ struct WhiskersCarState @0xda96579883444c35 {
   setSpeedByLimit @11 :Bool;     # the set speed has just changed by itself for a new speed limit
   angleSteeringDropped @12 :Bool;  # the power steering has just stopped steering by angle, torque takes over: the driver has to help
   steersByAngle @13 :Bool;       # the power steering steers by angle, or is about to, spas_steering.py
+  angleOffPath @14 :Bool;        # it does, but the wheel can't be where the path wants it, in a tight corner or out of one: the driver has to steer
 
   enum LightSwitch {
     unknown @0;
