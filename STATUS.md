@@ -7,6 +7,15 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Less needless braking (home34), never driven
+
+Home33 and mends for what the first drive with home32 did wrong. No panda change. Replayed on recordings only, details at the end of `docs/whiskerspilot/APPROACH.md`.
+
+- Brakes that are still building up no longer count as a slippery road. That had made every later stop of the drive too early and too soft.
+- No braking for the next street after the turn that the signal was for, and late instead of early for a learned turn at a junction.
+- At a red light a standing car just before the map's line counts more than a camera place far in front of it.
+- Not proven: Stop Closer to the Line, as that drive had no painted line in the car's own lane. The last meter is only slightly quicker.
+
 ## Angle steering comes back in the same drive, and says when it is off (home33), never driven
 
 Until home32 angle steering was over above 8 mph for the whole drive after the power steering had let go twice, or refused three times. No panda change.

@@ -31,6 +31,9 @@ and panda come after them. Turn on learning first, drive the same way on three d
 - **At a fork** that drives have taken both ways it says nothing beyond it, unless a route is active. It never guesses where you want to go.
 - Each direction of a road is a road of its own. The last twelve drives over a place count, so a new stop sign is learned and an old one forgotten.
 
+For a tight turn at a junction (25 m of radius or less, 45 degrees or more) it slows down late, with about 1.5 m/s², as the driver does, and not with 0.8 from 140 m on.
+After the driver's gas it leaves that turn alone until they signal for it or the camera sees the bend.
+
 ## Who drove
 
 **It never guesses.** The car can't know, and the 3X learns every drive the same. On the PC, a drive has a driver only if you say so.

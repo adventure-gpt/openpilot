@@ -133,6 +133,9 @@ a lane change right before an exit would have cost 7 to 13 mph on the highway. I
 1.5 s before he braked and in the same moment, for 33, 28 and 20 mph; he drove 34 to 38, 29 to 31 and 13 to 19. It started nowhere else. Two exits are little proof. **Never driven.**
 Not for ramps that begin at a street.
 
+The signal counts for one turn. While it is still on after that turn, the next street on that side is his only if the driving model's path goes there too
+(2027-01-01, 0000004c 2:38: it braked with up to 2.2 m/s² for the next street).
+
 ## Tight bends
 
 **What was wrong.** The model takes bends of 40 to 110 m for much wider ones until it is nearly in them. The car went in with 32 to 34 mph, the steering ran out at 2.0 to 2.2 m/s²,

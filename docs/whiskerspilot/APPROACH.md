@@ -608,3 +608,17 @@ together 8.5 → 6.5 → 5.6 mph. How far it is under the set speed on average s
 - **The chime at 8:44** came because the camera told one light twice, 43 and 14 m ahead. A light that turns up short of one already known no longer warns while
   WhiskersPilot itself brakes enough for the known one. The price: two real red lights less than 40 m apart, the nearer one seen last, count as one for the warning.
 - Replayed on recorded logs with a virtual car, not driven.
+
+## Needless braking on the first drive with home32 (2027-01-01, drives 0000004c and 0000004d)
+
+Replayed on the recordings with a model of the car's brakes. Never driven.
+
+- **"Slippery" by mistake:** when the brakes give much less than asked, the car takes the road for slippery and stops earlier and softer. It also did that while the
+  brakes were only building up, at 1:24 and 2:38, and kept it for the rest of the drive: every stop then took at most 0.8 m/s² on its own and began far too early.
+  Of six such moments in 523 recorded minutes, five were the same mistake and one can't be told. The new rule has none of them. Now both the request and the brakes have to be steady for half a
+  second. One good braking clears it, whoever brakes, and it ends after 15 minutes. On snow the next stop after a slide still begins earlier.
+- **The stop sign on the hill, 6:25 to 6:49:** mostly the same mistake. Braking now begins some 60 m before the sign, not 170. On a steady slope the car holds the braking
+  that is asked within about 0.1 m/s², so there is no separate rule for hills. Where the slope changes, it still slows down more or less than asked for a second.
+- **A sign that the map only expects**, as where the road ends: the camera's rule no longer brakes early for it by itself and then lets go again.
+- **A red light that seemed 10 m ahead:** a car stood at 35 m, just before the map's line. Now a car that stands there shows that the line is no nearer.
+- **Last meter:** the brakes come back twice as fast when the car hardly slows down. That is little. With more, the car grabs again as it comes to rest.
