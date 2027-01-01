@@ -240,7 +240,8 @@ class SimpleWorld(World):
                                                 "last_10_s": round(float((self.lane - CAR_WIDTH) / 2 - np.median(h[h[:, 0] > t - 10, 2])), 2)},
         "line_gap_min_m": None if self.may_change_lanes or not self.lines else round(float((self.lane - CAR_WIDTH) / 2 - np.abs(h[:, 2]).max()), 2),
         "gap_min_m": round(float(h[:, 3].min()), 1) if self.lead is not None else None,
-        "steer_parked_deg": round(float(np.interp(self.park[0], h[:, 0], h[:, 5])), 1) if self.park is not None else None, "steer_end_deg": round(self.steer, 1),
+        "steer_parked_deg": round(float(np.interp(self.park[0], h[:, 0], h[:, 5])), 1) if self.park is not None else None,
+        "steer_end_deg": round(self.steer, 1),
         "hardest_brake": round(float(h[:, 4].min()), 1), "impact_mph": round(max(self.v - self.lead_v, 0.0) * 2.237, 1) if reason == "collision" else None,
         "car": self.car.report() if self.car is not None else None}))
       self.exit_event.set()
