@@ -480,6 +480,39 @@ class Uploader:
     client.request("POST", "/api/device/status", json.dumps(about).encode())
 
 
+class DriveNotes:
+  """Tells the server when the car was set off and parked, as drive_guard.py noted it. Also while driving: it is a few hundred bytes, and only
+  the newest ones. Without a network they wait."""
+
+  def __init__(self, params: Params, path: Path | None = None, clock: Callable[[], float] = time.monotonic):
+    self.params, self.clock = params, clock
+    self.path = path or Path("/data/whiskers_guard/events.json")
+    self.sent = b""
+    self.next, self.retry = 0.0, RETRY[0]
+
+  def step(self) -> None:
+    if self.clock() < self.next or not features.on(self.params, "WhiskersCloud"):
+      return
+    url, token = self.params.get("WhiskersCloudUrl"), self.params.get("WhiskersCloudToken")
+    try:
+      events = self.path.read_bytes()
+    except OSError:
+      return
+    if events == self.sent or not (url and token):
+      return
+    try:
+      client = Client(url, token, self.params.get("WhiskersCloudProxy"))
+      try:
+        status, _ = client.request("POST", "/api/device/drive", events)
+      finally:
+        client.close()
+      if status != 200:  # a server from before this
+        raise Failed(f"the server said {status}")
+      self.sent, self.retry = events, RETRY[0]
+    except Failed:
+      self.next, self.retry = self.clock() + self.retry, min(2 * self.retry, RETRY[1])
+
+
 class Cloud:
   """When to try again."""
 
@@ -537,7 +570,9 @@ def main():
   conditions.poll = poll
 
   cloud = Cloud(Uploader(params, conditions))
+  notes = DriveNotes(params)
   while True:
+    notes.step()
     cloud.step()
     time.sleep(1)
 

@@ -297,6 +297,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersPhoneSettings", {PERSISTENT, BOOL, "1"}},
     {"WhiskersShutdownHours", {PERSISTENT, INT, "30"}},
     {"WhiskersHealthPage", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersDriveGuard", {PERSISTENT, BOOL, "1"}},  // out of Park, no SSH or ADB: drive_guard.py
     // *** what belongs to them ***
     {"WhiskersBrakeTest", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},  // the one-stop brake test, for one drive
     {"WhiskersBrakeTestResult", {PERSISTENT, JSON}},  // of the last one; see whiskers/brake_test.py

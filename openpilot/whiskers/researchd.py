@@ -32,6 +32,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.whiskers import drive_records, features
 from openpilot.whiskers.drive_extras import Extras
 from openpilot.whiskers.factory_aeb import FactoryAeb, understood
+from openpilot.whiskers.gear_file import GearFile
 from openpilot.whiskers.models import normalize_mode
 from openpilot.whiskers.policy import COMMA_DRIVES, FORK_VERSION, comma_allowed, comma_uses_allowed, driver_monitoring_enabled, shadow_dm_enabled
 
@@ -385,6 +386,7 @@ def main() -> None:
   # every message of these, not only the newest one
   car_state, events, bookmarks, selfdrive = (messaging.sub_sock(service) for service in ("carState", "onroadEvents", "userBookmark", "selfdriveState"))
   can = None
+  gear = GearFile()  # for drive_guard.py
 
   researcher = Researcher(Params(), time.monotonic())
   rk = Ratekeeper(RATE, print_delay_threshold=None)
@@ -394,6 +396,7 @@ def main() -> None:
       sm.update(0)
       try:
         car_states = messaging.drain_sock(car_state)
+        gear.update(car_states)
         researcher.extra_messages(car_states, messaging.drain_sock(selfdrive), now)
         researcher.car_states((msg.carState for msg in car_states), now)
         researcher.events((str(event.name) for msg in messaging.drain_sock(events) for event in msg.onroadEvents), now)
