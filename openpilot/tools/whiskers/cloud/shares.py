@@ -604,7 +604,8 @@ class Shares:
     deleted before the link ends."""
     video = share["videos"][n]
     known = video.get("engaged", {})
-    if (known and not known["unsure"] and "touches" in known) or share.get("lost") or not self.store.meta(share["drive"]):
+    current = "touches" in known and all(t[2] != "steering" for t in known["touches"])  # older ones don't say which way the wheel went
+    if (known and not known["unsure"] and current) or share.get("lost") or not self.store.meta(share["drive"]):
       return known
     try:
       one = self.cutter.cut(share["drive"], video["recipe"])

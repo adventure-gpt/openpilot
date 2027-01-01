@@ -586,6 +586,7 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const trouble = el("div", {class: "trouble", hidden: ""}, el("p", {}), el("button", {type: "button", onclick: () => { trouble.hidden = true; feed.tries = 0; load(feed.position); }}, "Try again"));
   // it tries again by itself as well, and then goes on as it was
   let feed = null, total = 0, wants = false, dragging = false, told = -1, retold = 0, muted = Boolean(quiet), target = 0, following = null, sought = 0;
+  let flashing = null;
   let ways = null, on_ = null, touch_ = "";  // where WhiskersPilot was driving, in seconds of this video, and whether it is at this moment; what the driver touches then
   let sides = [], place_ = "", keeping = null, made = false;  // the cameras beside the first one, below which address all of it is, and whether the video itself is made by now
 
@@ -602,7 +603,8 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
     else if (feed?.video.webkitEnterFullscreen && feed.video.readyState > 0) feed.video.webkitEnterFullscreen();
   });
   const over = floats ? tool("float", "Small window over other apps", () => { if (feed) float(feed.video, go); }) : null;
-  const screen = el("div", {class: "screen"}), stage = el("div", {class: "stage", "data-layout": "cut"}, screen, el("i", {class: "spinner"}), why, big, trouble);
+  const flashed = el("div", {class: "flashed", "aria-hidden": "true"});  // what the driver touches now; the word beside the time says it to a screen reader
+  const screen = el("div", {class: "screen"}), stage = el("div", {class: "stage", "data-layout": "cut"}, screen, el("i", {class: "spinner"}), why, flashed, big, trouble);
   const box = el("div", {class: "player cinema"}, stage, slider, legend, el("div", {class: "controls"}, play, el("span", {class: "said"}, time, by), sound, over, full));
 
   function heard(from, what, more) {
@@ -654,8 +656,21 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const among = (stretches, t) => stretches.some(([a, b]) => t >= a && t < b);
   // true, false, or null where nobody can say
   const driven = (t) => !ways?.engaged || among(ways.unsure, t) ? null : among(ways.engaged, t);
-  const TOUCHES = {steering: ["Wheel nudged", "wheel"], gas: ["Gas", "gas"], brake: ["Brake", "brake"]};
+  // steering: kept with a link before it said which way; left and right: the way the driver pushed the wheel
+  const TOUCHES = {left: ["Wheel nudged left", "wheel left", "◀ Wheel nudge left"], right: ["Wheel nudged right", "wheel right", "Wheel nudge right ▶"],
+    steering: ["Wheel nudged", "wheel", "Wheel nudge"], gas: ["Gas", "gas", "Gas"], brake: ["Brake", "brake", "Brake"]};
   const touching = (t) => (ways?.touches || []).filter(([a, b]) => t >= a - 0.05 && t < b + 0.05).map(([, , kind]) => TOUCHES[kind]?.[1]).filter(Boolean).join(" and ");
+  // on the picture, around the moment: a nudge is over too soon to be read, so it stays a little
+  const SHOWN_BEFORE = 0.2, SHOWN_AT_LEAST = 1.5, SHOWN_AFTER = 0.3;
+  function flash(t) {
+    const here_ = (ways?.touches || []).filter(([a, b]) => t >= a - SHOWN_BEFORE && t < Math.max(b, a + SHOWN_AT_LEAST) + SHOWN_AFTER);
+    const kinds = [...new Set(here_.map((one) => one[2]))].filter((kind) => TOUCHES[kind]);
+    flashed.classList.toggle("shown", kinds.length > 0);
+    const key_ = kinds.join();
+    if (!kinds.length || flashed.dataset.kinds === key_) return;  // while it fades out it keeps its words
+    flashed.dataset.kinds = key_;
+    fill(flashed, kinds.map((kind) => el("span", {class: "flash-of " + kind}, TOUCHES[kind][2])));
+  }
   const word = (on) => on === null ? "" : on ? "WhiskersPilot on" : "WhiskersPilot off";
   const sample = (kind) => el("i", {class: "sample-of " + kind, "aria-hidden": "true"});
 
@@ -693,6 +708,7 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   // times here are those of the video itself, from its beginning
   function place(t) {
     const on = driven(t), touch = touching(t);
+    flash(t);
     now.style.left = seen.style.width = (total ? Math.min(100, 100 * t / total) : 0) + "%";
     slider.style.setProperty("--at", now.style.left);
     if (Math.floor(t + 0.01) !== told || on !== on_ || touch !== touch_) {
@@ -852,6 +868,8 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
     if (JSON.stringify(next) === JSON.stringify(ways)) return;
     ways = next;
     paint();
+    clearInterval(flashing);  // the video tells the time only four times a second
+    if (ways?.touches?.length) flashing = setInterval(() => { if (feed && !feed.video.paused && !dragging && !feed.video.seeking) flash(feed.video.currentTime); }, 100);
     if (feed) place(feed.minutes.length ? at() : 0);
   }
   return {box, open, go, drove, finished: () => { made = true; settle(); }, get arranged() { return sides.length > 0; },
@@ -860,6 +878,7 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
       document.removeEventListener("keydown", everywhere);
       clearTimeout(following);
       clearInterval(keeping);
+      clearInterval(flashing);
       dragging = false;
       if (box.classList.contains("filled")) document.documentElement.classList.remove("filled");
       for (const one of [feed, ...sides]) one?.stop();

@@ -79,7 +79,8 @@ def h264(frames: int = 1200, size: int = 500) -> bytes:
 def qlog(stretches: list, begin: float, length: float, which: int = 128, presses: dict | None = None) -> bytes:
   """A small log (qlog.bz2) that only says whether openpilot was engaged, ten times a second: Event.selfdriveState as cereal writes it. Times are the
   device's own, in seconds, like those of the small video. test_cloud_media.py reads it with cereal.
-  presses: stretches in which "gas", "brake" or "steering" were pressed; then there is an Event.carState at each time as well."""
+  presses: stretches in which "gas", "brake" or "steering" were pressed, or the wheel was turned "left" or "right" (with their torque);
+  then there is an Event.carState at each time as well."""
   out = []
   for i in range(round(10 * length)):
     t = begin + i / 10
@@ -87,10 +88,11 @@ def qlog(stretches: list, begin: float, length: float, which: int = 128, presses
     event = struct.pack("<IHHQH6x", 0, 2, 1, round(t * 1e9), which)  # a pointer to two words of numbers and one pointer, and these numbers
     out.append(struct.pack("<II", 0, 5) + event + struct.pack("<IHHHBx4x", 0, 1, 0, 0, on))
     if presses is not None:
-      flags = sum(bit for kind, bit in (("gas", 1), ("brake", 2), ("steering", 4))
-                  if any(a - 0.001 <= t < b - 0.001 for a, b in presses.get(kind, ())))
+      now_ = {kind for kind, held in presses.items() if any(a - 0.001 <= t < b - 0.001 for a, b in held)}
+      flags = (1 if "gas" in now_ else 0) + (2 if "brake" in now_ else 0) + (4 if now_ & {"steering", "left", "right"} else 0)
+      torque = -200.0 if "right" in now_ else 200.0 if "left" in now_ else 0.0
       car = struct.pack("<IHHQH6x", 0, 2, 1, round(t * 1e9), 21)
-      out.append(struct.pack("<II", 0, 6) + car + struct.pack("<IHHf4xB7x", 0, 2, 0, 0.0, flags))
+      out.append(struct.pack("<II", 0, 7) + car + struct.pack("<IHHf4xB11xf", 0, 3, 0, 0.0, flags, torque))
   return bz2.compress(b"".join(out))
 
 

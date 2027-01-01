@@ -850,7 +850,7 @@ class TestWhatCounts(unittest.TestCase):
   def test_only_while_it_was_on(self):
     on = [[10, 20], [30, 40]]
     self.assertEqual(story.touched("gas", [[5, 6], [12, 13], [25, 26]], on), [[12, 13]])
-    self.assertEqual(story.touched("steering", [[9, 11], [19.5, 22], [22, 23]], on), [[10, 11], [19.5, 20]])
+    self.assertEqual(story.touched("left", [[9, 11], [19.5, 22], [22, 23]], on), [[10, 11], [19.5, 20]])
     self.assertEqual(story.touched("gas", [[9, 11]], on), [], "engaging with the foot on the gas is not stepping in")
 
   def test_the_brake_that_ends_it_counts_and_is_cut_short(self):
@@ -858,14 +858,14 @@ class TestWhatCounts(unittest.TestCase):
     self.assertEqual(story.touched("brake", [[21, 22]], [[10, 20]]), [])
 
   def test_close_ones_are_one_and_a_press_over_a_minute_is_not_two(self):
-    self.assertEqual(story.touched("steering", [[11, 11.5], [12, 12.5], [15, 16]], [[10, 20]]), [[11, 12.5], [15, 16]])
+    self.assertEqual(story.touched("right", [[11, 11.5], [12, 12.5], [15, 16]], [[10, 20]]), [[11, 12.5], [15, 16]])
     self.assertEqual(story.touched("gas", [[59.5, 60.0], [60.0, 61]], [[50, 70]]), [[59.5, 61]])
 
 
 class TestTouches(Doors):
   ON = [[1, 7], [7.6, 64]]  # the first minute has 8 s of video, the second begins at 60
-  PRESSES = {"gas": [[2, 2.5]], "brake": [[7.0, 7.5]], "steering": [[3.5, 4], [61, 61.5]]}
-  RIGHT = [[1, 1.5, "gas"], [2.5, 3, "steering"]]  # of the part from 1 to 5
+  PRESSES = {"gas": [[2, 2.5]], "brake": [[7.0, 7.5]], "left": [[3.5, 4]], "right": [[61, 61.5]]}
+  RIGHT = [[1, 1.5, "gas"], [2.5, 3, "left"]]  # of the part from 1 to 5
 
   def setUp(self):
     super().setUp()
@@ -890,7 +890,7 @@ class TestTouches(Doors):
     self.same(self.about(share["token"])["touches"], self.RIGHT)
     # the brake that ends it is there, and nothing from outside the part
     later = self.link(recipe={"start": 6, "end": 63}, touches=True)
-    self.same(self.about(later["token"])["touches"], [[1, 1.5, "brake"], [3, 3.5, "steering"]])
+    self.same(self.about(later["token"])["touches"], [[1, 1.5, "brake"], [3, 3.5, "right"]])
 
   def test_without_where_it_was_on(self):
     share = self.link(touches=True, engaged=False)
@@ -915,9 +915,10 @@ class TestTouches(Doors):
     self.finish()
     self.about(share["token"])
     video = self.shares.shares[share["id"]]["videos"][0]
-    video["engaged"] = {k: v for k, v in video["engaged"].items() if k != "touches"}
-    self.private.cutter._cuts.clear()  # as after a restart
-    self.same(self.about(share["token"])["touches"], self.RIGHT)
+    for kept in ({k: v for k, v in video["engaged"].items() if k != "touches"}, {**video["engaged"], "touches": [[1, 1.5, "steering"]]}):
+      video["engaged"] = kept
+      self.private.cutter._cuts.clear()  # as after a restart
+      self.same(self.about(share["token"])["touches"], self.RIGHT)
 
 
 class TestEditing(Doors):

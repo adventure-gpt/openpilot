@@ -52,12 +52,13 @@ not in the video itself: a saved file, the small floating window, and the full s
 ### Where the driver stepped in
 
 **They see where the wheel, gas or brake were touched while it was on** is off unless you turn it on, when you make a link or later. Then small marks stand above the line of the
-link's video: a round amber one where the wheel was nudged, a green wedge where the gas was pressed, a red square where the brake was. Below the line it counts them, and at
-such a moment the word beside the time says which. So the video says how much of the driving WhiskersPilot did by itself.
+link's video: an amber arrow pointing the way the wheel was nudged, a green wedge where the gas was pressed, a red square where the brake was. Below the line it counts them. At
+such a moment a small see-through label at the top of the picture says it (**Wheel nudge left**, **Wheel nudge right**, **Gas**, **Brake**), and so does the word beside the time. So the video says how much of the driving WhiskersPilot did by itself.
 
 Only touches while WhiskersPilot was on count: with it off, the driver drives anyway. The brake that switches it off counts, as does another press within 0.7 seconds after, and
 of that press two seconds are shown. A foot that was already on the gas when it was switched on doesn't count. Presses of the same kind less than a second apart are one.
-The marks are not in the video itself.
+The marks and labels are not in the video itself: a saved file, the floating window and an iPhone's own full screen don't have them.
+Left and right are the sign of `steeringTorque` while the wheel is pressed; positive is left, as openpilot takes it for a lane change.
 
 ## Looking after links
 

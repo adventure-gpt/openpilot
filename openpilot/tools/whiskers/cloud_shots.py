@@ -48,7 +48,7 @@ SMALL_ONLY = "0000000c--dddddddddd"  # the same, as the 3X sends it first: only 
 LONG = "0000000d--dddddddddd"  # ten minutes of that
 DROVE = ((12, 48.5), (55, 72))  # where WhiskersPilot was on in it, by its logs. The long one has its first minute ten times
 # where the driver touched the wheel and the pedals in it: a brake that ends the first stretch, and a nudge and the gas during the others
-PRESSED = {"steering": ((30, 30.6), (60, 60.6)), "gas": ((58, 59),), "brake": ((48.7, 49.3),)}
+PRESSED = {"left": ((30, 30.6),), "right": ((60, 60.6),), "gas": ((58, 59),), "brake": ((48.7, 49.3),)}
 ONLY_THERE, COMING, SECRET = "00000000--eeeeeeeeee", "00000002--aaaaaaaaaa", "s" * 43  # in the archive on the PC
 KINDS = ("bookmark", "hardBraking", "strongTakeover", "jolt", "takeControl", "factoryWarning", "factoryBraking", "factoryAebLost", "openpilotWarning")
 #         days ago, hour, minutes besides the last 20 seconds, look, miles, share by WhiskersPilot, marks, kept
@@ -1595,7 +1595,7 @@ class Sharing(Archive):
       self.expect(page.run("document.querySelectorAll('.cinema .touch').length === 0"), "the result shows touches that the link won't")
       page.run("document.getElementById('link-touches').click()")
       self.until(page, "document.querySelectorAll('.cinema .timeline .touch').length > 0 && " +
-                 "/(Wheel nudged|Gas|Brake) \\d/.test(document.querySelector('.cinema .legend').innerText)",
+                 "/(Wheel nudged (left|right)|Gas|Brake) \\d/.test(document.querySelector('.cinema .legend').innerText)",
                  "the result doesn't show where the wheel and the pedals were touched", 10)
       page.screen(self.out / "result_touches.png")
       page.run("document.getElementById('link-touches').click()")
@@ -1679,6 +1679,16 @@ class Sharing(Archive):
     page.wait_for("Dusk")
     self.until(page, "document.querySelectorAll('.cinema .timeline .touch').length > 0", "the edited link doesn't show the touches", 30)
     self.look(page, "link_touches", "Dusk", tabs=False)
+    # at each touch the picture says what it was, and which way the wheel went
+    marks = page.run("[...document.querySelectorAll('.cinema .timeline .touch')].map((m) => [m.className, m.getBoundingClientRect().left + 2])")
+    y = page.run("(() => { const r = document.querySelector('.cinema .timeline').getBoundingClientRect(); return r.top + r.height / 2; })()")
+    for kind, x in marks:
+      for press_ in ("mousePressed", "mouseReleased"):
+        page.call("Input.dispatchMouseEvent", type=press_, x=x, y=y, button="left", clickCount=1)
+      word = {"left": "Wheel nudge left", "right": "Wheel nudge right", "gas": "Gas", "brake": "Brake"}[kind.split()[-1]]
+      self.until(page, f"document.querySelector('.cinema .flashed.shown')?.innerText.includes('{word}')",
+                 f"the picture doesn't say {word!r} at that moment", 10)
+      page.screen(self.out / f"link_flash_{kind.split()[-1]}.png")
 
   def list_and_end(self, page: Page, cloud: str) -> None:
     page.show_as_is(f"{SITE}/#/links")
