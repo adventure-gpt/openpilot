@@ -4,7 +4,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.whiskers.runs_wide import OFF_PATH, PARAM, SLOW_SECONDS, RunsWide, off_path, room_ahead
+from openpilot.whiskers.runs_wide import HAND_FOR, OFF_PATH, PARAM, SLOW_SECONDS, RunsWide, off_path, room_ahead
 
 X, T = ModelConstants.X_IDXS, ModelConstants.T_IDXS
 
@@ -59,6 +59,23 @@ class TestRunsWide(OpenpilotTestCase):
     assert not any(wide.slow_turn(tight, 4.5, 0.04, 0.7, True) for _ in range(2 * steps)), "the motor has more to give"
     assert not any(wide.slow_turn(tight, 0.5, 0.04, 1.0, True) for _ in range(2 * steps)), "as good as standing"
     assert not any(wide.slow_turn(tight, 12.0, 0.04, 1.0, True) for _ in range(2 * steps)), "openpilot's own rule looks there"
+
+  def test_a_hand_against_the_motor(self):
+    """00000051 3:32: to the left is a positive torque of the hand and a negative curvature"""
+    steps = int(SLOW_SECONDS / DT_CTRL)
+    for side in (1, -1):
+      wide, tight, fast = RunsWide(), model(side * 0.03, 8.0), model(side * 0.012, 13.0, (-1.0, 1.0))
+      def drive(hand, seconds, wide=wide, tight=tight, side=side):
+        said = []
+        for _ in range(int(seconds / DT_CTRL)):
+          wide.hand(hand * side, side * 0.03)
+          said.append(wide.slow_turn(tight, 8.0, side * 0.018, 1.0, True))
+        return said
+      assert not any(drive(130.0, 3.0)), "it holds the wheel back"
+      assert not any(drive(-60.0, HAND_FOR)) and not wide.leaving(fast, 13.0, side * 0.0095), "and did a moment ago"
+      after = drive(0.0, 1.0)
+      assert not any(after[:steps - 2]) and after[-1] and wide.leaving(fast, 13.0, side * 0.0095), "the hand has gone, and the turn doesn't work"
+      assert drive(-130.0, 0.1)[-1], "a hand that helps is no reason to keep quiet"
 
   def test_off_is_upstream(self):
     Params().put_bool(PARAM, False, block=True)

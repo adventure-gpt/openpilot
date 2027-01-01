@@ -31,6 +31,7 @@ from openpilot.whiskers.brake_pause import BrakePause, SteeringRefused, TakenOve
 from openpilot.whiskers.steering_only import NOT_BRAKING, SteeringOnly
 from openpilot.whiskers.runs_wide import RunsWide
 from openpilot.whiskers.attention import Attention
+from openpilot.whiskers.late_status import needed
 from openpilot.whiskers.lane_change_prompt import LaneChangePrompt
 from openpilot.whiskers.models import RouteModelFailure
 from openpilot.whiskers.policy import COMMA_ACCOUNT, comma_allowed, driver_monitoring_enabled
@@ -452,10 +453,11 @@ class SelfdriveD:
     no_system_errors = (not has_disable_events) or (len(self.events) == num_events)
     warmup_sec = 5.
     big_model_settling = self.big_model_loading or time.monotonic() < self.big_model_ready_t + warmup_sec
-    if not self.sm.all_checks() and no_system_errors and not big_model_settling:  # the load holds modelV2 and friends back on purpose
-      if not self.sm.all_alive():
+    services = needed(self.sm)  # WhiskersPilot: all but a deviceState or managerState that is only late, see late_status.py
+    if not self.sm.all_checks(services) and no_system_errors and not big_model_settling:  # the load holds modelV2 and friends back on purpose
+      if not self.sm.all_alive(services):
         self.events.add(EventName.commIssue)
-      elif not self.sm.all_freq_ok():
+      elif not self.sm.all_freq_ok(services):
         self.events.add(EventName.commIssueAvgFreq)
       else:
         self.events.add(EventName.commIssue)
@@ -493,6 +495,7 @@ class SelfdriveD:
         self.events.add(EventName.cruiseMismatch)
 
     # Send a "steering required alert" if saturation count has reached the limit
+    self.runs_wide.hand(CS.steeringTorque, self.sm['modelV2'].action.desiredCurvature)  # WhiskersPilot
     if CS.steeringPressed:
       self.last_steering_pressed_frame = self.sm.frame
     recent_steer_pressed = (self.sm.frame - self.last_steering_pressed_frame)*DT_CTRL < 2.0

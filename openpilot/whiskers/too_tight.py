@@ -20,6 +20,8 @@ them about a quarter tighter than they are driven, as the car slows down more th
 The two that it misses now took 1.10 and 1.11 of torque, the other four began with his hand on the wheel or at 7 to 9 mph.
 For those there is still "Take Control".
 
+Not below SLOWEST: there is time to steer, and at 00000051 4:22 it came while the car rolled up to a line with 1.5 mph.
+
 It always goes by what steers at that moment. When angle steering takes the bend after all, the alert ends at once.
 
 It says something and changes nothing about the driving.
@@ -31,6 +33,7 @@ import math
 from opendbc.car.structs import car
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.cereal import messaging
+from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.selfdrived.events import ET, Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
@@ -46,6 +49,7 @@ OVER_BELOW = 0.5         # the turn is over...
 OVER_AFTER = 1.0         # ...after so many s
 SURE = 3                 # of the model's messages in a row, 0.15 s
 TORQUE_FOR = 0.6         # s that torque has to steer without a hand: angle steering may just be about to begin
+SLOWEST = 5 * CV.MPH_TO_MS
 CHIME_SECONDS = 0.3      # shown for so long, soundd plays it to its end
 SHOW_SECONDS = 2.0       # at least, if no hand comes
 AGAIN_AFTER = 5.0        # s between two chimes
@@ -97,7 +101,7 @@ class TooTight:
       self.easy = 0.0 if hard else self.easy
     if off_path:
       self.easy = 0.0
-    if not (nobody_else if by_angle else self.by_torque >= TORQUE_FOR) or self.easy > OVER_AFTER:
+    if not (nobody_else if by_angle else self.by_torque >= TORQUE_FOR) or self.easy > OVER_AFTER or CS.vEgo < SLOWEST:
       self.show = 0.0
       return None
     if off_path or (self.angle_sure >= SURE if by_angle else self.sure >= SURE or self.nearly >= NEARLY_FOR):

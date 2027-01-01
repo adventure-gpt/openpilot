@@ -111,6 +111,12 @@ class TestTooTight(OpenpilotTestCase):
     assert not any(seen[:55]) and all(seen[65:])
     assert not any(self.drive(0.5, tight, steeringPressed=True))
 
+  def test_not_at_a_walk(self):
+    """00000051 4:22, 1.5 mph before a line"""
+    for by_angle in (False, True):
+      assert not any(self.drive(3, lambda t: 9.0, v=2.0, by_angle=by_angle, off_path=by_angle))
+    assert self.drive(1, lambda t: 9.0, v=2.5, by_angle=True, off_path=True)[-1] is not None
+
   def test_a_path_that_flickers(self):
     for _ in range(30):
       assert not any(self.drive(0.1, lambda t: 4.0) + self.drive(0.3))

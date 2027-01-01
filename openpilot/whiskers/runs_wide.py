@@ -9,6 +9,8 @@ seconds. Twice it would have been, and there the alert still comes.
 * Below 22 mph openpilot never looks, and a corner can be too tight for the steering motor there. When it has given its most for SLOW_SECONDS and the car
   still turns much less than the model asks, the alert comes too, because then the turn won't work without a hand. On eight recorded drives that is once,
   half a second before the driver took the wheel.
+* Not while a hand pushes against the motor, nor right after. At 00000051 3:32, where the road had no lines, the model's path cut in and the driver held the
+  wheel back with 100 to 250, mostly just under what counts as a hand. The motor gave all it had, against him, and "Take Control" came twice.
 * If anything here fails, the alert is openpilot's own for the rest of the drive.
 """
 from __future__ import annotations
@@ -31,6 +33,8 @@ SLOW_SECONDS = 0.6
 ASKED = 0.012            # 1/m, at least: unwinding the wheel after a turn is no turn
 AT_MOST = 0.97          # of the usual most torque
 SHORT_OF = (0.008, 0.2)  # 1/m that the car turns less than asked, and the share of it
+HAND_AGAINST = 100.0     # of the steering torque sensor, the other way than the model asks. 150 is a hand for openpilot
+HAND_FOR = 1.0           # s after it
 
 
 def off_path(model, curvature: float) -> float:
@@ -60,15 +64,22 @@ class RunsWide:
   def __init__(self, params: Params | None = None):
     self.on = features.on(params if params is not None else Params(), PARAM)
     self.slow = 0.0
+    self.against = 0.0  # s left in which a hand that pushed against the motor counts
 
   def _failed(self) -> None:
     cloudlog.exception("runs_wide failed, and the alert is upstream's own for this drive")
     self.on = False
 
+  def hand(self, torque: float, asked: float) -> None:
+    """With every step. torque: of the driver's hand, to the left positive. asked: the curvature that the model wants, to the right positive"""
+    self.against = HAND_FOR if torque * (1.0 if asked > 0 else -1.0) > HAND_AGAINST else max(self.against - DT_CTRL, 0.0)
+
   def leaving(self, model, v_ego: float, curvature: float) -> bool:
     """Asked when openpilot would show its alert: whether it is worth it."""
     if not self.on:
       return True
+    if self.against > 0.0:
+      return False
     try:
       room = room_ahead(model, v_ego, curvature)
       return room < 0.0 if room is not None else off_path(model, curvature) > OFF_PATH
@@ -84,7 +95,7 @@ class RunsWide:
       asked = model.action.desiredCurvature
       short = (asked - curvature) * (1.0 if asked > 0 else -1.0)
       missing = (steering and SLOW[0] < v_ego < SLOW[1] and abs(output) >= AT_MOST and abs(asked) > ASKED and
-                 short > max(SHORT_OF[0], SHORT_OF[1] * abs(asked)))
+                 short > max(SHORT_OF[0], SHORT_OF[1] * abs(asked)) and self.against <= 0.0)
       self.slow = self.slow + DT_CTRL if missing else 0.0
       return self.slow >= SLOW_SECONDS
     except Exception:
