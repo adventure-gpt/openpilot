@@ -27,8 +27,17 @@ STAND_INS = {
   "systemd-run": 'echo "systemd-run $*" >> "$WHISKERS_ROOT/calls"',
   # fails as mount does if one of the folders isn't there
   "unshare": '[ -d "$8" ] && [ -d "$9" ] || exit 32\necho build >> "$WHISKERS_ROOT/calls"\nexit "$(cat "$WHISKERS_ROOT/build_result")"',
-  # one line for each health check, the other scripts do nothing
-  "python": 'grep -q STEADY || exit 0; read -r result < "$WHISKERS_ROOT/health"; sed -i 1d "$WHISKERS_ROOT/health"; exit "$result"',
+  # one line for each health check, and one for each look at whether the car stands in Park (none left: it doesn't). The other scripts do nothing
+  "python": """script=$(cat)
+case $script in
+  *STEADY*) file=health;;
+  *'idle in Park'*) file=still; echo "still $2" >> "$WHISKERS_ROOT/calls";;
+  *) exit 0;;
+esac
+result=
+read -r result < "$WHISKERS_ROOT/$file" && sed -i 1d "$WHISKERS_ROOT/$file"
+exit "${result:-1}"
+""",
   "tmux": "echo the screen",
   "pgrep": '[ -e "$WHISKERS_ROOT/manager" ]',
   "ip": 'cat "$WHISKERS_ROOT/route" 2>/dev/null || true',  # the default route, if there is one
@@ -59,6 +68,7 @@ class Agent(unittest.TestCase):
     (self.root / "VERSION").write_text("20.8\n")
     self.build_result(0)
     self.health(0, 0, 0)
+    self.still()
 
     self.git("init", "-q", "-b", "whiskerspilot")
     self.first = self.commit("first")
@@ -90,6 +100,9 @@ class Agent(unittest.TestCase):
 
   def health(self, *codes):
     (self.root / "health").write_text("".join(f"{c}\n" for c in codes))
+
+  def still(self, *codes):
+    (self.root / "still").write_text("".join(f"{c}\n" for c in codes))
 
   def agent(self, *args):
     env = {**os.environ, "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "WHISKERS_ROOT": str(self.root), "WHISKERS_URL": f"file://{self.origin}",
@@ -206,7 +219,52 @@ class TestDeploy(Agent):
     self.deploy(ok=False)
     self.job("rollback", "0", ok=False)
     self.job("restart", ok=False)
-    assert self.state() == "failed: the car is on" and "systemctl stop" not in self.calls() and self.runs() == self.first
+    assert self.state() == "failed: the car is on, and not standing still in Park"
+    assert "systemctl stop" not in self.calls() and self.runs() == self.first
+
+  def test_idle_in_park(self):
+    self.param("IsOffroad").write_text("0")
+    second = self.commit("second")
+    self.still(0, 0, 0, 0)  # at the start, during the build, before and right before the swap
+    self.deploy()
+    assert self.runs() == second and self.calls().splitlines()[-2:] == ["systemctl stop comma", "systemctl start comma"]
+    self.still(0, 0)
+    self.job("rollback", "0")
+    assert self.runs() == self.first
+    self.still(0)
+    self.job("restart")
+
+  def test_taken_out_of_park_before_the_swap(self):
+    self.deploy()
+    self.start()
+    self.watch()
+    self.param("IsOffroad").write_text("0")
+    second = self.runs()
+    self.commit("third")
+    self.still(0, 0, 0)  # the last look says no
+    self.deploy(ok=False)
+    assert "systemctl stop" not in self.calls() and (self.runs(), self.runs(self.previous)) == (second, self.first), "the way back stays"
+    self.still(0)
+    self.job("rollback", "0", ok=False)
+    assert "systemctl stop" not in self.calls() and self.runs() == second
+
+  def test_taken_out_of_park_during_the_build(self):
+    self.param("IsOffroad").write_text("0")
+    self.commit("second")
+    (self.root / "bin/unshare").write_text('#!/usr/bin/env bash\nsleep 60\necho built >> "$WHISKERS_ROOT/calls"\n')
+    self.still(0, 1)
+    start = time.monotonic()
+    self.deploy(ok=False)
+    assert time.monotonic() - start < 30 and "built" not in self.calls() and "systemctl stop" not in self.calls()
+    assert self.runs() == self.first and "build was stopped" in self.state()
+
+  def test_turned_off_during_the_build(self):
+    self.param("IsOffroad").write_text("0")
+    second = self.commit("second")
+    self.still(0, 1)  # the messages end, and shortly after the car is off
+    (self.root / "bin/unshare").write_text(f'#!/usr/bin/env bash\necho -n 1 > "{self.param("IsOffroad")}"\nsleep 4\necho build >> "$WHISKERS_ROOT/calls"\n')
+    self.deploy()
+    assert self.runs() == second
 
   def test_other_operating_system(self):
     """It would start the download from comma's server on the next start."""
@@ -310,7 +368,7 @@ class TestTrial(Agent):
       time.sleep(0.05)
     time.sleep(0.5)
     assert watch.is_alive() and "car is off" in self.state(), self.log()
-    assert "systemctl" not in self.calls() and self.runs() == self.second, "never while the car is on"
+    assert "systemctl" not in self.calls() and self.runs() == self.second, "never while the car is driving"
     assert (self.dev / "trial").exists()
     return watch
 
@@ -329,6 +387,14 @@ class TestTrial(Agent):
     self.param("IsOffroad").write_bytes(b"1")
     watch.join(10)
     assert "rolled back" in self.state() and self.runs() == self.first
+
+  def test_goes_back_while_idle_in_park(self):
+    self.deploy()
+    self.param("IsOffroad").write_bytes(b"0")
+    self.health(1, 0)
+    self.still(0)
+    self.watch()
+    assert self.runs() == self.first and "rolled back" in self.state()
 
   def test_nothing_drives_without_the_manager(self):
     self.deploy()
@@ -621,6 +687,73 @@ class TestHealthCheck(OpenpilotTestCase):
       env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"}
       p = subprocess.run([sys.executable, "-", "abc"], input=self.code, capture_output=True, text=True, timeout=30, env=env)
     assert p.returncode != 0 and "WhiskersPilot doesn't start" in p.stderr
+
+
+class TestStill(OpenpilotTestCase):
+  """The real look at the car, against pretend messages."""
+
+  def setUp(self):
+    super().setUp()
+    code = re.search(r"^still\(\).*?<<'EOF'\n(.*?)^EOF$", device.AGENT.read_text(), re.M | re.S)
+    assert code is not None
+    self.code = code[1]
+
+  def _look(self, car=None, state=None, control=None, hold="0.5", valid=True, stop_after=None):
+    """car: called for every message, gives the fields of carState"""
+    pm = messaging.PubMaster(["carState", "selfdriveState", "carControl"])
+    end = threading.Event()
+
+    def send():
+      n = 0
+      while not end.wait(0.02):
+        if stop_after is None or n < stop_after:
+          fields = {"carState": {"gearShifter": "park", "standstill": True, "vEgo": 0.0} | (car(n) if car else {}),
+                    "selfdriveState": state or {}, "carControl": control or {}}
+          for name, values in fields.items():
+            msg = messaging.new_message(name, valid=valid)
+            for key, value in values.items():
+              setattr(getattr(msg, name), key, value)
+            pm.send(name, msg)
+        n += 1
+    thread = threading.Thread(target=send)
+    thread.start()
+    try:
+      return subprocess.run([sys.executable, "-", hold], input=self.code, capture_output=True, text=True, timeout=30)
+    finally:
+      end.set()
+      thread.join()
+
+  def test_idle_in_park(self):
+    p = self._look()
+    assert p.returncode == 0, p.stdout + p.stderr
+
+  def test_gear_read_a_moment_later(self):
+    p = self._look(lambda n: {"gearShifter": "unknown"} if n < 50 else {})
+    assert p.returncode == 0, p.stdout + p.stderr
+
+  def test_not_idle(self):
+    for why, args in {"gear is drive": {"car": lambda n: {"gearShifter": "drive"}},
+                      "gear is reverse": {"car": lambda n: {"gearShifter": "reverse"}},
+                      "gear isn't known": {"car": lambda n: {"gearShifter": "unknown"}},
+                      "moving": {"car": lambda n: {"vEgo": 1.0, "standstill": False}},
+                      "openpilot is engaged": {"state": {"enabled": True}},
+                      "is engaged": {"control": {"latActive": True}},
+                      "no messages": {"valid": False}}.items():
+      with self.subTest(why):
+        p = self._look(**args)
+        assert p.returncode == 1 and why in p.stdout, p.stdout + p.stderr
+
+  def test_shifted_while_it_looks(self):
+    p = self._look(lambda n: {"gearShifter": "drive"} if n > 50 else {}, hold="5")
+    assert p.returncode == 1 and "gear is drive" in p.stdout, p.stdout + p.stderr
+
+  def test_messages_stop(self):
+    p = self._look(hold="5", stop_after=50)
+    assert p.returncode == 1 and "stopped" in p.stdout, p.stdout + p.stderr
+
+  def test_nothing_runs(self):
+    p = subprocess.run([sys.executable, "-", "2"], input=self.code, capture_output=True, text=True, timeout=30)
+    assert p.returncode == 1 and "no messages" in p.stdout, p.stdout + p.stderr
 
 
 class TestPC(unittest.TestCase):

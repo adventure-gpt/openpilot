@@ -144,6 +144,61 @@ route_lanes_safe() {  # for the version in $INSTALL, before it starts
 # the car is on and WhiskersPilot may be driving it. Without its manager nothing drives, and IsOffroad only says how it was when that ended
 in_use() { ! parked && pgrep -f 'manager\.py' > /dev/null; }
 
+# The car is on, but it stands in Park with openpilot controlling nothing. Reads the installed version's messages, and any doubt counts as no:
+# no messages, old ones, invalid ones. With 0 seconds to hold it watches instead, until that ends (1) or the process does (0)
+still() {  # <seconds to hold> [process to watch along]
+  ( environment; python - "$@" ) <<'EOF'
+import os
+import sys
+import time
+
+import openpilot.cereal.messaging as messaging
+
+IDLE, WAIT, OLD = "idle in Park", 4.0, 1.0  # IDLE only marks this script. s to get the first messages, s after which one is too old
+hold, watched = float(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else None
+services = ["carState", "selfdriveState", "carControl"]
+sm = messaging.SubMaster(services)
+start, since, why = time.monotonic(), None, "no messages from WhiskersPilot"
+while True:
+  sm.update(100)
+  now = time.monotonic()
+  if watched is not None:
+    try:
+      os.kill(watched, 0)
+    except ProcessLookupError:
+      sys.exit()
+  if all(sm.seen[s] and sm.valid[s] and now - sm.recv_time[s] < OLD for s in services):
+    car, state, control = sm["carState"], sm["selfdriveState"], sm["carControl"]
+    gear = str(car.gearShifter)
+    if gear == "unknown" and since is None:  # the first messages can be from before the gear was read
+      why = "the gear isn't known"
+    elif gear != "park":
+      why = f"the gear is {gear}"
+      break
+    elif not car.standstill or abs(car.vEgo) > 0.1:
+      why = "the car is moving"
+      break
+    elif state.enabled or state.active or control.enabled or control.latActive or control.longActive:
+      why = "openpilot is engaged"
+      break
+    else:
+      since = now if since is None else since
+      if hold and now - since >= hold:
+        sys.exit()
+      continue
+  elif since is not None:
+    why = "the messages from WhiskersPilot stopped"
+    break
+  if since is None and now - start > WAIT:
+    break
+print(f"==> not {IDLE}: {why}", flush=True)
+sys.exit(1)
+EOF
+}
+
+# before anything that stops WhiskersPilot: the car is off, or it has stood in Park for 2 s with the engine running and nothing engaged
+standing() { parked || still 2 || die "the car is on, and not standing still in Park"; }
+
 stop_openpilot() {
   say "stopping WhiskersPilot"
   sudo systemctl stop comma
@@ -305,6 +360,24 @@ progress() {
 
 # *** swap, trial and rollback ***
 
+# With the car on, the build ends as soon as the car is no longer idle in Park: it would take processor and memory from driving
+build_while_standing() {  # <fresh>
+  if parked; then build "$1"; return; fi
+  set -m  # a process group of its own, to end all of it
+  ( trap - ERR; build "$1" ) &
+  local job=$!
+  set +m
+  if ! still 0 "$job"; then
+    sleep 2  # turning the car off ends the messages first
+    if ! parked; then
+      sudo kill -TERM -- "-$job" 2>/dev/null || true
+      wait "$job" || true
+      die "the car didn't stay idle in Park, so the build was stopped. The installed version keeps running"
+    fi
+  fi
+  wait "$job"
+}
+
 ACTIVATING=0
 
 place() {  # <version>
@@ -314,17 +387,20 @@ place() {  # <version>
 }
 
 activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
-  parked || die "the car is on"
+  standing
   save_access
-  rm -rf "$PREVIOUS" "$DEV/previous_params" "$FAILED"
-  cp -aL "$PARAMS/d" "$DEV/previous_params"
-  if [ -e "$DEV/updates_held" ]; then rm -f "$DEV/previous_params/DisableUpdates"; fi  # held by this script, not one of the operator's settings
+  rm -rf "$DEV/previous_params.new"
+  cp -aL "$PARAMS/d" "$DEV/previous_params.new"
+  if [ -e "$DEV/updates_held" ]; then rm -f "$DEV/previous_params.new/DisableUpdates"; fi  # held by this script, not one of the operator's settings
   write_continue
   if online; then touch "$DEV/was_online"; else rm -f "$DEV/was_online"; fi
   sync
 
+  standing  # again, right before it is stopped. Nothing of the way back is gone before this
   ACTIVATING=1
   stop_openpilot
+  rm -rf "$PREVIOUS" "$DEV/previous_params" "$FAILED"
+  mv "$DEV/previous_params.new" "$DEV/previous_params"
   echo 0 > "$TRIAL"
   echo "$COMMIT" > "$DEV/version"
   if [ -f "$INSTALL/launch_openpilot.sh" ]; then mv "$INSTALL" "$PREVIOUS"; else rm -rf "$INSTALL"; fi
@@ -456,6 +532,8 @@ while True:
 EOF
 }
 
+busy() { in_use && ! still 2; }
+
 watch() {
   say "start $(< "$TRIAL"): waiting until it runs steadily"
   local drove=0
@@ -473,11 +551,11 @@ watch() {
       die "it doesn't run, and there is no earlier version to go back to"
     fi
     { screen 25; openpilot_log 5 1; } || true
-    in_use || break  # right before it is stopped: never while the car is on
+    busy || break  # right before it is stopped: never while the car is driving
     drove=1
-    say "something is wrong, but the car is on: deciding once it is off"
-    state "trial: something is wrong, deciding once the car is off"
-    while in_use; do sleep "${WHISKERS_CAR_POLL:-5}"; done
+    say "something is wrong, but the car is on: deciding once it is off or idle in Park"
+    state "trial: something is wrong, deciding once the car is off or idle in Park"
+    while busy; do sleep "${WHISKERS_CAR_POLL:-5}"; done
   done
   say "it doesn't run, going back to the version before"
   stop_openpilot
@@ -503,20 +581,21 @@ watch() {
 # *** commands ***
 
 deploy() {  # <ref> <fresh> <reset> <keep settings> <erase recordings and maps> <reboot>
-  parked || die "the car is on"
+  standing
   [ "$(df --output=avail -k "$DATA" | tail -n 1)" -gt $(( 5 * 1024 * 1024 )) ] || die "less than 5 GB free"
   wait_for_clock
   fetch "$1" "$2"
-  build "$2" || die "it doesn't build or doesn't load. The installed version keeps running"
+  build_while_standing "$2" || die "it doesn't build or doesn't load. The installed version keeps running"
   activate "$3" "$4" "$5" "$6"
 }
 
 rollback() {  # <with the settings from before>
-  parked || die "the car is on"
+  standing
   [ -d "$PREVIOUS" ] || die "there is no previous version"
   radar_safe "$PREVIOUS"
   save_access
   write_continue
+  standing
   ACTIVATING=1
   stop_openpilot
   if [ "$1" = 1 ]; then restore_params; fi
@@ -545,7 +624,7 @@ rollback() {  # <with the settings from before>
 }
 
 restart() {
-  parked || die "the car is on"
+  standing
   say "restarting WhiskersPilot"
   git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
   sudo systemctl stop comma
