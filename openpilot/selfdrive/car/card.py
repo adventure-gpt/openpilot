@@ -22,7 +22,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import brake_pause, camera_objects, radar_setting, spas_steering, steering_torque, straighten_wheel
+from openpilot.whiskers import brake_pause, camera_objects, last_meters, radar_setting, spas_steering, steering_torque, straighten_wheel
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.limit_press import LimitPress
@@ -72,7 +72,8 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'whiskersMapInfo', 'vehicleParameters', 'modelV2'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'whiskersMapInfo', 'vehicleParameters', 'modelV2',
+                                   *last_meters.SERVICES])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'whiskersCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
@@ -136,6 +137,9 @@ class Car:
     self.can_now: list = []
     self.spas = spas_steering.create(self.CP, self.params)  # WhiskersPilot
     self.straighten = straighten_wheel.create(self.CP, self.params) if self.spas is not None else None  # WhiskersPilot: after parking
+
+    self.last_meters = last_meters.LastMeters(self.params.get_bool(last_meters.PARAM))  # WhiskersPilot
+    self.torque_taken = False  # WhiskersPilot: since the last whiskersCarState
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
@@ -204,6 +208,7 @@ class Car:
     if self.spas is not None:  # WhiskersPilot
       self.can_now = [m for _, msgs in can_list for m in msgs]
       self.spas.see_hand(CS)
+      self.torque_taken |= bool(self.CI.CS.steer_state)
       if self.spas.take_over:
         CS.steerFaultPermanent = True
 
@@ -267,6 +272,7 @@ class Car:
       whiskers_send.whiskersCarState.steersByAngle = self.spas is not None and self.spas.by_angle
       whiskers_send.whiskersCarState.angleOffPath = self.spas is not None and self.spas.cannot_follow
       whiskers_send.whiskersCarState.wheelStraightens = self.straighten is not None and self.straighten.turns
+      whiskers_send.whiskersCarState.steersByTorque, self.torque_taken = self.torque_taken, False
       self.pm.send('whiskersCarState', whiskers_send)
 
     if RD is not None:
@@ -295,7 +301,7 @@ class Car:
         vp, paused = self.sm['vehicleParameters'] if known else None, self.v_cruise_helper.brake_pause.paused
         straightens = self.straighten is not None and self.straighten.owns  # only in Park
         spas_sends = self.spas.update(CS, CC, vp, self.can_now, bool(self.CI.CS.steer_state), paused or straightens,
-                                      self.sm['modelV2'] if self.sm.updated['modelV2'] else None)
+                                      self.sm['modelV2'] if self.sm.updated['modelV2'] else None, self.last_meters.update(self.sm, CS))
         self.spas.give_back(CS)  # the controller reads the same object
         if self.straighten is not None:
           spas_sends = [*spas_sends, *self.straighten.update(CS, CC, vp, self.can_now, self.spas.state != "off", paused)]

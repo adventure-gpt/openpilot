@@ -245,9 +245,11 @@ class SonataCar:
     self.accel_request = self.accel_limited = self.torque = 0.0
     self.spas_state = 1
     # whether the power steering takes angles: "no", as on every try while driving so far, "yes" while it hears 0 km/h, or "drops" it after 3 s, twice,
-    # or "fails" in the middle of a turn, with the wheel at 30 degrees, and takes none after that
+    # or "fails" in the middle of a turn, with the wheel at 30 degrees, and takes none after that. Or it "faults" after 3 s, once: no torque for 0.05 s
+    # either, as on 2027-01-01 (0000004a)
     self.takes_angles = os.getenv("SIM_TAKES_ANGLES", "no")
     self.spas_angle, self.heard_zero, self.angle_frames, self.angle_run = 0.0, -100, 0, 0
+    self.fault_frames = 0
     self.scc_at = -math.inf
     self.hardest_request = 0.0
     self.aeb_frames = 0
@@ -284,6 +286,9 @@ class SonataCar:
       self.spas_state = 3
     if self.spas_state == 5 and self.takes_angles == "fails" and abs(self.spas_angle) > 30:
       self.spas_state, self.takes_angles = 3, "failed"
+    self.fault_frames = max(self.fault_frames - 1, 0)
+    if self.takes_angles == "faults" and self.angle_run > 300:
+      self.spas_state, self.takes_angles, self.fault_frames = 7, "yes", 5
     request = self.accel_request if now - self.scc_at < 0.2 else 0.0
     self.accel_limited += min(max(request - self.accel_limited, -BRAKE_JERK * 0.01), 3.0 * 0.01)
     self.requests.append(self.accel_limited)
@@ -320,7 +325,9 @@ class SonataCar:
                                                                                                                               Buttons.SET_DECEL)
     button = self.button if now - self.pressed_at < 0.2 else Buttons.NONE
     out = [("TCS11", 0, {}), ("SAS11", 0, {"SAS_Angle": state.steering_angle}), ("LVR12", 0, {"CF_Lvr_Gear": 0 if self.world.parked else 5}),
-           ("MDPS12", 0, {"CR_Mdps_StrColTq": state.user_torque / 100, "CR_Mdps_OutTq": self.torque * 38, "CF_Mdps_ToiActive": self.torque != 0}),
+           ("MDPS12", 0, {"CR_Mdps_StrColTq": state.user_torque / 100, "CR_Mdps_OutTq": self.torque * 38,
+                          "CF_Mdps_ToiActive": self.torque != 0 and not self.fault_frames,
+                          "CF_Mdps_ToiUnavail": self.fault_frames > 0}),
            ("EMS16", 0, {"CF_Ems_AclAct": state.user_gas > 0 or self.world.gas_pressed, "AliveCounter": f % 4}), ("LKAS11", 2, {"CF_Lkas_MsgCount": f % 16})]
     if f % 2 == 0:
       n = f // 2

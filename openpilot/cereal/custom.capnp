@@ -101,6 +101,7 @@ struct WhiskersCarState @0xda96579883444c35 {
   steersByAngle @13 :Bool;       # the power steering steers by angle, or is about to, spas_steering.py
   angleOffPath @14 :Bool;        # it does, but the wheel can't be where the path wants it, in a tight corner or out of one: the driver has to steer
   wheelStraightens @15 :Bool;    # the parked car turns its wheel to the middle by itself, straighten_wheel.py
+  steersByTorque @16 :Bool;      # the power steering says that it takes the usual torque, or did since the last message. Only with angle steering
 
   enum LightSwitch {
     unknown @0;
