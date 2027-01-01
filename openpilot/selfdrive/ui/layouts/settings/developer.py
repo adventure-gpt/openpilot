@@ -34,6 +34,11 @@ DESCRIPTIONS = {
     "holds it for three seconds, stops once, and waits for you. Gas, brake, any button or a hand steering ends it. It turns itself off as it " +
     "starts, or when you turn the car off. Never tried in a car."
   ),
+  'sweep_test': tr_noop(
+    "TEST VERSION. Turns the wheel all the way left, then all the way right, by angle, at about 5 mph. Each side only starts when you press Set while " +
+    "WhiskersPilot is engaged. The brake ends it at once. It needs an empty place with 20 m clear to every side. Until both sides are done or you turn " +
+    "this off, angle steering does nothing else. Changing this restarts WhiskersPilot if the car is on."
+  ),
 }
 
 
@@ -84,6 +89,14 @@ class DeveloperLayout(Widget):
       callback=self._on_brake_test,
     )
 
+    self._sweep_test_toggle = toggle_item(
+      lambda: tr("SPAS Lock Sweep Test"),
+      description=lambda: tr(DESCRIPTIONS["sweep_test"]),
+      initial_state=self._params.get_bool("WhiskersSpasSweepTest"),
+      callback=self._on_sweep_test,
+      enabled=lambda: not ui_state.engaged,
+    )
+
     self._lat_maneuver_toggle = toggle_item(
       lambda: tr("Lateral Maneuver Mode"),
       description="",
@@ -113,6 +126,7 @@ class DeveloperLayout(Widget):
       self._ssh_keys,
       self._joystick_toggle,
       self._brake_test_toggle,
+      self._sweep_test_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
       self._alpha_long_toggle,
@@ -167,6 +181,7 @@ class DeveloperLayout(Widget):
       ("SshEnabled", self._ssh_toggle),
       ("JoystickDebugMode", self._joystick_toggle),
       ("WhiskersBrakeTest", self._brake_test_toggle),
+      ("WhiskersSpasSweepTest", self._sweep_test_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
@@ -184,6 +199,10 @@ class DeveloperLayout(Widget):
 
   def _on_enable_ssh(self, state: bool):
     self._params.put_bool("SshEnabled", state, block=True)
+
+  def _on_sweep_test(self, state: bool):
+    self._params.put_bool("WhiskersSpasSweepTest", state, block=True)
+    self._params.put_bool("OnroadCycleRequested", True, block=True)  # card reads it when it starts
 
   def _brake_test_missing(self) -> str | None:
     if ui_state.CP is None or not ui_state.has_longitudinal_control or not can_brake_harder(ui_state.CP):

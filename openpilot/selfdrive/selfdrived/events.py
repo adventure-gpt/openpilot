@@ -396,6 +396,8 @@ def joystick_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster,
 def longitudinal_maneuver_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   if 'whiskersBrakeTest' in sm.data and sm.alive['whiskersBrakeTest']:
     return brake_test_alert(sm, metric, Priority.LOW)
+  if 'whiskersCarState' in sm.data and sm['whiskersCarState'].sweepTitle:
+    return sweep_test_alert(sm, Priority.LOW)
   ad = sm['alertDebug']
   audible_alert = AudibleAlert.prompt if 'Active' in ad.alertText1 else AudibleAlert.none
   alert_status = AlertStatus.userPrompt if 'Active' in ad.alertText1 else AlertStatus.normal
@@ -408,6 +410,8 @@ def longitudinal_maneuver_alert(CP: car.CarParams, CS: car.CarState, sm: messagi
 def longitudinal_maneuver_ready_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   if 'whiskersBrakeTest' in sm.data and sm.alive['whiskersBrakeTest']:
     return brake_test_alert(sm, metric, Priority.LOWER)
+  if 'whiskersCarState' in sm.data and sm['whiskersCarState'].sweepTitle:
+    return sweep_test_alert(sm, Priority.LOWER)
   return NormalPermanentAlert("Longitudinal Maneuver Mode", "Ensure road ahead is clear")
 
 
@@ -416,6 +420,12 @@ def brake_test_alert(sm: messaging.SubMaster, metric: bool, priority: Priority) 
   text_1, text_2, urgent, sound = brake_test_text(sm['whiskersBrakeTest'], metric)
   return Alert(text_1, text_2, AlertStatus.userPrompt if urgent else AlertStatus.normal, AlertSize.mid,
                priority, VisualAlert.none, AudibleAlert.prompt if sound else AudibleAlert.none, 0.2)
+
+
+def sweep_test_alert(sm: messaging.SubMaster, priority: Priority) -> Alert:
+  """WhiskersPilot, TEST VERSION ONLY: whiskers/spas_sweep_test.py"""
+  state = sm['whiskersCarState']
+  return Alert(state.sweepTitle, state.sweepText, AlertStatus.normal, AlertSize.mid, priority, VisualAlert.none, AudibleAlert.none, 0.2)
 
 
 def personality_changed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:

@@ -219,7 +219,7 @@ class SelfdriveD:
 
     # WhiskersPilot: the one-stop brake test, for as long as it has something to say
     brake_test = self.sm['whiskersBrakeTest'].step if self.sm.alive['whiskersBrakeTest'] else 'off'
-    if brake_test != 'off':
+    if brake_test != 'off' or self.sm['whiskersCarState'].sweepTitle:
       self.events.add(EventName.longitudinalManeuver)
 
     # Add startup event

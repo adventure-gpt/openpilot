@@ -123,6 +123,8 @@ struct WhiskersCarState @0xda96579883444c35 {
     offRefused @5;
     offError @6;
   }
+  sweepTitle @20 :Text;          # what the screen says during the lock sweep test, spas_sweep_test.py. Empty without it
+  sweepText @21 :Text;
 
   enum LightSwitch {
     unknown @0;
