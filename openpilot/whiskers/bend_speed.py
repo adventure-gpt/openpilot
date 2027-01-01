@@ -33,6 +33,9 @@ PARAM = "WhiskersBendSpeed"
 SERVICE = 'whiskersMapInfo'
 
 HOLDS = 2.0              # m/s^2 sideways on a flat road, with the usual torque. More of it holds as much more
+# ...and this much more in a wider bend, by its radius in m. On 37 bends of seven drives full torque held 1.95 in the median below 70 m and 2.48 above it. Below
+# it 14 of 23 need more than there is at today's speed already, above it 1 of 14, and 2 with this. With 2.4 in all it would be 6 of them
+WIDER = ((65.0, 80.0), (0.0, 0.17))
 MOST_BANK = 0.45         # m/s^2 that a road tilted to the outside may take off that: 2.6 degrees
 BANK_OVER = 1.0          # s. The measured bank goes up and down by 0.2 within 20 m, and the brake shouldn't
 RADIUS = (40.0, 110.0)   # m. The map is wrong too often about tighter ones, and wider ones need no help
@@ -71,7 +74,7 @@ class BendSpeed:
 
   def __init__(self, CP, dt: float):
     self.dt = dt
-    self.holds = HOLDS * TorqueLimit(CP).at(0.0)
+    self.torque = TorqueLimit(CP).at(0.0)
     self.reset()
 
   def reset(self) -> None:
@@ -128,8 +131,9 @@ class BendSpeed:
       if ahead <= 0 or bend.start - self.odometer > FAR:
         continue
       share = self._share(sm['modelV2'], bend)
-      holds = self.holds - min(max(-bend.side * self.bank, 0.0), MOST_BANK)
-      speed = max(math.sqrt(holds * self._radius(bend, share)), SLOWEST)
+      radius = self._radius(bend, share)
+      holds = (HOLDS + float(np.interp(radius, *WIDER))) * self.torque - min(max(-bend.side * self.bank, 0.0), MOST_BANK)
+      speed = max(math.sqrt(holds * radius), SLOWEST)
       need = (v_ego ** 2 - speed ** 2) / (2 * max(ahead, v_ego / 2, 5.0))
       if not bend.begun and share >= AGREES[0] and v_ego > speed + MIN_OVER and need >= START:
         bend.begun, self.why = True, f"{round(bend.radius)} m bend in {round(bend.start - self.odometer)} m"
