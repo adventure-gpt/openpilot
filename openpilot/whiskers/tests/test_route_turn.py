@@ -24,6 +24,7 @@ class FakeSM(dict):
     super().__init__()
     self.updated, self.valid = {}, {}
     self.put('whiskersLaneChange', messaging.new_message('whiskersLaneChange'), False)
+    self.put('vehicleParameters', messaging.new_message('vehicleParameters'))
 
   def put(self, name, msg, valid=True):
     self[name], self.updated[name], self.valid[name] = getattr(msg.as_reader(), name), True, valid

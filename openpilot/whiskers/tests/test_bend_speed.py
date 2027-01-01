@@ -7,7 +7,7 @@ from openpilot.cereal import messaging
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.whiskers.bend_speed import HARDEST, HOLDS, OUT, BendSpeed
+from openpilot.whiskers.bend_speed import HARDEST, HOLDS, MOST_BANK, OUT, BendSpeed
 from openpilot.whiskers.tests.test_route_turn import FakeSM
 from openpilot.whiskers.tests.test_steering_torque import car_params
 
@@ -16,12 +16,15 @@ T = np.array(ModelConstants.T_IDXS)
 
 class Drive:
   """20 Hz: a car on a road with one bend. share: how much of the bend the model has in its path before the car is in it."""
-  def __init__(self, radius=60.0, heading=60.0, speed=15.0, share=0.5, side=1, at=150.0, drawn=None):
+  def __init__(self, radius=60.0, heading=60.0, speed=15.0, share=0.5, side=1, at=150.0, drawn=None, roll=0.0, known=True):
     self.radius, self.heading, self.set, self.v, self.share, self.side, self.at = radius, heading, speed, speed, share, side, at
     self.length = radius * math.radians(heading)
     self.drawn = drawn or (lambda d: radius)  # m, the map's radius by the m to the bend
     self.x = self.a = 0.0
     self.frame, self.sm, self.map_says, self.log = 0, FakeSM(), True, []
+    msg = messaging.new_message('vehicleParameters')
+    msg.vehicleParameters.roll = roll      # positive: the right side is lower
+    self.sm.put('vehicleParameters', msg, known)
 
   def step(self, source):
     sm, d = self.sm, self.at - self.x
@@ -66,6 +69,25 @@ class TestBendSpeed(OpenpilotTestCase):
       assert not any(wish < -0.1 for d, *_, wish in drive.log if wish is not None and d < -32.0), "no braking from the tight part on"
       inside = [planned if wish is None else min(planned, wish) for d, _, planned, wish in drive.log if -drive.length < d < 0]
       assert max(inside) <= OUT + 0.01, "no leap out of it"
+
+  def test_a_road_that_is_tilted_to_the_outside(self):
+    """Drives 0x3a and 0x41: a left bend of 90 m on a road that falls away to the right. What holds it on a flat road doesn't there"""
+    for side in (1, -1):
+      def drive(side=side, **tilt):
+        d = Drive(radius=90.0, heading=57.0, speed=14.2, side=side, **tilt)
+        d.through()
+        return d
+      flat = drive()
+      assert all(wish is None for *_, wish in flat.log), "0.8 m/s too fast is no reason"
+      for same in (drive(roll=side * 0.04), drive(roll=-side * 0.04, known=False), drive(roll=math.nan)):
+        assert same.log == flat.log, "nothing is faster or slower than on a flat road"
+      outward = drive(roll=-side * 0.04)
+      holds = HOLDS - 0.04 * 9.81
+      assert all(v ** 2 / 90.0 < holds + 0.15 for v in outward.speeds(-40, -25)), "where it is tightest the steering holds it"
+      assert min(outward.speeds(-200, 200)) > math.sqrt(holds * 90.0) - 0.7
+      assert min(wish for *_, wish in outward.log if wish is not None) > -0.75
+      steep = drive(roll=-side * 0.15)
+      assert min(steep.speeds(-200, 200)) > math.sqrt((HOLDS - MOST_BANK) * 90.0) - 0.7, "a measured tilt that can't be is not believed"
 
   def test_only_what_both_show(self):
     for drive in (Drive(share=0.1), Drive(radius=130.0), Drive(radius=25.0), Drive(heading=15.0), Drive(speed=11.0)):

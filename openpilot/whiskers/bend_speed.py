@@ -9,6 +9,10 @@ with 29 of 41, 100 m ahead. So on 2026-12-29 the car went into such bends with 3
 * Down to what the steering holds there and no further, early and evenly, so that nothing has to be braked in the bend. From its tightest place on the driving
   model decides again, without a leap.
 * It can only make the plan slower, never by more than HARDEST.
+* A road that is tilted to the outside takes its part of what the steering holds. In 16 places above 28 mph, on five drives, where it gave all it has, it held
+  1.8 to 2.9 m/s^2, and 2.0 to 2.3 on all of them once the bank was taken out. One left bend of 90 m with 0.4 to 0.6 m/s^2 of that was driven on two drives with
+  32 and 33 mph, without a slowdown, and the steering was at its limit both times. Seconds after one of them the driver shook the wheel. How the road is tilted
+  before a bend was a fair sign of how it is in it. One that is tilted to the inside makes nothing faster here: that is known too late.
 * Once the car is in the bend the model's path counts, not the map's radius: there the model has it about right. The map had 58 m for a bend
   of 84 to 110 m, and the car was braked with 1.1 m/s^2 in the middle of it for 25 mph.
 * And where the model has less of a bend there than the map, a little too fast is worth a little braking: 3 mph too fast in one of 100 m took 1.1 m/s^2 as
@@ -21,13 +25,16 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers.steering_torque import TorqueLimit
 
 PARAM = "WhiskersBendSpeed"
 SERVICE = 'whiskersMapInfo'
 
-HOLDS = 2.0              # m/s^2 sideways, with the usual torque. More of it holds as much more
+HOLDS = 2.0              # m/s^2 sideways on a flat road, with the usual torque. More of it holds as much more
+MOST_BANK = 0.45         # m/s^2 that a road tilted to the outside may take off that: 2.6 degrees
+BANK_OVER = 1.0          # s. The measured bank goes up and down by 0.2 within 20 m, and the brake shouldn't
 RADIUS = (40.0, 110.0)   # m. The map is wrong too often about tighter ones, and wider ones need no help
 LEAST_HEADING = 20.0     # degrees
 SEEN_NEAR = 8.0          # m either side of the map's bend
@@ -73,6 +80,7 @@ class BendSpeed:
     self.accel: float | None = None
     self.odometer = 0.0
     self.age = self.left = math.inf
+    self.bank: float | None = None  # m/s^2 to the right
     self.why = ""
 
   def _read(self, info, valid: bool) -> None:
@@ -99,6 +107,11 @@ class BendSpeed:
     near = float(np.interp(self.odometer - bend.start, (0.0, IN_BEND), (0.0, 1.0)))
     return bend.radius / (1.0 + near * (float(np.clip(MORE * share, WIDEST, 1.0)) - 1.0))
 
+  def _tilt(self, sm) -> None:
+    roll = sm['vehicleParameters'].roll if sm.valid['vehicleParameters'] else 0.0
+    bank = roll * ACCELERATION_DUE_TO_GRAVITY if math.isfinite(roll) else 0.0
+    self.bank = bank if self.bank is None else self.bank + (bank - self.bank) * self.dt / BANK_OVER
+
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     self.odometer += max(v_ego, 0.0) * self.dt
     self.age += self.dt
@@ -107,6 +120,7 @@ class BendSpeed:
       self._read(sm[SERVICE], sm.valid[SERVICE])
     if self.age > STALE_SECONDS or not sm.valid['modelV2']:
       self.bends = []
+    self._tilt(sm)
 
     wanted, self.active = None, None
     for bend in self.bends:
@@ -114,7 +128,8 @@ class BendSpeed:
       if ahead <= 0 or bend.start - self.odometer > FAR:
         continue
       share = self._share(sm['modelV2'], bend)
-      speed = max(math.sqrt(self.holds * self._radius(bend, share)), SLOWEST)
+      holds = self.holds - min(max(-bend.side * self.bank, 0.0), MOST_BANK)
+      speed = max(math.sqrt(holds * self._radius(bend, share)), SLOWEST)
       need = (v_ego ** 2 - speed ** 2) / (2 * max(ahead, v_ego / 2, 5.0))
       if not bend.begun and share >= AGREES[0] and v_ego > speed + MIN_OVER and need >= START:
         bend.begun, self.why = True, f"{round(bend.radius)} m bend in {round(bend.start - self.odometer)} m"
