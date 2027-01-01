@@ -283,7 +283,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersTooTight", Place.ALERTS, tr_noop("Turn Too Tight"), tr_noop(
     "Warns with a sound before a turn that is tighter than the car can steer by itself, so that you can steer it yourself. That is so in sharp corners at " +
     "walking or parking speed, and in any turn that needs more than the steering motor gives when the car can't steer it by angle. " +
-    "It goes by the driving model's path for the next 4 seconds, and doesn't notice every such turn."), default=True),
+    "It goes by the driving model's path for the next 4 seconds and by what steers at that moment, and doesn't notice every such turn."), default=True),
   Feature("WhiskersStopAhead", Place.ALERTS, tr_noop("Stop Ahead Warning"), tr_noop(
     "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, " +
     "because the map doesn't know their color. It never brakes. A missing sign on the map means nothing."), default=True),

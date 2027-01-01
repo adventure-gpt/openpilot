@@ -14,7 +14,7 @@ TIMES = [10 * (i / 32) ** 2 for i in range(33)]
 
 
 class Messages(dict):
-  def __init__(self, accel_at, v, by_angle, off_path=False):
+  def __init__(self, accel_at, v, by_angle, off_path=False, status="unknown"):
     """accel_at: m/s^2 sideways in so many s"""
     super().__init__()
     model = messaging.new_message("modelV2").modelV2
@@ -22,7 +22,7 @@ class Messages(dict):
     model.orientationRate.z = [accel_at(t) / v for t in TIMES]
     model.velocity.x = [v] * 33
     state = messaging.new_message("whiskersCarState").whiskersCarState
-    state.steersByAngle, state.angleOffPath = by_angle, off_path
+    state.steersByAngle, state.angleOffPath, state.angleSteering = by_angle, off_path, status
     self["modelV2"], self["whiskersCarState"] = model.as_reader(), state.as_reader()
     self.alive = self.valid = dict.fromkeys(self, True)
     self.updated = dict.fromkeys(self, False)
@@ -38,10 +38,10 @@ class TestTooTight(OpenpilotTestCase):
     self.source.read_settings(Params())
     self.shown = ""
 
-  def drive(self, seconds, accel=lambda t: 0.0, v=10.0, by_angle=False, engaged=True, off_path=False, **car_state):
+  def drive(self, seconds, accel=lambda t: 0.0, v=10.0, by_angle=False, engaged=True, off_path=False, status="unknown", **car_state):
     """[alert or None] for every step"""
     CS = SimpleNamespace(**({"steeringPressed": False, "brakePressed": False, "standstill": False, "vEgo": v} | car_state))
-    sm, seen = Messages(accel, v, by_angle, off_path), []
+    sm, seen = Messages(accel, v, by_angle, off_path, status), []
     for i in range(round(seconds * 100)):
       sm.updated["modelV2"] = i % 5 == 0
       alert = self.source.update(sm, CS, engaged, self.shown, False)
@@ -51,7 +51,7 @@ class TestTooTight(OpenpilotTestCase):
 
   def test_before_the_turn_and_one_chime(self):
     self.drive(3)
-    seen = self.drive(3, lambda t: 2.8 if t > 2 else 0.0)
+    seen = self.drive(3, lambda t: 3.0 if t > 2 else 0.0)
     first = next(i for i, a in enumerate(seen) if a is not None)
     assert first < 25 and all(seen[first:]) and seen[first].alert_type == ALERT_TYPE
     sounds = [a.audible_alert != AudibleAlert.none for a in seen[first:]]
@@ -60,7 +60,27 @@ class TestTooTight(OpenpilotTestCase):
 
   def test_not_in_what_torque_holds(self):
     assert not any(self.drive(5, lambda t: 1.8))
-    assert not any(self.drive(5, lambda t: 2.5, v=25.0)) and any(self.drive(2, lambda t: 2.8, v=25.0))
+    assert not any(self.drive(5, lambda t: 2.4, v=25.0)) and any(self.drive(2, lambda t: 2.9, v=25.0))
+
+  def test_not_in_the_bends_that_torque_made_on_0000004f(self):
+    """0.78 to 0.97 of torque in the path for a moment, 0.66 to 0.82 when driven"""
+    for share in (0.82, 0.9):
+      assert not any(self.drive(0.7, lambda t, a=share * self.source.capacity: a if t > 2 else 0.0, v=12.0)), share
+      assert not any(self.drive(3, v=12.0))
+
+  def test_nearly_too_tight_for_a_second(self):
+    seen = self.drive(3, lambda t: 0.9 * self.source.capacity if t > 2 else 0.0, v=12.0)
+    assert not any(seen[:90]) and all(seen[110:])
+
+  def test_it_ends_when_angle_steering_takes_the_bend(self):
+    tight = lambda t: 3.2 if t > 1 else 0.0  # noqa: E731
+    assert self.drive(1.5, tight, status="ready")[-1] is not None
+    assert not any(self.drive(3, tight, by_angle=True, status="ready"))
+
+  def test_it_says_what_is_missing(self):
+    for status, v, accel, text in (("unknown", 10.0, 3.2, "Motor"), ("waits", 10.0, 3.2, "Without Angle"), ("waits", 5.0, 4.0, "Motor")):
+      self.drive(6)
+      assert text in self.drive(1.5, lambda t, a=accel: a, v=v, status=status)[-1].alert_text_2, (status, v)
 
   def test_not_while_it_steers_by_angle_or_the_driver_does(self):
     tight = lambda t: 4.0  # noqa: E731

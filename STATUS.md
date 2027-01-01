@@ -7,6 +7,16 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## "Steer This Turn" only when the bend really is too tight (home36), never driven
+
+On 0000004f it came before four bends that torque then made. No panda change, and nothing about the driving changes.
+
+- It spoke from 0.8 of what torque can do, now from 0.95, or after a second over 0.85. Replayed over 435 recorded minutes: 45 times instead of 79, and 10 instead of 26 of them needless.
+  On 0000004f only the one at the right turn is left, which torque couldn't do. Two of 16 bends just beyond torque (1.10 and 1.11 of it) have no early warning any more, only "Take Control".
+- It ends at once when angle steering takes the bend, and says "Too Tight Without Angle Steering" when only torque is the limit.
+- **Turning in early isn't mended.** Holding the turn back until the corner is near was simulated on 66 recorded turns and dropped: it gains 0.1 to 0.6 m and sends many of them wide,
+  toward the other lane, because the motor turns the wheel more slowly than a hand. The map can't say when, either: on 0000004f its crossing was 8 to 13 m too far on.
+
 ## Angle steering comes back after half a second, and the screen says why it is off (home35), never driven
 
 From drive 0000004f: it was paused for 46 % of the time below 40 mph, and three of four tight turns fell into a wait of 20 to 120 s. No panda change.

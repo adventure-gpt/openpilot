@@ -9,9 +9,17 @@ Angle steering may also be off, refused by the power steering, above its speed, 
 openpilot's "Take Control" comes when the motor already gives all it has and the car is running wide. This looks at the next 4 s of the driving model's path
 instead. TightTurnWarning in tight_turn.py does it by the map, but only on a route.
 
-The limits for torque come from 118 recorded minutes with the steering on. Of 12 turns that took over 0.8 of what torque can do, 10 were over it in the path
-before, 9 of them by 1.4 s or more. If torque had steered everywhere it would have spoken 30 times, 19 of them where over 0.7 was needed. Above 38 mph, where
-torque always steered then, 0.8 came six times and was never needed, 0.9 once.
+Until home35 it spoke from 0.8 of what torque can do. Torque does such bends: on 0000004f it said so four times, and torque then made all four. The path shows
+them about a quarter tighter than they are driven, as the car slows down more than the model plans. Replayed over 435 recorded minutes with the steering on:
+
+  limit                            spoke   and torque made it, without a hand   before the 16 bends beyond torque   s before, median
+  0.8, 0.9 above 38 mph            79      26                                   12                                  3.7
+  0.95                             39      8                                    10                                  1.8
+  0.95, or 0.85 for a second       45      10                                   10                                  2.3
+
+The two that it misses now took 1.10 and 1.11 of torque, the other four began with his hand on the wheel or at 7 to 9 mph. For those there is still "Take Control".
+
+It always goes by what steers at that moment. When angle steering takes the bend after all, the alert ends at once.
 
 It says something and changes nothing about the driving.
 """
@@ -28,8 +36,9 @@ from openpilot.selfdrive.selfdrived.events import ET, Alert, AlertSize, AlertSta
 from openpilot.whiskers.path_load import path_angle, path_load
 
 ALERT_TYPE = f"whiskersTooTight/{ET.WARNING}"
-TOO_TIGHT, TOO_TIGHT_FAST = 0.8, 0.9  # of what torque can do
-FAST = 17.0              # m/s, 38 mph
+TOO_TIGHT = 0.95         # of what torque can do
+NEARLY = 0.85            # the same, if the path goes on needing it...
+NEARLY_FOR = 20          # ...for so many of the model's messages in a row, 1 s
 ANGLE_TOO_TIGHT = 300.0  # degrees at the wheel, while it steers by angle
 ANGLE_OVER_BELOW = 100.0
 OVER_BELOW = 0.5         # the turn is over...
@@ -46,11 +55,12 @@ class TooTight:
     self.VM: VehicleModel | None = None
     self.capacity = 1.0
     self.load = 0.0
-    self.sure = 0                 # of the model's messages
+    self.sure = self.nearly = 0   # of the model's messages
     self.easy = math.inf          # s since the path needed much
     self.by_torque = 0.0          # s that torque steers, without a hand
     self.angle = 0.0              # degrees at the wheel that the path needs
     self.angle_sure = 0           # of the model's messages
+    self.was_by_angle = False
     self.show = 0.0               # s still to show it
     self.since_chime = math.inf   # s
     self.heard = CHIME_SECONDS    # s of the chime under way
@@ -70,12 +80,16 @@ class TooTight:
     by_angle = sm['whiskersCarState'].steersByAngle and sm.alive['whiskersCarState']
     nobody_else = known and engaged and not CS.steeringPressed and not CS.brakePressed and not CS.standstill
     self.by_torque = self.by_torque + DT_CTRL if nobody_else and not by_angle else 0.0
+    if by_angle and not self.was_by_angle:
+      self.show = 0.0             # it was said of torque
+    self.was_by_angle = by_angle
     off_path = by_angle and sm['whiskersCarState'].angleOffPath
     if not known:
-      self.sure = self.angle_sure = 0
+      self.sure = self.nearly = self.angle_sure = 0
     elif sm.updated['modelV2']:
       self.load = path_load(sm['modelV2'], self.VM, self.capacity)
-      self.sure = self.sure + 1 if self.load > (TOO_TIGHT_FAST if CS.vEgo > FAST else TOO_TIGHT) else 0
+      self.sure = self.sure + 1 if self.load > TOO_TIGHT else 0
+      self.nearly = self.nearly + 1 if self.load > NEARLY else 0
       self.angle = path_angle(sm['modelV2'], self.VM)
       self.angle_sure = self.angle_sure + 1 if self.angle > ANGLE_TOO_TIGHT else 0
       hard = self.angle > ANGLE_OVER_BELOW if by_angle else self.load > OVER_BELOW
@@ -85,7 +99,7 @@ class TooTight:
     if not (nobody_else if by_angle else self.by_torque >= TORQUE_FOR) or self.easy > OVER_AFTER:
       self.show = 0.0
       return None
-    if off_path or (self.angle_sure if by_angle else self.sure) >= SURE:
+    if off_path or (self.angle_sure >= SURE if by_angle else self.sure >= SURE or self.nearly >= NEARLY_FOR):
       if self.show <= 0.0 and self.since_chime > AGAIN_AFTER:
         self.heard = 0.0
       self.show = SHOW_SECONDS
@@ -95,7 +109,9 @@ class TooTight:
     if chime and shown == ALERT_TYPE:
       self.heard += DT_CTRL
       self.since_chime = 0.0
-    alert = Alert("Steer This Turn", "Too Tight for the Steering Motor", AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, VisualAlert.steerRequired,
+    # a car that can steer by angle, but doesn't now, perhaps could make it that way
+    without_angle = not by_angle and str(sm['whiskersCarState'].angleSteering) != "unknown" and self.angle <= ANGLE_TOO_TIGHT
+    alert = Alert("Steer This Turn", "Too Tight Without Angle Steering" if without_angle else "Too Tight for the Steering Motor", AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, VisualAlert.steerRequired,
                   AudibleAlert.prompt if chime else AudibleAlert.none, .2)
     alert.alert_type, alert.event_type = ALERT_TYPE, ET.WARNING
     return alert
