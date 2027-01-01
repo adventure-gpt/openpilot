@@ -21,7 +21,7 @@ class Messages(dict):
   def __init__(self):
     super().__init__()
     self.updated, self.valid = dict.fromkeys(SERVICES, False), dict.fromkeys(SERVICES, True)
-    self.logMonoTime = dict.fromkeys(SERVICES, 0)
+    self.seen, self.logMonoTime = dict.fromkeys(SERVICES, True), dict.fromkeys(SERVICES, 0)
     for name in SERVICES:
       self.send(messaging.new_message(name, valid=True))
     self.updated = dict.fromkeys(SERVICES, False)
