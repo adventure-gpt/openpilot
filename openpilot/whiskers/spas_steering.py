@@ -89,6 +89,13 @@ If there is one all the same it waits for 10 s, and above 25 mph it isn't asked 
 for a second while the car moves: in 78 recorded drives none did. If a hand comes with the letting go, it was the hand, which pauses it as always.
 WhiskersSpasReturns (on by default): without it the second time ends it for the drive. The driving screen shows why it doesn't steer by angle: see_why().
 
+WhiskersSpasSpeedOne (off by default) is a question to the power steering: does its check look for exactly 0 km/h? An older Hyundai fork said 1, and steered
+by angle at up to 41 mph. So on straight road at 28 to 34 mph it is steered by angle for 7 s, with 1 km/h in panda's answers once it steers. It begins at 0 as
+always: nobody has seen it begin at more, but it went on for 15 s at a true 1 to 6 km/h (00000036). If it says no, that is its usual fault after 5.01 s,
+here where nothing has to be steered. After one fault it is never tried again, and after three times without one the question is answered: speedOne in
+WhiskersSpasResult. Nothing else uses 1 km/h. The clock has to be far from where the real speed is read, as that begins the 5 s anew: on 0000004a there was no
+fault in 39 s at 29 mph, and for most of them the clock was there.
+
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
 """
@@ -109,7 +116,7 @@ from openpilot.whiskers.speed_clock import SpeedClock
 from openpilot.whiskers.wobble import Wobble
 
 ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "WhiskersSpasResult"
-TORQUE_BEGINS, RETURNS = "WhiskersSpasTorqueBegins", "WhiskersSpasReturns"
+TORQUE_BEGINS, RETURNS, SPEED_ONE = "WhiskersSpasTorqueBegins", "WhiskersSpasReturns", "WhiskersSpasSpeedOne"
 
 SPAS11, MDPS11, EMS_366, LKAS11, CLU11 = 0x390, 0x381, 0x366, 0x340, 0x4F1
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
@@ -179,6 +186,12 @@ SAY_BEFORE = round(1.0 / DT_CTRL)
 HEARS_TRUTH = round(1.3 / DT_CTRL)   # without a 0 until its 5 s begin anew. 1.18 s were enough on the road
 SHORT_LOAD = 0.8                     # of what torque can do: above CHECKED_FROM only such bends. The model shows them too wide while they are ahead
 SHORT_BEGINS, SHORT_ENDS = 1.2, 3.8  # s until the path bends, and until it is easy again. The handshake and the 0 before it take 0.3 s
+TRIAL_FROM, TRIAL_BELOW = 28 * CV.MPH_TO_MS, 34 * CV.MPH_TO_MS  # on the dash: the trial with 1 km/h begins
+TRIAL_SLOWEST = 26.5 * CV.MPH_TO_MS  # and goes on. Below 25.5 there is no check, and no fault would say nothing
+TRIAL_ZEROS = round(7.0 / DT_CTRL)   # its fault comes after 5.01
+TRIAL_CLOCK = (3.2, 6.5)             # ms, speed_clock.py: not between these
+TRIALS, TRIALS_HELD = 6, 3           # in a drive, and how often without a fault until the question is answered
+BETWEEN_TRIALS = round(30.0 / DT_CTRL)
 MOVES = 1.0                          # m/s. At a stop, with the engine switched off and on, the lamp may be on for other reasons
 JUDGE = round(0.15 / DT_CTRL)        # after it has let go: its fault came up to 0.02 s later, a hand on the torque sensor up to 0.08
 AFTER_PAUSE = round(0.2 / DT_CTRL)
@@ -246,9 +259,9 @@ def spas11(state: int, angle: float, alive: int) -> CanData:
   return CanData(SPAS11, data + bytes([crc8(data + b"\0"), 0]), 0)
 
 
-def false_speed(dat: bytes) -> CanData:
-  """The engine computer's real message, with 0 km/h in it"""
-  return CanData(EMS_366, dat[:5] + b"\0" + dat[6:], 0)
+def false_speed(dat: bytes, one: bool = False) -> CanData:
+  """The engine computer's real message, with 0 km/h in it. With 1 panda goes on at 0 until the power steering steers, and then at 1"""
+  return CanData(EMS_366, dat[:5] + bytes([one]) + dat[6:], 0)
 
 
 def create(CP, params):
@@ -259,13 +272,17 @@ def create(CP, params):
   last = params.get(RESULT) or {}
   return SpasSteering(CP, lambda result: params.put(RESULT, result), bool(params.get(ONLY_TIGHT, return_default=True)),
                       bool(last.get("againWorks")), last.get("motorRate"), last.get("quickFailed") or 0, bool(params.get(TORQUE_BEGINS, return_default=True)),
-                      bool(params.get(RETURNS, return_default=True)))
+                      bool(params.get(RETURNS, return_default=True)), bool(params.get(SPEED_ONE, return_default=True)), last.get("speedOne"))
 
 
 class SpasSteering:
   def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False, motor=None, quick_failed=0, torque_begins=True,
-               returns=True):
+               returns=True, speed_one=False, one_result=None):
     self.save = save
+    self.speed_one = speed_one
+    self.one_result = {k: int((one_result or {}).get(k) or 0) for k in ("held", "faults", "left")}  # trials with 1 km/h, kept between drives
+    self.trial = False               # this time by angle, or the one that is about to begin, is one
+    self.trials, self.trial_wait = 0, 0  # in this drive, and steps until the next one
     self.begins = torque_begins
     self.returns = returns
     self.torque_begins = 0           # of 384, with its side: what torque may begin with in this step
@@ -332,6 +349,7 @@ class SpasSteering:
     self.fault = 0                   # steps for which the power steering has had a fault, while the car moves
     self.judge = 0                   # steps until it counts that it has let go
     self.judged = (False, False, False)  # a dropout, with a fault, with a hand
+    self.judges_trial = False
     self.off_why = ""                # fault, dropouts or refused: off for the rest of the drive
     self.straight = 0                # steps
     self.told_zero = 0               # steps for which it has heard 0 km/h before it is asked
@@ -413,7 +431,7 @@ class SpasSteering:
                "wobble": self.wobble.result() if self.wobble else None, "zeroWaits": self.zeros.result() if self.zeros else None,
                "state": self.state, "stat": self.stat, "refused": self.refused, "counts": self.counts, "speeds": speeds, "events": self.events,
                "angleSteering": self.status, "againIn": self.again_in_seconds, "offWhy": self.off_why, "drops": self.drops, "faults": self.faults,
-               "inARow": self.in_a_row, "why": self.why, "without": {why: round(s, 1) for why, s in self.without.items()},
+               "speedOne": self.one_result, "inARow": self.in_a_row, "why": self.why, "without": {why: round(s, 1) for why, s in self.without.items()},
                "maxMph": 0.0 if self.off_why else round(min(self.take_below, WALKING if self.again_in else math.inf) * CV.MS_TO_MPH, 1)})
 
   def by_speed(self, CS) -> None:
@@ -451,8 +469,8 @@ class SpasSteering:
     if self.state == "steer" and self.quick and self.since_quick < AFTER_QUICK:
       self.quick = False
       self.quick_failed += 1
-    self.note(what, CS)
-    self.returning = True
+    self.note(what, CS, **({"trial": round(self.zeros_heard * DT_CTRL, 2)} if self.trial else {}))
+    self.returning, self.judges_trial = True, self.trial
     if what in ("epsLeft", "epsFault"):  # perhaps a hand or a fault comes with it
       self.judge, self.judged = JUDGE, (what == "epsFault", False)
     else:
@@ -474,6 +492,8 @@ class SpasSteering:
     if self.judge:
       return
     with_fault, hand = self.judged
+    if self.judges_trial and (with_fault or not hand):
+      self.one_result["faults" if with_fault else "left"] += 1
     if with_fault:
       self.faults += 1
       self.only_slow |= self.checked
@@ -532,9 +552,30 @@ class SpasSteering:
 
   def calm_ahead(self, CS) -> bool:
     """Whether the model's path is straight for long enough that a start may fail"""
-    seconds = CALM_AHEAD if self.careful else CALM_SOON
+    return self.calm_for(CALM_AHEAD if self.careful else CALM_SOON, STRAIGHT, CS)
+
+  def calm_for(self, seconds: float, accel: float, CS) -> bool:
     path = [angle for t, angle in self.ahead if t <= seconds] if self.ahead_age <= MODEL_KEPT else []
-    return len(path) > 0 and all(abs(self.VM.calc_curvature(math.radians(angle), CS.vEgo, 0.0)) * CS.vEgo ** 2 < STRAIGHT for angle in path)
+    return len(path) > 0 and all(abs(self.VM.calc_curvature(math.radians(angle), CS.vEgo, 0.0)) * CS.vEgo ** 2 < accel for angle in path)
+
+  def see_trial(self, CS) -> None:
+    """Every step: whether the next time by angle is a trial with 1 km/h"""
+    self.trial_wait = max(0, self.trial_wait - 1)
+    if self.state == "off":
+      answered = self.one_result["faults"] or self.one_result["held"] >= TRIALS_HELD
+      self.trial = self.speed_one and not answered and self.trials < TRIALS and \
+                   not self.trial_wait and not self.only_slow and self.clock_clear and TRIAL_FROM < self.shown(CS) < TRIAL_BELOW and \
+                   self.calm_for(AHEAD, STRAIGHT, CS)
+
+  @property
+  def clock_clear(self) -> bool:
+    """The power steering reads panda's answers for sure, and never the real speed"""
+    return self.clock is not None and self.clock.phase is not None and not TRIAL_CLOCK[0] < self.clock.phase < TRIAL_CLOCK[1]
+
+  def trial_over(self, CS) -> bool:
+    """Also long before a bend: torque has to hold that one"""
+    return self.zeros_heard >= TRIAL_ZEROS or self.shown(CS) < TRIAL_SLOWEST or not self.clock_clear or self.wheel_accel > EASY or \
+           not self.calm_for(AHEAD, EASY, CS)
 
   @property
   def take_below(self) -> float:
@@ -630,6 +671,7 @@ class SpasSteering:
     if self.state == "off" and want:
       self.go("ask")
       self.used = True
+      self.trials, self.trial_wait = self.trials + self.trial, BETWEEN_TRIALS if self.trial else self.trial_wait
       self.note("ask", CS)
     elif self.state in ("ask", "steer") and not want:
       by_itself = self.state == "steer" and self.stat == 7 and not (CS.steeringPressed or CS.brakePressed)
@@ -703,6 +745,8 @@ class SpasSteering:
 
   @property
   def wanted(self) -> bool:
+    if self.trial:
+      return True
     if self.checked and not self.always:
       return self.need if self.state in ("ask", "steer") else self.short_bend >= SURE and not self.only_slow
     return self.always or self.need or not self.only_tight
@@ -897,6 +941,7 @@ class SpasSteering:
     self.always = self.shown(CS) < (min(ALWAYS_UNTIL, SLOW_UNTIL) if self.always else min(ALWAYS_BELOW, SLOW_BELOW))
     self.see_five_seconds(CS)
     self.look_ahead(model)
+    self.see_trial(CS)
     if vp is not None:
       self.parameters, self.parameters_age = vp, 0
     elif self.state == "steer" and self.parameters_age < PARAMETERS_KEPT:
@@ -937,7 +982,13 @@ class SpasSteering:
     centered = vp is not None and abs(CS.steeringAngleDeg - vp.angleOffsetDeg) < CENTERED
     too_fast = CS.vEgo > GIVE_ALWAYS
     used_up = self.heard_enough or (self.zeros_heard > SOON_OVER and self.wheel_accel < EASY and abs(CC.actuators.curvature) * CS.vEgo ** 2 < EASY)
-    if self.state in ("ask", "steer") and want and self.checked and used_up:
+    if self.trial and self.state in ("ask", "steer") and want and self.trial_over(CS):
+      held = self.state == "steer" and self.zeros_heard >= TRIAL_ZEROS
+      self.one_result["held"] += held
+      self.note("oneHeld" if held else "trialEnds", CS, trial=round(self.zeros_heard * DT_CTRL, 2))
+      self.go("cancel")
+      want = False
+    elif self.state in ("ask", "steer") and want and self.checked and not self.trial and used_up:
       self.note("timeUp", CS)
       self.go("cancel")              # before its fault: that would cost the lamp, and torque for a moment
       want = False
@@ -988,7 +1039,7 @@ class SpasSteering:
     if self.real_speed is not None and self.real_speed[5] and (self.told_zero or self.state in ("ask", "steer")) and \
        min(self.since_zero, self.since_begun) > ZERO_MISSING:
       self.since_begun = 0
-      sends = [false_speed(self.real_speed), *sends]
+      sends = [false_speed(self.real_speed, self.trial), *sends]
     self.see_wobble(CS)
     if self.state == "steer":
       self.by_speed(CS)

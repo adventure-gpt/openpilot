@@ -260,6 +260,10 @@ FEATURES: tuple[Feature, ...] = (
     "holds, it stays off for the rest of the drive. Without this setting it stays off after the second time it lets go. " +
     "The driving screen says when it isn't steering by angle, and why: then steer tight turns yourself. Needs Steer by Angle at Low Speed."),
     default=True, next_drive=True),
+  Feature("WhiskersSpasSpeedOne", Place.DRIVING, tr_noop("Test Angle Steering Above 25 mph"), tr_noop(
+    "A test, not a feature: on straight road at 28 to 34 mph WhiskersPilot steers by angle for 7 seconds, to find out whether the power steering allows " +
+    "that for longer than 5 seconds when it is told 1 instead of 0 km/h. If it doesn't, its warning light can flash once, and the usual steering goes on. " +
+    "Keep your hands on the wheel. It ends by itself after one fault or three good tries. Needs Steer by Angle at Low Speed."), next_drive=True),
   Feature("WhiskersSpasHoldAtStop", Place.DRIVING, tr_noop("Hold the Wheel at a Stop"), tr_noop(
     "In the last 20 feet before a stop sign or a light, angle steering keeps the wheel where it is, instead of turning it toward where the driving model " +
     "guesses that you will go. It steers as always with your turn signal on, and where your route turns. Needs Steer by Angle at Low Speed."),

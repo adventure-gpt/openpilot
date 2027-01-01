@@ -7,6 +7,15 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## A test: 1 instead of 0 km/h for the power steering (home40-speed-1), never driven, off by default
+
+**Panda change** (opendbc): its answers may say 1 km/h instead of 0, if openpilot's first one does, and only while the power steering steers by angle.
+
+- The question: does the power steering's check of 5.01 s above 25.5 mph look for exactly 0? An older Hyundai fork said 1 and steered by angle up to 41 mph. Recorded drives can't say.
+- "Test Angle Steering Above 25 mph" (`WhiskersSpasSpeedOne`): on straight road at 28 to 34 mph, by angle for 7 s with 1 km/h. One fault, or three times without one, and it never
+  does it again. `speedOne` in `WhiskersSpasResult` has the answer. All other angle steering goes on with 0, and no limit has changed.
+- It won't help against letting go without a fault: that comes from reading the real speed.
+
 ## After drive 00000051 (home38), never driven
 
 No panda change.
