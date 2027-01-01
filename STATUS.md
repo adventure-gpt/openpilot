@@ -7,6 +7,17 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Why the power steering lets go of the angle by itself: measured, and panda answers sooner (home29), never driven
+
+On route 4a it left the angle four times by itself, at 7.5 to 32 mph. Right before each of the four, panda's 0 km/h had waited in its queue behind openpilot's messages
+(0.9 to 1.2 ms, one in seven answers waits). By chance that is about 1 in 100, so it points to the real speed being heard, but four cases prove nothing.
+
+**It changes panda** (flashed anew): the answer goes to the front of panda's queue (`send_first.h` in opendbc). On route 4a's messages that leaves 1.2 % instead of 6.1 % of the
+answers waiting for over 1 ms, and 11 % instead of 14 % over 0.3 ms: the one message that the CAN controller already holds still goes first. So don't expect that it never lets go any more.
+
+`zeroWaits` in `WhiskersSpasResult` says for every time it steered by angle how long the answers waited, the last five before it ended, and whether openpilot had asked for the end.
+`answer_waits.py` does the same from rlogs and says which guess the numbers point to. Not measured: the time on the bus itself, at least 0.25 ms.
+
 ## Angle steering with all of the wheel's range in slow corners (home28), never driven
 
 Asked for by Bryan, 2026-12-31: as much of the wheel as tight turns need at low speed, also from a stop, and the protection at higher speeds stays.
