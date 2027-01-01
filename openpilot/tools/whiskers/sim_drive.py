@@ -586,8 +586,10 @@ def main() -> int:
   as_expected = {"no": by_angle == 0.0, "drops": by_angle > 0.5 * end.get("seconds", 0.0), "fails": by_angle > 3.0, "failfault": by_angle > 3.0,
                  "faults": by_angle > 12.0, "returns": by_angle > 12.0, "stays": 2.0 < by_angle < 5.0,
                  "yes": by_angle > 0.6 * end.get("seconds", 0.0)}[args.angles]
-  if args.angles == "yes" and name in ("ramp", "short_bend"):  # over 24.5 mph all the time: by angle for less than the power steering's 5 s
+  if args.angles == "yes" and name in ("ramp", "short_bend"):  # over 25 mph all the time: by angle for less than the power steering's 5 s
     as_expected = by_angle < 5.0
+  if args.angles == "yes" and name == "corner":  # up to 29 mph before and after it
+    as_expected = by_angle > 10.0
   if name == "park" and args.angles == "yes":  # before the brake, and the wheel after it
     as_expected = by_angle > 5.0
   if name == "gas_start" and args.angles == "yes":  # 5 s of it with the gas

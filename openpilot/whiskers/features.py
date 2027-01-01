@@ -248,7 +248,7 @@ FEATURES: tuple[Feature, ...] = (
     "and your hand is still stronger. The panda enforces it. If the wheel jerks, or the car ever shows a steering fault, turn it off. Try it in an empty " +
     "lot first."), next_drive=True, parked=True),
   Feature("WhiskersSpasSteering", Place.DRIVING, tr_noop("Steer by Angle at Low Speed"), tr_noop(
-    "Below 24 mph, on straight roads too, WhiskersPilot asks the power steering for an angle, as a parking assistant does, instead of a limited force. " +
+    "Up to 25 mph, on straight roads too, WhiskersPilot asks the power steering for an angle, as a parking assistant does, instead of a limited force. " +
     "That way it may turn the wheel much farther. Faster than that the power steering only allows it for 5 seconds, so up to 36 mph it does short, tight " +
     "bends only. " +
     "Your hand on the wheel pauses it, braking ends it. " +

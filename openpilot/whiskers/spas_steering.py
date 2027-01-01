@@ -17,8 +17,8 @@ Since home29 that answer goes before all else that panda has to send, and how lo
 and it is asked again later, see "Coming back" below. The dash, the brakes and openpilot itself don't read
 0x366. panda stops by itself with a 7, the brake, above its speed, and 0.2 s after this process.
 
-It always steers by angle, on straight road too (Bryan, 2026-12-31, below 40 mph). Since home37 only below 23.5, see "Coming back". It goes on up to 24.5, so that
-it doesn't go back and forth, and both ways only after half a second of straight road: whoever steers finishes the bend. Only at 45 mph the usual torque takes
+It always steers by angle, on straight road too (Bryan, 2026-12-31, below 40 mph). Since home37 only up to 25, see "Coming back".
+It doesn't go back and forth, and both ways only after half a second of straight road: whoever steers finishes the bend. Only at 45 mph the usual torque takes
 over in a bend, too, and the driver is told. panda ends it at 47. Why not faster: two older Hyundai forks hand over at 41 and at 30 mph, one of them because
 the wheel wobbles faster than that, and no bend taken faster needs that much steering. Whether it wobbles here, and from what speed on, is measured:
 wobble.py.
@@ -78,14 +78,15 @@ Not in a bend: nothing steers during the handshake, and the wheel springs back w
 changes so fast (0000004f, 398 s: nothing steered for 0.3 s). So torque finishes the bend. Right after a hand it is still done, below 18 mph and if torque
 can't hold it.
 A fault of its own (the lamp, or "no torque") is more than letting go. All seven on the road came 5.01 s after the first 0, or 5.01 s after the dash's speed
-(0x4F1) had passed 25.5 mph if that was later, and were gone after 0.08 s. So it checks the speeds against each other, and above 24.5 mph it isn't
-steered by angle for longer, see CHECKED_FROM. Below that 24 s had no fault. Home35's "up to 31 mph" was wrong: three came at 26 to 30 mph on 00000051, and the third
-one ended it for that drive. So since home37 it always steers by angle up to 24.5 mph only. From there to 36 it does short bends that torque can't hold, begins
+(0x4F1) had passed 25.5 mph if that was later, and were gone after 0.08 s. So it checks the speeds against each other, and above 25 mph it isn't
+steered by angle for longer, see CHECKED_FROM. The dash counts because it shows up to 3 mph more than the wheels while the car brakes. Below that 24 s
+had no fault. Home35's "up to 31 mph" was wrong: three came at 26 to 30 mph on 00000051, and the third
+one ended it for that drive. So since home37 it always steers by angle up to 25 mph only. From there to 36 it does short bends that torque can't hold, begins
 right before them, and lets go after 4.4 s at the latest. After that the steering has to hear the true speed for a while: 1.2 s were enough. A bend that
 lasts longer stays with torque, and too_tight.py says it: torque begins at 0 when angle steering ends from here, and the car would run wide in mid-bend.
 And when it lets go without a fault is known now: speed_clock.py. It isn't asked while that is about to happen, and at once when it is over.
-If there is one all the same it waits for 10 s, and above 24.5 mph it isn't asked any more in this drive. The third one ends it, and so does any that lasts for a second while the car moves: in 78
-recorded drives none did. If a hand comes with the letting go, it was the hand, which pauses it as always.
+If there is one all the same it waits for 10 s, and above 25 mph it isn't asked any more in this drive. The third one ends it, and so does any that lasts
+for a second while the car moves: in 78 recorded drives none did. If a hand comes with the letting go, it was the hand, which pauses it as always.
 WhiskersSpasReturns (on by default): without it the second time ends it for the drive. The driving screen shows why it doesn't steer by angle: see_why().
 
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
@@ -110,7 +111,7 @@ from openpilot.whiskers.wobble import Wobble
 ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "WhiskersSpasResult"
 TORQUE_BEGINS, RETURNS = "WhiskersSpasTorqueBegins", "WhiskersSpasReturns"
 
-SPAS11, MDPS11, EMS_366, LKAS11 = 0x390, 0x381, 0x366, 0x340
+SPAS11, MDPS11, EMS_366, LKAS11, CLU11 = 0x390, 0x381, 0x366, 0x340, 0x4F1
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
 
 MAX_ANGLE = 450.0                    # degrees at the wheel, a bend of 5.5 m. panda: 450, the lock is at about 474. Reached at 3 to 5 mph on the car
@@ -169,8 +170,8 @@ FAULT_WAIT = 10                      # s after a short fault of the power steeri
 MAX_FAULTS = 3                       # short ones
 FAULT_STAYS = round(1.0 / DT_CTRL)   # a real one. On the road: 0.08 s at most
 HOLDS_BELOW, HOLDS_UNTIL = 36 * CV.MPH_TO_MS, 38 * CV.MPH_TO_MS  # it may begin, and has to end on a straight road
-CHECKED_FROM = 24.5 * CV.MPH_TO_MS   # above that the power steering ends it with a fault, 5.01 s after the first 0. The dash's speed counts, 25.5 mph
-SLOW_BELOW, SLOW_UNTIL = 23.5 * CV.MPH_TO_MS, CHECKED_FROM  # always by angle
+CHECKED_FROM = 25.25 * CV.MPH_TO_MS  # from 25.5 mph on the dash the power steering ends it with a fault, 5.01 s after the first 0
+SLOW_BELOW, SLOW_UNTIL = 25.1 * CV.MPH_TO_MS, CHECKED_FROM  # always by angle: also with a set speed of 25, which the dash shows as 24.9 to 25.1
 MOST_ZEROS = round(4.4 / DT_CTRL)    # of steps with a 0 above CHECKED_FROM
 SOON_OVER = round(3.0 / DT_CTRL)     # from then on torque takes over as soon as the bend is easy
 EASY = 1.0                           # m/s^2 sideways
@@ -301,6 +302,7 @@ class SpasSteering:
     self.quiet = QUIET               # steps
     self.need = False
     self.always = False              # slow enough to steer by angle all the time
+    self.dash: float | None = None   # m/s, 0x4F1
     self.checked = False             # fast enough for the power steering to end it with a fault after 5 s
     self.short_bend = 0              # of the model's messages: one that torque can't hold is about to begin, and it is over in time
     self.zeros_heard = 0             # steps with a 0 while checked. Its 5 s
@@ -370,6 +372,9 @@ class SpasSteering:
       elif address == LKAS11 and src == BLOCKED:
         self.torque_refused = True
         self.counts["torqueRefused"] += 1
+      elif address == CLU11 and src == 0 and len(dat) >= 3:
+        shown = (dat[1] | (dat[2] & 1) << 8) * 0.5 + (dat[0] >> 6) * 0.125
+        self.dash = shown * (CV.MPH_TO_MS if dat[2] & 2 else CV.KPH_TO_MS) if shown < 255 else None
     self.see_zeros(can)
     self.see_clock(can)
 
@@ -711,9 +716,13 @@ class SpasSteering:
   def heard_enough(self) -> bool:
     return self.zeros_heard >= MOST_ZEROS
 
+  def shown(self, CS) -> float:
+    """What the power steering compares with the false 0. While the car brakes the dash shows more than the wheels"""
+    return CS.vEgo if self.dash is None else max(CS.vEgo, self.dash)
+
   def see_five_seconds(self, CS) -> None:
     """Every step: how much of the 5 s is used up that the power steering waits before its fault"""
-    self.checked = CS.vEgo > CHECKED_FROM
+    self.checked = self.shown(CS) > CHECKED_FROM
     if self.since_any_zero > HEARS_TRUTH:
       self.zeros_heard = 0
     elif self.checked:
@@ -885,7 +894,7 @@ class SpasSteering:
       self.note("noTorque", CS)
       self.no_torque, self.tell = 0, TELL
 
-    self.always = CS.vEgo < (min(ALWAYS_UNTIL, SLOW_UNTIL) if self.always else min(ALWAYS_BELOW, SLOW_BELOW))
+    self.always = self.shown(CS) < (min(ALWAYS_UNTIL, SLOW_UNTIL) if self.always else min(ALWAYS_BELOW, SLOW_BELOW))
     self.see_five_seconds(CS)
     self.look_ahead(model)
     if vp is not None:

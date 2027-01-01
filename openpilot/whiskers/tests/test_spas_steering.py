@@ -465,7 +465,8 @@ class TestSpasSteering(OpenpilotTestCase):
       for mph in (15, 37):
         car = Car(Eps(strict=strict), v=mph * MPH).engage().on_a_straight_road().run(700)
         assert car.happened().count("ask") == most and car.happened().count(what) == most, (strict, mph, car.happened())
-        assert car.spas.state == "off" and car.spas.status == ("offRefused" if strict == "ask" else "offDropouts") and car.torque > 30000 and not car.refused and not car.spas.take_over
+        assert car.spas.state == "off" and car.spas.status == ("offRefused" if strict == "ask" else "offDropouts")
+        assert car.torque > 30000 and not car.refused and not car.spas.take_over
         assert car.without <= 35 * most and car.t - car.false_speeds[-1] > 300e6, car.without
       car = Car(Eps(strict=strict), v=30 * MPH).engage().on_a_straight_road()
       for i in range(60000):                              # ten minutes between 15 and 80 mph
@@ -1647,7 +1648,7 @@ class TestFiveSeconds(OpenpilotTestCase):
       assert car.faults == 3 and car.spas.status == "offFault" and 470 < car.longest < 500
 
   def test_all_the_time_below_and_not_above(self):
-    for mph, always in ((5, True), (15, True), (23, True), (24.6, False), (26, False), (30, False), (35, False)):
+    for mph, always in ((5, True), (15, True), (23, True), (25, True), (25.4, False), (26, False), (30, False), (35, False)):
       car = CheckedCar(v=mph * MPH)
       car.road = bends((200, 400, min(0.02, 1.2 / (mph * MPH) ** 2)))
       car.engage().run(60)
@@ -1657,14 +1658,31 @@ class TestFiveSeconds(OpenpilotTestCase):
   def test_up_and_down_in_speed(self):
     car = CheckedCar(v=15 * MPH).on_a_straight_road().engage().run(2)
     told = 0
-    for target in (35, 22, 27, 22, 24.9, 24.2, 24.9, 33, 20):
+    for target in (35, 22, 27, 22, 25.6, 24.2, 25.6, 33, 20):
       while abs(car.cs.vEgo - target * MPH) > 0.011:
         car.cs.vEgo += math.copysign(0.01, target * MPH - car.cs.vEgo)
         car.step()
         told += car.spas.dropped
       car.run(6)
-      assert (car.spas.state == "steer") == (target < 23.5), (target, car.happened())
+      assert (car.spas.state == "steer") == (target < 25), (target, car.happened())
     assert car.faults == told == 0 and not car.refused
+
+  def test_the_dash_counts_when_it_shows_more(self):
+    """While the car brakes it lags behind the wheels by up to 3 mph"""
+    def clu11(mph):
+      n = round(mph * 8)
+      return 0x4F1, bytes([(n & 3) << 6, n >> 2 & 0xFF, n >> 10 & 1 | 2, 0]), 0
+    car = CheckedCar(v=24 * MPH).on_a_straight_road()
+    for shown, checked in ((23.875, False), (25.125, False), (25.375, True), (70.0, True)):
+      car.spas.read([clu11(shown)])
+      assert abs(car.spas.dash - shown * MPH) < 1e-6
+      car.spas.see_five_seconds(car.cs)
+      assert car.spas.checked == checked, shown
+    car.spas.read([(0x4F1, bytes([0, 82, 0, 0]), 0)])      # km/h
+    assert abs(car.spas.dash - 41 / 3.6) < 1e-6
+    car.spas.read([(0x4F1, bytes([0, 82, 0, 0]), 128)])
+    car.spas.read([(0x4F1, bytes([0]), 0)])
+    assert abs(car.spas.dash - 41 / 3.6) < 1e-6
 
   def test_speeds_up_in_a_bend(self):
     """It can't wait for the straight road. So the driver is told a second before, and torque goes on"""
