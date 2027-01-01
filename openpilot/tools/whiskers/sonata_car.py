@@ -239,7 +239,8 @@ class SonataCar:
     self.requests: deque[float] = deque([0.0] * round(BRAKE_DELAY * 100), maxlen=round(BRAKE_DELAY * 100))
     self.accel_request = self.accel_limited = self.torque = 0.0
     self.spas_state = 1
-    # whether the power steering takes angles: "no", as on every try while driving so far, "yes" while it hears 0 km/h, or "drops" it after 3 s, twice
+    # whether the power steering takes angles: "no", as on every try while driving so far, "yes" while it hears 0 km/h, or "drops" it after 3 s, twice,
+    # or "fails" in the middle of a turn, with the wheel at 30 degrees, and takes none after that
     self.takes_angles = os.getenv("SIM_TAKES_ANGLES", "no")
     self.spas_angle, self.heard_zero, self.angle_frames, self.angle_run = 0.0, -100, 0, 0
     self.scc_at = -math.inf
@@ -270,12 +271,14 @@ class SonataCar:
           asked = dat[0] & 0xF
           self.spas_angle = int.from_bytes(dat[1:3], "little", signed=True) / 10
           self.spas_state = {0: 2, 1: 2, 2: 2, 3: 3}.get(asked, self.spas_state)
-          if self.takes_angles != "no" and (asked == 7 or (asked in (4, 5) and self.spas_state in (asked - 1, 5) and self.hears_zero)):
+          if self.takes_angles not in ("no", "failed") and (asked == 7 or (asked in (4, 5) and self.spas_state in (asked - 1, 5) and self.hears_zero)):
             self.spas_state = asked
     self.angle_run = self.angle_run + 1 if self.spas_state == 5 else 0
     self.angle_frames += self.spas_state == 5
     if self.spas_state == 5 and (not self.hears_zero or (self.takes_angles == "drops" and self.angle_run > 300)):
       self.spas_state = 3
+    if self.spas_state == 5 and self.takes_angles == "fails" and abs(self.spas_angle) > 30:
+      self.spas_state, self.takes_angles = 3, "failed"
     request = self.accel_request if now - self.scc_at < 0.2 else 0.0
     self.accel_limited += min(max(request - self.accel_limited, -BRAKE_JERK * 0.01), 3.0 * 0.01)
     self.requests.append(self.accel_limited)
