@@ -57,7 +57,7 @@ class CurveDrive(test_map_curves.Drive):
     self.sm.map_info = self.say
 
   def say(self, curves, on_route=True, valid=True):
-    self.sm.road(valid, curves=[{"start": c["start"] - 30, "tight": c["start"], "end": c["end"], "radius": c["radius"], "heading": -c["heading"],
+    self.sm.road(valid, curves=[{"start": c["start"] - 30, "tight": c["start"], "end": c["end"], "radius": c["radius"], "heading": c["heading"],
                                  "seen": self.seen, "speed": self.comfort} for c in curves])
 
 
@@ -100,9 +100,28 @@ class TestCurves(unittest.TestCase):
       drive.source.reset()
       drive.v, before = 33 * MPH, len(drive.log)
       drive.model_sees = sees
-      drive.sm.signal(right=drive.curve()["heading"] < 0, on=signal)
+      drive.sm.signal(right=drive.curve()["heading"] > 0, on=signal)
       drive.until(x=375)
       assert any(wish is not None and wish < -0.3 for *_, wish, _ in drive.log[before:]) == (signal or sees), (signal, sees)
+
+  def test_he_signals_the_other_way(self):
+    """00000051, 16:44: all drives had turned left there, he signaled to the right and did that, and it braked with 2.0 for the left turn"""
+    for since in (0, 335):  # before it would begin, and while it slows down
+      drive = CurveDrive(comfort=6.0, radius=20.0, length=33.0, at=400, speed=33 * MPH)
+      drive.until(x=since)
+      assert bool(drive.braked) == (since > 0)
+      drive.sm.signal(right=drive.curve()["heading"] < 0)
+      before = len(drive.log)
+      drive.until(x=380)
+      assert drive.source.active is None and all(wish is None or wish > -0.3 for *_, wish, _ in drive.log[before + 40:]), since
+
+  def test_the_camera_sees_a_bend_the_other_way(self):
+    drive = CurveDrive(comfort=6.0, radius=20.0, length=33.0, at=400, speed=33 * MPH)
+    drive.until(x=340)
+    curve = drive.source.active
+    assert curve is not None and drive.source._model_view(drive.sm, curve) == "bends"
+    curve.side = -curve.side
+    assert drive.source._model_view(drive.sm, curve) != "bends"
 
   def test_no_longer_known(self):
     drive = CurveDrive().until(x=350)

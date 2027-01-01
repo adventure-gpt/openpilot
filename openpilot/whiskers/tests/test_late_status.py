@@ -1,4 +1,5 @@
-"""A late deviceState or managerState alone doesn't switch WhiskersPilot off: late_status.py, in the real selfdrived. And hardwared doesn't wait for the disk."""
+"""A late deviceState or managerState alone doesn't switch WhiskersPilot off: late_status.py. And hardwared doesn't wait for the disk."""
+import itertools
 import threading
 import time
 from unittest import mock
@@ -129,4 +130,5 @@ class TestHardwared(OpenpilotTestCase):
       end.set()
       thread.join(5.0)
     assert not waited, waited
-    assert len(came) >= 8 and max(b - a for a, b in zip(came, came[1:], strict=False)) < 1.5, [b - a for a, b in zip(came, came[1:], strict=False)]
+    gaps = [b - a for a, b in itertools.pairwise(came)]
+    assert len(came) >= 8 and max(gaps) < 1.5, gaps

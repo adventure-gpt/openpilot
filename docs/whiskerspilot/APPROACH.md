@@ -637,3 +637,13 @@ Replayed on the recordings with a model of the car's brakes. Never driven.
 - **The sign of 0000004c 6:31 again:** it now brakes for it with 1.0 to 1.25 from 30 mph on, where home34 came to 3.5, and stands 0.8 m farther on.
 - **Not better:** the last 2 mph take as long as before or up to 0.4 s longer. Where the model's place moves on by 2 to 3 m near the end, as at both of these signs, the brakes still let go at
   3 mph until 3 m are left, and the car rolls for some seconds. A red light whose line the camera sees late (2:21) is as it was, and there a car on the crossing road still takes the longer stop back.
+
+## A learned stop, and a learned turn the other way (2027-01-01, drive 00000051)
+
+**4:18, a stop sign without a line:** the car stood 2.2 m before the learned place, and Bryan drove on by 1.5 m. The camera's place for the sign was 1.7 m after the model's, but one look of nine had something
+like a line 1.3 m after it, and that ruled out going farther (`seen_line.py`). Where the car has surely stopped before, and that place is more than 1 m farther on as well, a single look no longer
+does. The car goes on to the nearer of the two places, by 2 m at the most, and stays before anything that was seen twice. Replayed, it stands 0.7 m farther on, without braking harder.
+The learned place alone isn't enough: GPS moved it by 2.7 m on the way there.
+
+**16:44, a turn to the right:** the car had turned left there on three drives, and braked with up to 2.0 m/s² for that turn's 13 mph, while he signaled to the right. Now a learned turn at a junction
+ends with a signal to the other side, and a bend to the other side on the camera isn't taken for it. Replayed, the car comes down to 17 mph instead of 11, and asks for 1.3 m/s² instead of 1.8.

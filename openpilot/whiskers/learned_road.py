@@ -77,6 +77,10 @@ class LearnedCurves(MapCurves):
   def _meant(self, sm, curve: Curve) -> bool:
     return signal_side(sm['carState']) == curve.side or self._model_view(sm, curve) == "bends"
 
+  def _other_way(self, sm, curve: Curve) -> bool:
+    # every drive had turned left there, he signaled to the right and turned right: it braked with 2.0 for the left turn's 13 mph (00000051, 16:44)
+    return curve.side != 0 and signal_side(sm['carState']) == -curve.side
+
 
 class LearnedStops:
   def __init__(self, CP, dt: float):

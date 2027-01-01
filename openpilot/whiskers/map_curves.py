@@ -81,7 +81,7 @@ class Curve:
     self.begun = self.done = False
     self.seconds = self.straight = self.taken = 0.0
     self.start_at, self.most, self.margin = START, MAX_DECEL, MARGIN
-    self.side = 0
+    self.side = 0           # 1 to the right, -1 to the left, 0 if it doesn't matter
     self.waved = False  # the driver gave gas for it
 
 
@@ -152,7 +152,8 @@ class MapCurves:
     low, high = max(near, 0.0), min(far, float(x[-1]), SEEN_DISTANCE)
     if high - low < min(SEEN_LENGTH, max(far - low, SHORTEST - 0.1)):
       return ""
-    seen = abs(float(np.interp(high, x, heading) - np.interp(low, x, heading))) / (high - low)
+    turned = float(np.interp(high, x, heading) - np.interp(low, x, heading))
+    seen = (curve.side * turned if curve.side else abs(turned)) / (high - low)
     expected = math.radians(curve.heading) / (far - near)
     if seen >= BENDS * expected:
       return "bends"
@@ -161,6 +162,10 @@ class MapCurves:
   def _meant(self, sm, curve: Curve) -> bool:
     """Whether the car is going to take a curve that the driver gave gas for"""
     return True
+
+  def _other_way(self, sm, curve: Curve) -> bool:
+    """Whether the driver signals that the car isn't going to take it"""
+    return False
 
   def _end(self, curve: Curve, why: str) -> None:
     curve.done, self.why = True, why
@@ -177,6 +182,8 @@ class MapCurves:
       self._end(curve, "the map no longer says so")
     elif self.odometer > curve.end:
       self._end(curve, "passed")
+    elif self._other_way(sm, curve):
+      self._end(curve, "the driver turns off the other way")
     elif curve.straight >= STRAIGHT_SECONDS:
       self._end(curve, "the model sees a straight road")
     elif curve.taken >= TAKEN_SECONDS:
@@ -212,7 +219,7 @@ class MapCurves:
       if curve.done:
         continue
       if not curve.begun:
-        if curve.waved and not self._meant(sm, curve):
+        if (curve.waved and not self._meant(sm, curve)) or self._other_way(sm, curve):
           continue
         if not (curve.listed and curve.start - self.odometer > curve.margin and v_ego > curve.target + MIN_OVER):
           continue

@@ -17,6 +17,9 @@ NO_LINE = 1.0             # m farther where there is none. Bryan drove on by 1.3
 # ...and up to this where the camera has the sign as well, but not past the place for it, 2 m before the sign. At 0000004f 1:28 that was 2.3 m after the
 # model's place, and Bryan drove on to 3.4 m after it
 NO_LINE_SIGN = 2.0
+# A single look at something like a line ends that, unless the car has stopped there before and that place is farther on as well: at 00000051 4:18 one look
+# of nine had a band 1.3 m after the model's place, the camera's place for the sign was 1.7 m after it, the learned one 3, and Bryan drove on by 1.5.
+SAME_BAND = 1.0           # m between two looks at the same thing. What was seen twice may be a line, and the car stays before it
 TO_LINE = 1.0             # m farther at the most, up to a line that is seen. With 1.5 it came over a crosswalk's edge at 00000007 2:17 in 9 of 100 tries
 # At a red light the model stands 4 to 6 m before the line, camera to paint: 5.6 and 5.1 m where openpilot stopped (00000040 2:43, 0000004a 8:54), the driver
 # at 2.0, 4.0 and 4.4. The line there is known from 11 to 16 m on. There the car goes on to it only with the paint in sight, never because there is none
@@ -52,8 +55,8 @@ class SeenLine:
     if signs.roadTo > signs.roadFrom:
       self.looks.append((self.odometer + signs.roadFrom, self.odometer + signs.roadTo))
 
-  def farther(self, stop: float) -> float:
-    """m. stop: m to the model's place for the camera"""
+  def farther(self, stop: float, learned: float = 0.0) -> float:
+    """m. stop: m to the model's place for the camera. learned: m to the place where the car has stopped before, if that is sure"""
     place = self.odometer + stop
     if not math.isfinite(place):
       return 0.0
@@ -61,9 +64,13 @@ class SeenLine:
     if self.line is not None and self.line - place < BELONGS:
       # the nearest of all looks at it: from farther away it seems to be up to 2 m farther on (00000007 2:17)
       return min(max(min([self.line, *near]) - BUMPER - place, 0.0), TO_LINE)
-    if near:
-      return 0.0
     sign = min((sign - place for sign in self.signs if sign > place), default=0.0)
+    if near:
+      agreed = min(sign, learned - stop, NO_LINE_SIGN)
+      if agreed <= NO_LINE or max(sign, learned - stop) >= BELONGS or not self._shows(place, SHOW_SIGN):
+        return 0.0
+      twice = [band for i, band in enumerate(near) if any(abs(band - other) < SAME_BAND for j, other in enumerate(near) if i != j)]
+      return max(min([agreed, *(band - BUMPER - place for band in twice)]), 0.0)
     if NO_LINE < sign < BELONGS and self._shows(place, SHOW_SIGN):
       return min(sign, NO_LINE_SIGN)
     return NO_LINE if self._shows(place, SHOW) else 0.0

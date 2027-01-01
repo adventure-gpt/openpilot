@@ -77,6 +77,24 @@ class TestSeenLine(unittest.TestCase):
     for other in ({"kind": "signal"}, {"camera": False}, {"action": "nothing"}, {"distance": float("nan")}):
       assert room(2.3, sign=other) == NO_LINE, other
 
+  def test_one_look_at_a_band_where_the_car_has_stopped_before(self):
+    """00000051 4:18: one look of nine had something 1.3 m after the model's place. The sign's place was 1.7 m after it, the learned one 3 m"""
+    def room(learned=9.0, sign=1.7, bands=(7.3,), line=0.0, road=14.0):
+      seen = SeenLine()
+      for band in (*bands, *[0.0] * LOOKS):
+        stop = NS(kind="stopSign", camera=True, action="stop", distance=6.0 + sign)
+        seen.update(Mail(roadFrom=7.0, roadTo=road, band=band, line=line, stops=(stop,)), 0.0, DT)
+      return seen.farther(6.0, learned)
+    self.assertAlmostEqual(room(), 1.7)
+    self.assertAlmostEqual(room(learned=7.4), 1.4)
+    assert room(sign=5.0) == NO_LINE_SIGN, "never farther than this"
+    for no in ({"learned": 0.0}, {"learned": 6.5}, {"learned": 20.0}, {"sign": 0.5}, {"sign": 12.0}, {"road": 10.2}):
+      assert room(**no) == 0.0, no
+    assert room(bands=(7.3, 7.6)) == 0.0, "seen twice, it may be a line"
+    self.assertAlmostEqual(room(bands=(7.3, 9.6, 9.9)), 9.6 - BUMPER - 6.0)
+    self.assertAlmostEqual(room(bands=(7.3, 12.0, 12.2)), 1.7)
+    assert room(line=7.3, bands=(7.3,)) == 0.0, "a line is one"
+
   def test_at_a_light_only_up_to_a_line(self):
     def room(line=0.0, band=0.0):
       seen = SeenLine()

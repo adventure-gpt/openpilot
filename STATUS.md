@@ -7,6 +7,17 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## After drive 00000051 (home38), never driven
+
+No panda change.
+
+- **A late status no longer ends the drive at once.** The 3X's disk stalled for 6.8 and 8.4 s, `deviceState` was missing, and openpilot switched off on the road, twice. Now `deviceState`
+  and `managerState` may be up to 12 s late: a small silent note, "3X Status Is Late", and then the usual end. Every other service counts as before, and these two do as well when invalid or never
+  heard. hardwared writes four of its settings without waiting for the disk. Which write hung isn't proven, and the disk can stall again.
+- **Quiet where an alert doesn't help:** no "Turn Exceeds Steering Limit" while a hand turns the wheel against the motor, and a second after it. No "Steer This Turn" below 5 mph.
+- **Stop signs where the car has stopped before:** up to 2 m farther, if the learned place and the camera's sign both say so. One look at something like a line no longer forbids it, two do.
+- **A learned turn the other way:** signaling right no longer slows the car for the left turn that every earlier drive took there, and neither does a bend to the other side on the camera.
+
 ## "Steer This Turn" only when the bend really is too tight (home36), never driven
 
 On 0000004f it came before four bends that torque then made. No panda change, and nothing about the driving changes.

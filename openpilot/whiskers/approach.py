@@ -448,7 +448,7 @@ class World:
   firm: float = 1.5                 # m/s^2 that a stop may take, and...
   slippery: bool = False            # wipers on and near freezing
   spare: float = 1.0                # s that are kept behind a car that is stopping: driving_mode.py
-  farther: Callable[[float], float] = lambda stop: 0.0  # m that the car may stand after the model's place at a stop sign, m ahead: seen_line.py
+  farther: Callable[[float, float], float] = lambda stop, learned: 0.0  # m that the car may stand after the model's place at a stop sign, m ahead: seen_line.py
   to_light: Callable[[float], float | None] = lambda stop: None  # m to where it may stand at a red light whose painted line is surely seen, or None
   green: Callable[[float], bool] = lambda distance: False  # whether the camera sees a green light there, m ahead, and no red one: seen_lights.py
   red: Callable[[float], bool] = lambda distance: False    # or a red one that is for us
@@ -659,7 +659,8 @@ class Approach:
         self.stands_at = -1.0
       return max(self.stands_at - self.odometer, 0.0) if self.stands_at >= 0.0 else None
     if self.stands_at is None or self.stop_at > ROLL_ON_ASKS:  # the road there comes into sight only now
-      more = w.farther(self.stop_at) if self.known_from >= ROLL_ON_KNOWN else 0.0
+      learned = min((line.distance for line in self._ahead(w) if line.learned and line.sure and abs(line.distance - self.stop_at) < MAP_NEAR), default=0.0)
+      more = w.farther(self.stop_at, learned) if self.known_from >= ROLL_ON_KNOWN else 0.0
       if more > self.room + ROLL_ON_ROOM and (w.v <= ROLL_ON_BELOW or more > ROLL_ON_MORE):
         self.stands_at, self.room = self.odometer + self.stop_at + more, more
       elif self.stands_at is None:

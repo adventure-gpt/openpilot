@@ -72,9 +72,10 @@ class TestRunsWide(OpenpilotTestCase):
           said.append(wide.slow_turn(tight, 8.0, side * 0.018, 1.0, True))
         return said
       assert not any(drive(130.0, 3.0)), "it holds the wheel back"
-      assert not any(drive(-60.0, HAND_FOR)) and not wide.leaving(fast, 13.0, side * 0.0095), "and did a moment ago"
-      after = drive(0.0, 1.0)
-      assert not any(after[:steps - 2]) and after[-1] and wide.leaving(fast, 13.0, side * 0.0095), "the hand has gone, and the turn doesn't work"
+      assert not any(drive(-60.0, HAND_FOR / 2)) and not wide.leaving(fast, 13.0, side * 0.0095), "and did a moment ago"
+      after = drive(0.0, HAND_FOR / 2 + 1.0)
+      assert not any(after[:int(HAND_FOR / 2 / DT_CTRL) + steps - 2])
+      assert after[-1] and wide.leaving(fast, 13.0, side * 0.0095), "the hand has gone, and the turn doesn't work"
       assert drive(-130.0, 0.1)[-1], "a hand that helps is no reason to keep quiet"
 
   def test_off_is_upstream(self):
