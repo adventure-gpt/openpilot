@@ -1267,6 +1267,15 @@ class TestRange(OpenpilotTestCase):
         assert car.spas.rate(car.cs) > 190, car.spas.motor
       assert not car.refused and car.spas.state == "steer" and "notFollowing" not in car.happened()
 
+  def test_a_wheel_that_was_held_back_once_does_not_count_for_good(self):
+    car = Car(v=3.0)
+    car.spas.motor = 60.0                                  # as kept from the last drive
+    car.engage().run(2)
+    for i in range(900):
+      car.cc.actuators.curvature = 0.15 * (1 if i // 300 % 2 else -1)
+      car.step()
+    assert car.spas.motor > 150 and car.spas.rate(car.cs) > 180 and not car.refused, car.spas.motor
+
   def test_without_the_quick_rate_after_it_has_failed(self):
     car = Car(v=3.0).engage().run(2)
     car.cc.actuators.curvature = 0.15

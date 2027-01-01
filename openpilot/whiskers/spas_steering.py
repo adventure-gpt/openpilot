@@ -36,7 +36,7 @@ straightens it. Brake and Cancel end it, and nothing is resumed after them. If t
 can hold the rest of the bend, it finishes it, because nothing steers during the handshake.
 
 Slow corners take 200 to 480 degrees at the wheel, and a driver turns it back with up to 360 per second and more. So the range and the rate go by speed (home28):
-450 degrees up to 8 mph, then less and less, 200 from 15 mph on. 200 degrees per second up to 12 mph, 120 from 15 mph on. Faster than that they are as before:
+450 degrees up to 8 mph, then less and less, 200 from 15 mph on. 200 degrees per second up to 12 mph, 120 from 15 mph on. Above that nothing changes:
 there the limit for sideways acceleration, 3.6 m/s^2, allows 182 degrees at 16 mph, 120 at 20 and 58 at 30. Both belong together: with all of the range and
 120 per second the car turned over 1 m too far to the inside in 13 of 29 recorded corners (home24: up to 34 m), which is why home25 to home27 stopped at 200
 degrees and ran wide in 24 of them. Nobody knows yet whether the motor does 200 per second: 125 was asked on the car, and the wheel followed 0.09 s later. So
@@ -340,12 +340,14 @@ class SpasSteering:
     """Every step: how fast the wheel turns while it is well behind the angle asked for. That decides how early it has to come back"""
     self.turned.append(CS.steeringAngleDeg)
     behind = self.command - CS.steeringAngleDeg
+    speed = (self.turned[-1] - self.turned[0]) / (RATE_OVER * DT_CTRL) if len(self.turned) > RATE_OVER else 0.0
+    if self.state == "steer" and self.motor is not None and abs(speed) > self.motor:
+      self.motor = abs(speed)        # it does at least that. Else a hand that once held the wheel back would count for good, as it keeps up with RATE
     if self.state != "steer" or abs(behind) < PULLS or (self.pulls and behind * self.pulls < 0.0):
       self.fastest, self.pulls = 0.0, 0
       return
     self.pulls += 1 if behind > 0.0 else -1
-    if len(self.turned) > RATE_OVER:
-      self.fastest = max(self.fastest, (self.turned[-1] - self.turned[0]) * math.copysign(1.0, behind) / (RATE_OVER * DT_CTRL))
+    self.fastest = max(self.fastest, speed * math.copysign(1.0, behind))
     if abs(self.pulls) >= PULLS_FOR:
       self.motor = max(self.fastest, SLOWEST)
 
