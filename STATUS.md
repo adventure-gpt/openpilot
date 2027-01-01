@@ -7,6 +7,24 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Always by angle below 40 mph, and does it wobble (home26), never driven
+
+Asked for by Bryan, 2026-12-31: angle steering all the time, on straight road too, and faster than before. It begins below 40 mph, goes on up to 43, and is taken again below
+40: above 43 the usual torque steers after half a second of straight road, in a bend only from 45 mph on, with a warning. panda's own limit is 47 mph, unchanged.
+`WhiskersSpasOnlyTight` makes no difference any more: there is no speed left at which it could begin for a tight turn only.
+Shown on the car: 18 mph (drive 0x42). **Everything between 18 and 43 is new to this power steering.** An older Hyundai fork stops at 41 because the wheel wobbles faster than that.
+
+`WhiskersSpasResult` says whether it wobbles: `wobble.fromMph` is the lowest speed at which it did (null: never), `wobble.worst` the worst one with its speed, degrees and
+rate, and `speeds` has for every 5 mph how much the wheel, the angle asked for and the torque sensor swing. Each one is also an event in the log ("spas steering", what=wobble).
+A wobble is four swings in a row of 0.75 degrees to either side from 25 mph on, 2 degrees below 15: with the usual torque that
+happened in none of 141 recorded minutes at 30 to 45 mph, and on drive 0x42 by angle not once.
+
+The angle asked for is smoothed over 0.1 s while the wheel is near the middle and the change is under 3 degrees, because the jitter of the model's path probably makes the
+wheel ring at 10 Hz. Turns are asked for as before: nothing changed on the 97 recorded tight ones.
+
+If angle steering fails in the middle of a bend, torque still needs almost a second to build up, and the faster the car, the wider it runs: about 1 m at 31 mph in the
+simulator. The mend for that (whiskerspilot-home25-torque-begins) changes panda and isn't in here.
+
 ## Out of a tight corner in time (home25, HUNT 171), never driven
 
 By angle the wheel came back with at most 100 degrees per second from up to 420, a driver does it with 260 to 500: in corners at 5 to 10 mph home24 turned too far to

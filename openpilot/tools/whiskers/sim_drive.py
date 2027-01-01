@@ -149,8 +149,10 @@ SCENARIOS = {
   "tight_bend": {"road": [(220, 0), (70, 50), (900, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 45.},
   # the driver speeds up from walking pace with the gas: angle steering begins while the foot is on it (0.1 s after engaging), and has the bend later on
   "gas_start": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 4., "lead": None, "lead_gap": 0., "seconds": 45., "gas": (0.0, 5.0)},
-  # and one at 35 mph, where angle steering only comes for the bend. Below 30 it is always there
+  # and one at 35 mph
   "fast_bend": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 15.6, "lead": None, "lead_gap": 0., "seconds": 45.},
+  # straight and two easy bends at 39 mph, the fastest at which angle steering begins: does the car weave, and does the wheel wobble?
+  "forty": {"road": [(350, 0), (150, 400), (200, 0), (150, -400), (900, 0)], "speed": 17.4, "lead": None, "lead_gap": 0., "seconds": 60.},
   # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
   "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
@@ -563,10 +565,8 @@ def main() -> int:
   by_angle = panda.get("steered_by_angle_s", 0.0)
   as_expected = {"no": by_angle == 0.0, "drops": 2.0 < by_angle < 10.0, "fails": by_angle > 3.0,
                  "yes": by_angle > 0.6 * end.get("seconds", 0.0)}[args.angles]
-  if args.angles == "yes" and name == "ramp":  # onto a highway: by angle up to 41 mph, by torque after that
+  if args.angles == "yes" and name == "ramp":  # onto a highway: by angle up to 43 mph, by torque after that
     as_expected = 5.0 < by_angle < end.get("seconds", 0.0) - 8.0
-  if name == "fast_bend" and args.angles == "yes" and "WhiskersSpasOnlyTight=0" not in (*chosen, *args.settings):  # torque before and after it
-    as_expected = 3.0 < by_angle < 0.6 * end.get("seconds", 0.0)
   if name == "gas_start" and args.angles == "yes":  # 5 s of it with the gas
     as_expected = by_angle > end.get("seconds", 0.0) - 3.5
   false_speeds = panda.get("false_speeds") or {}  # for the power steering, spas_steering.py

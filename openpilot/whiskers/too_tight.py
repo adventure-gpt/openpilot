@@ -10,7 +10,7 @@ instead. TightTurnWarning in tight_turn.py does it by the map, but only on a rou
 
 The limits for torque come from 118 recorded minutes with the steering on. Of 12 turns that took over 0.8 of what torque can do, 10 were over it in the path
 before, 9 of them by 1.4 s or more. If torque had steered everywhere it would have spoken 30 times, 19 of them where over 0.7 was needed. Above 38 mph, where
-torque always steers, 0.8 came six times and was never needed, 0.9 once.
+torque always steered then, 0.8 came six times and was never needed, 0.9 once.
 
 It says something and changes nothing about the driving.
 """

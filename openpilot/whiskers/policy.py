@@ -29,7 +29,7 @@ from openpilot.whiskers.models import STOCK, normalize_mode
 
 FORK_NAME = "WhiskersPilot"
 FORK_VERSION = "0.1.0"
-HOME_BUILD = "home25"  # the home screen shows it: raise it with every new build that goes to the car
+HOME_BUILD = "home26"  # the home screen shows it: raise it with every new build that goes to the car
 FORK_REPO = "adventure-gpt/openpilot"
 FORK_BRANCH = "whiskerspilot"
 

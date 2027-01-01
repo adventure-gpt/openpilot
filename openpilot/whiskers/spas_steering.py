@@ -16,11 +16,13 @@ first one comes from here, and panda answers every real one itself, at once. Whe
 it isn't asked again at speed after MAX_ROLLING times, because nothing steers for up to 0.3 s each time. The dash, the brakes and openpilot itself don't read
 0x366. panda stops by itself with a 7, the brake, above its speed, and 0.2 s after this process.
 
-Only up to 41 mph: two older Hyundai forks hand over at 41 and at 30 mph, one of them because the wheel wobbles faster than that, and no bend taken faster
-needs that much steering. Taken again below 38, so that it doesn't go back and forth, and both ways only after half a second of straight road: whoever steers
-finishes the bend. Only at 45 mph the usual torque takes over in a bend, too, and the driver is told. panda ends it at 47.
+Below 40 mph it always steers by angle, on straight road too (Bryan, 2026-12-31). It goes on up to 43 and is taken again below 40, so that it doesn't go back
+and forth, and both ways only after half a second of straight road: whoever steers finishes the bend. Only at 45 mph the usual torque takes over in a bend,
+too, and the driver is told. panda ends it at 47. Why not faster: two older Hyundai forks hand over at 41 and at 30 mph, one of them because the wheel wobbles
+faster than that, and no bend taken faster needs that much steering. Whether it wobbles here, and from what speed on, is measured: wobble.py.
 
-Below 30 mph it always steers by angle, on straight road too. From there to 41 mph only for tight turns (WhiskersSpasOnlyTight, on by default): the usual
+WhiskersSpasOnlyTight (on by default) is for the speeds above ALWAYS_BELOW at which it may still begin. Since home26 there are none, and the setting changes
+nothing. Until home25 those were 30 to 41 mph: the usual
 torque steers, and the angle is asked for when the driving model's path needs 40 % of what torque can do in the next 4 s. That is low because the model shows a
 bend too wide while it is ahead: in the simulator 0.40 to 0.55 of a bend that needed 0.75. That is while the road is still straight, so
 it steers before the turn begins. A turn that came without notice stays with torque: nobody hands over in a bend. It goes back to torque once the path has
@@ -65,6 +67,7 @@ from opendbc.car.vehicle_model import VehicleModel
 from openpilot.common.constants import CV
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers.path_load import path_load
+from openpilot.whiskers.wobble import Wobble
 
 ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "WhiskersSpasResult"
 
@@ -104,7 +107,8 @@ AFTER_PAUSE = round(0.2 / DT_CTRL)
 SILENT = round(0.3 / DT_CTRL)        # without MDPS11
 MAX_ROLLING = 3                      # times that it said no or let go while rolling, per start of the car. After that it is only asked at walking pace
 WALKING = 3.5                        # m/s, 8 mph
-TAKE_BELOW, GIVE_ABOVE = 38 * CV.MPH_TO_MS, 41 * CV.MPH_TO_MS  # between the two whoever steers goes on
+ALWAYS_BELOW, ALWAYS_UNTIL = 40 * CV.MPH_TO_MS, 43 * CV.MPH_TO_MS  # by angle whatever the road is. Between the two it stays as it was
+TAKE_BELOW, GIVE_ABOVE = ALWAYS_BELOW, ALWAYS_UNTIL  # it may begin, and it ends on a straight road. Between the two whoever steers goes on
 GIVE_ALWAYS = 45 * CV.MPH_TO_MS      # also in a bend
 PANDA_MPH = 45                       # its name in SPAS_CAPS: 21 m/s, 47 mph
 STRAIGHT = 0.5                       # m/s^2 sideways
@@ -120,7 +124,6 @@ START_LOAD, STOP_LOAD = 0.4, 0.25     # of what torque can do
 SURE = 4                             # of the model's messages in a row, 0.2 s
 QUIET = round(1.5 / DT_CTRL)         # without a need before it goes back to torque. Also after the model's last message
 AFTER_TURN = round(1.0 / DT_CTRL)    # before it is asked for the next turn
-ALWAYS_BELOW, ALWAYS_UNTIL = 30 * CV.MPH_TO_MS, 33 * CV.MPH_TO_MS  # by angle whatever the road is. Between the two it stays as it was
 FREE = round(0.4 / DT_CTRL)          # no hand on the wheel, before it goes on where the hand paused it
 HAND = 150.0                         # STEER_THRESHOLD of this car
 SWING = round(0.1 / DT_CTRL)         # the wheel's own swing on the torque sensor
@@ -131,6 +134,9 @@ SOFT_FOR = round(1.5 / DT_CTRL)
 RESUME_ACCEL = 2.5                   # m/s^2 sideways, as the wheel is. panda refuses angles a little above that
 RESUME_OVER = 10.0                   # degrees that the wheel may be turned further than the path
 TORQUE_HOLDS = 0.6                   # of what torque can do: it finishes such a bend after a hand
+SMOOTH = 0.1                         # s, for small changes of the angle asked for, near the middle
+SMOOTH_UP_TO = 3.0                   # degrees. Less and less smoothed until there
+SMOOTH_NEAR = (10.0, 15.0)           # degrees at the wheel: all of it below, none above
 PARAMETERS_KEPT = round(1.0 / DT_CTRL)  # while it steers
 CENTERED = 15.0                      # degrees at the wheel: the turn hasn't begun, or is over
 STRAIGHT_ANGLE = 25.0                # degrees of the wheel, a bend of 90 m: for walking pace, where even a tight turn takes little sideways
@@ -181,6 +187,7 @@ class SpasSteering:
     self.ahead_age = 0               # steps
     self.off_path = 0                # steps
     self.wheel: deque[float] = deque(maxlen=COMES_FOR + 1)  # degrees, the last 0.1 s
+    self.smooth: float | None = None  # degrees, the angle asked for without the jitter of the model's path
     self.gap: float | None = None    # degrees from the path to where the hand left the wheel, and less and less of them
     self.wheel_accel = 0.0           # m/s^2 sideways, as the wheel is
     self.only_tight = only_tight
@@ -212,6 +219,7 @@ class SpasSteering:
     self.counts = {"sent": 0, "blocked": 0, "fromOthers": 0, "falseSpeeds": 0, "falseSpeedsBlocked": 0}
     self.events: list[dict] = []
     self.speeds: dict[str, dict] = {}
+    self.wobble: Wobble | None = Wobble()  # None after an error in it
 
   # *** what the car says ***
 
@@ -234,24 +242,40 @@ class SpasSteering:
         self.counts["falseSpeeds" if src == SENT else "falseSpeedsBlocked"] += 1
         self.since_zero = 0 if src == SENT else self.since_zero
 
-  def note(self, what: str, CS) -> None:
+  def note(self, what: str, CS, **more) -> None:
     self.events = [*self.events, {"t": round(self.frame * DT_CTRL, 2), "what": what, "mph": round(CS.vEgo * CV.MS_TO_MPH, 1), "stat": self.stat,
                                   "angle": round(CS.steeringAngleDeg, 1), "command": round(self.command, 1), "hand": round(CS.steeringTorque),
-                                  "load": round(self.load, 2)}][-100:]
-    cloudlog.event("spas steering", what=what, stat=self.stat, speed=CS.vEgo)
+                                  "load": round(self.load, 2), **more}][-100:]
+    cloudlog.event("spas steering", what=what, stat=self.stat, speed=CS.vEgo, **more)
     self.publish()
 
   def publish(self) -> None:
-    self.save({"againWorks": self.again_works,
-               "state": self.state, "stat": self.stat, "refused": self.refused, "counts": self.counts, "speeds": self.speeds, "events": self.events,
+    swings = self.wobble.speeds if self.wobble else {}
+    speeds = {k: {**s, **swings.get(k, {})} for k, s in self.speeds.items()}
+    self.save({"againWorks": self.again_works, "wobble": self.wobble.result() if self.wobble else None,
+               "state": self.state, "stat": self.stat, "refused": self.refused, "counts": self.counts, "speeds": speeds, "events": self.events,
                "maxMph": None if math.isinf(self.max_speed) else round(self.max_speed * CV.MS_TO_MPH, 1)})
 
   def by_speed(self, CS) -> None:
-    low = int(CS.vEgo * CV.MS_TO_MPH // 5 * 5)
+    low = int(max(CS.vEgo, 0.0) * CV.MS_TO_MPH // 5 * 5)
     s = self.speeds.setdefault(f"{low}-{low + 5}", {"seconds": 0.0, "maxBehind": 0.0, "maxAngle": 0.0, "maxHand": 0.0})
     s["seconds"] = round(s["seconds"] + DT_CTRL, 2)
     for name, value in (("maxBehind", self.command - CS.steeringAngleDeg), ("maxAngle", CS.steeringAngleDeg), ("maxHand", CS.steeringTorque)):
       s[name] = max(s[name], round(abs(float(value)), 1))
+
+  def see_wobble(self, CS) -> None:
+    """Every step. Only measures: an error in here must not end angle steering"""
+    if self.wobble is None:
+      return
+    try:
+      if self.state != "steer":
+        if self.wobble.step:
+          self.wobble.reset()
+      elif found := self.wobble.update(CS.vEgo * CV.MS_TO_MPH, CS.steeringAngleDeg, self.command, self.sensor):
+        self.note("wobble", CS, wobble=found)
+    except Exception:
+      cloudlog.exception("spas wobble failed")
+      self.wobble = None
 
   # *** the handshake, steering, and the cancel ***
 
@@ -380,6 +404,16 @@ class SpasSteering:
   def path(self, CS, curvature: float, vp) -> float:
     self.VM.update_params(max(vp.stiffnessFactor, 0.1), max(vp.steerRatio, 0.1))
     return math.degrees(self.VM.get_steer_from_curvature(-curvature, CS.vEgo, vp.roll)) + vp.angleOffsetDeg
+
+  def smoothed(self, target: float) -> float:
+    """The path's angle jitters 10 times a second, and that makes the wheel ring (drive 0x42). In a turn, and for a change that is more than that, as it is"""
+    if self.state != "steer" or self.smooth is None:
+      self.smooth = target
+    change = target - self.smooth
+    low, high = SMOOTH_NEAR
+    tau = SMOOTH * max(0.0, 1.0 - abs(change) / SMOOTH_UP_TO) * max(0.0, min(1.0, (high - abs(target)) / (high - low)))
+    self.smooth += change * DT_CTRL / (DT_CTRL + tau)
+    return self.smooth
 
   def back_in_time(self, target: float) -> float:
     """target, or less, so that the wheel can be back in the middle when the model's path is: only what the path itself takes back counts, as the model shows
@@ -521,13 +555,13 @@ class SpasSteering:
       if CS.vEgo > WALKING:
         want = want and (in_bend or self.straight >= STRAIGHT_FOR)
       else:                          # driving off into a turn, the path is never straight: the wheel still is
-        want = want and (in_bend or self.straight >= 1 or (self.only_tight and centered))
+        want = want and (in_bend or self.straight >= 1 or centered)
       self.told_zero = self.told_zero + 1 if want else 0
       want = self.told_zero > FALSE_FIRST
     else:
       self.coming = False
     steered = self.state == "steer"
-    sends = self.machine(want, target, CS)
+    sends = self.machine(want, target if slow else self.smoothed(target), CS)
     # with the wheel near the middle and staying there, torque takes over unnoticed. After a stop that is nearly always so, and "Take Control" at every start
     # would be a false alarm
     unnoticed = vp is not None and abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT and abs(target) < STRAIGHT_ANGLE and \
@@ -545,6 +579,7 @@ class SpasSteering:
        min(self.since_zero, self.since_begun) > ZERO_MISSING:
       self.since_begun = 0
       sends = [false_speed(self.real_speed), *sends]
+    self.see_wobble(CS)
     if self.state == "steer":
       self.by_speed(CS)
       if self.frame % round(10 / DT_CTRL) == 0:

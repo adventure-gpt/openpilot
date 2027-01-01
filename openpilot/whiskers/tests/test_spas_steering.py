@@ -4,6 +4,7 @@ import math
 import time
 from itertools import pairwise
 from types import SimpleNamespace
+from unittest import mock
 
 from opendbc.can import CANPacker
 from opendbc.car.car_helpers import interfaces
@@ -15,11 +16,15 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
+from openpilot.whiskers import spas_steering
 from openpilot.whiskers.spas_steering import ON, ONLY_TIGHT, RESULT, SpasSteering, create
 
 SONATA = 44036
 OF_PANDA = ("safety_rx_hook", "take_own_sent", "set_timer", "safety_a", "safety_b", "set_controls_allowed")
 MPH = 0.44704
+
+# until home25 it only steered tight turns by angle between 30 and 41 mph. Since home26 there are no such speeds, the logic for them is kept and tested
+dynamic = mock.patch.multiple(spas_steering, ALWAYS_BELOW=30 * MPH, ALWAYS_UNTIL=33 * MPH, TAKE_BELOW=38 * MPH, GIVE_ABOVE=41 * MPH)
 
 
 def params_of_car(name=CAR.HYUNDAI_SONATA):
@@ -206,7 +211,7 @@ class TestSpasSteering(OpenpilotTestCase):
     assert abs(calc_slip_factor(VehicleModel(CP)) + 0.0009086035572501771) < 1e-8 and abs(CP.steerRatio - 15.2605) < 1e-4 and abs(CP.wheelbase - 2.84) < 1e-5
 
   def test_every_speed(self):
-    for mph in (2, 5, 10, 20, 30, 37):
+    for mph in (2, 5, 10, 20, 30, 37, 40, 42.5):
       for sign in (-1, 1):
         car = Car().begin(mph * MPH).run(0.1)
         assert car.spas.state == "steer" and car.spas.owns
@@ -218,7 +223,7 @@ class TestSpasSteering(OpenpilotTestCase):
         assert abs(car.angle - want) < 0.5 and not car.refused and car.happened() == ["ask", "steers"], (mph, car.angle, want)
 
   def test_path_that_jumps_is_never_refused_by_panda(self):
-    for mph in (3, 8, 20, 35):
+    for mph in (3, 8, 20, 35, 42):
       car = Car().begin(mph * MPH)
       for i in range(2000):
         car.cc.actuators.curvature = 0.2 * (1 if i // 150 % 2 else -1)
@@ -314,7 +319,7 @@ class TestSpasSteering(OpenpilotTestCase):
       assert car.spas.state == "steer" and car.spas.max_speed == math.inf
 
   def test_starts_with_the_gas_as_without(self):
-    for mph in (2, 5, 8, 15, 30, 37):
+    for mph in (2, 5, 8, 15, 30, 37, 39.8):
       cars = []
       for gas in (False, True):
         car = Car(v=mph * MPH)
@@ -416,7 +421,7 @@ class TestSpasSteering(OpenpilotTestCase):
       assert car.spas.state != "steer"
 
   def test_asked_at_any_speed(self):
-    for mph in (2, 5, 8, 15, 30, 37):
+    for mph in (2, 5, 8, 15, 30, 37, 39.8):
       car = Car(v=mph * MPH).engage().run(30)
       assert car.happened()[:2] == ["ask", "steers"] and car.happened().count("ask") == 1 and not car.refused, mph
       assert car.spas.state == "steer" and car.without <= 34 and not car.spas.dropped, (mph, car.without)
@@ -483,15 +488,15 @@ class TestSpasSteering(OpenpilotTestCase):
     assert car.happened().count("ask") == 3 and car.torque > 20000 and car.saved["counts"]["falseSpeedsBlocked"] > 0 and not car.false_speeds
 
   def test_not_above_its_speed(self):
-    for mph in (38.5, 41, 45, 60, 80):
+    for mph in (40.5, 43, 45, 60, 80):
       car = Car(v=mph * MPH).engage().run(60)
       assert not car.sent and not car.false_speeds and car.torque == 6000, mph
 
   def test_handed_over_once_on_a_straight_road(self):
     car = Car(v=30 * MPH).engage().run(2)
     assert car.spas.state == "steer"
-    for mph, state in ((40.5, "steer"), (39, "steer"), (40.9, "steer"), (41.5, "off"), (40, "off"), (38.5, "off"), (41.5, "off"), (38.2, "off"),
-                       (37.5, "steer"), (40.8, "steer")):
+    for mph, state in ((42.5, "steer"), (41, "steer"), (42.9, "steer"), (43.5, "off"), (42, "off"), (40.5, "off"), (43.5, "off"), (40.2, "off"),
+                       (39.5, "steer"), (42.8, "steer")):
       while abs(car.cs.vEgo - mph * MPH) > 0.02:
         car.cs.vEgo += math.copysign(0.01, mph * MPH - car.cs.vEgo)
         car.step()
@@ -499,7 +504,7 @@ class TestSpasSteering(OpenpilotTestCase):
       assert car.spas.state == state and not car.spas.dropped, (mph, car.happened())
     assert car.happened() == ["ask", "steers", "handedOver", "ask", "steers"] and not car.refused and car.spas.max_speed == math.inf
     # around one limit for ten minutes: nothing changes
-    for middle, state in ((41, "off"), (38, "steer")):
+    for middle, state in ((43, "off"), (40, "steer")):
       n = len(car.happened())
       for i in range(60000):
         car.cs.vEgo = (middle + 1.5 * math.sin(i / 300)) * MPH
@@ -513,14 +518,14 @@ class TestSpasSteering(OpenpilotTestCase):
       car.step()
 
   def test_whoever_steers_finishes_the_bend(self):
-    car = Car(v=40 * MPH).engage().run(3)                 # torque, slower than 38 in the bend
+    car = Car(v=42 * MPH).engage().run(3)                 # torque, slower than 40 in the bend
     self.bend(car, 1.5, 8, -0.3)
-    assert car.cs.vEgo < 36 * MPH and not car.sent
+    assert car.cs.vEgo < 38 * MPH and not car.sent
     self.bend(car, 0.0, 2)
     assert car.spas.state == "steer"
     self.bend(car, 1.5, 2)
-    self.bend(car, 1.5, 8, 0.42)                          # angle, faster than 41 in the bend
-    assert 41.5 * MPH < car.cs.vEgo < 45 * MPH and car.spas.state == "steer"
+    self.bend(car, 1.5, 8, 0.42)                          # angle, faster than 43 in the bend
+    assert 43.5 * MPH < car.cs.vEgo < 45 * MPH and car.spas.state == "steer"
     for sign in (-1, 1, -1):                              # through the middle of an S-bend
       self.bend(car, 0.0, 0.2)
       self.bend(car, 1.5 * sign, 2)
@@ -659,7 +664,7 @@ class TestSpasSteering(OpenpilotTestCase):
     assert car.spas.dropped
 
   def test_starts_only_where_it_is_straight(self):
-    car = Car(v=3.0)
+    car = Car(v=4.0)                                       # at walking pace the wheel near the middle is enough
     car.cc.actuators.curvature = 0.02
     car.engage().run(3)
     assert not car.sent and car.torque > 250
@@ -724,11 +729,13 @@ class TestOnlyTight(OpenpilotTestCase):
     Params().put(ONLY_TIGHT, False, block=True)
     assert not create(params_of_car(), Params()).only_tight
 
+  @dynamic
   def test_usual_steering_most_of_the_time(self):
     for mph, k in ((34, 1 / 260), (37, 1 / 310)):  # 0.9 m/s^2 sideways
       car, seen = self.drive(mph * MPH, bends((100, 160, k), (200, 260, -k)), 60)
       assert not seen and not car.sent and not car.false_speeds and car.torque == 6000, (mph, seen)
 
+  @dynamic
   def test_steers_before_the_tight_bend_and_hands_back_after_it(self):
     for mph, k in ((34, 1 / 85), (36, 1 / 95)):
       for sign in (-1, 1):
@@ -738,13 +745,14 @@ class TestOnlyTight(OpenpilotTestCase):
         assert 150 - 4.5 * v < seen[0][0] and seen[1][0] < 150 - v and 200 < seen[2][0] < 200 + 4 * v, (mph, seen)
         assert car.spas.state == "off" and car.torque > 100 and not car.refused and not car.spas.dropped, mph
 
-  def test_always_below_30_mph(self):
-    for mph in (3, 10, 20, 29):
+  def test_always_below_40_mph(self):
+    for mph in (3, 10, 20, 29, 31, 35, 39.5):
       car, seen = self.drive(mph * MPH, bends(), 60)
       assert [what for _, what in seen] == ["ask", "steers"] and car.spas.state == "steer" and not car.refused, (mph, seen)
       car, seen = self.drive(mph * MPH, bends((150, 200, 2.0 / (mph * MPH) ** 2)) if mph > 15 else bends((60, 90, 0.05)), 40)
       assert [what for _, what in seen] == ["ask", "steers"] and car.spas.state == "steer" and not car.refused, (mph, seen)
 
+  @dynamic
   def test_up_and_down_in_speed_on_a_straight_road(self):
     car = Car(v=25 * MPH, only_tight=True)
     car.road = bends()
@@ -757,6 +765,7 @@ class TestOnlyTight(OpenpilotTestCase):
       assert car.spas.state == state and not car.spas.dropped, (mph, car.happened())
     assert car.happened() == ["ask", "steers", "turnOver", "ask", "steers"] and not car.refused
 
+  @dynamic
   def test_faster_than_30_in_a_bend_changes_nothing(self):
     car = Car(v=28 * MPH, only_tight=True)
     car.road = bends((60, 400, 1 / 90))
@@ -776,14 +785,17 @@ class TestOnlyTight(OpenpilotTestCase):
       assert abs(car.angle - before) < 1.5, (car.at, before, car.angle)
     assert not car.refused
 
+  @dynamic
   def test_an_s_bend_is_one(self):
     _, seen = self.drive(35 * MPH, bends((150, 200, 1 / 90), (215, 265, -1 / 90), (285, 330, 1 / 90)), 30)
     assert [what for _, what in seen] == ["ask", "steers", "turnOver"], seen
 
+  @dynamic
   def test_every_turn_again(self):
     car, seen = self.drive(35 * MPH, bends(*((a, a + 40, (-1) ** (a // 200) / 90) for a in range(200, 2000, 200))), 130)
     assert [what for _, what in seen] == ["ask", "steers", "turnOver"] * 9 and not car.refused, seen
 
+  @dynamic
   def test_a_bend_that_came_without_notice_stays_with_torque(self):
     car = Car(v=35 * MPH, only_tight=True)
     car.engage().run(3)
@@ -791,6 +803,7 @@ class TestOnlyTight(OpenpilotTestCase):
     car.run(10)
     assert not car.sent and car.torque == 1300
 
+  @dynamic
   def test_a_path_that_flickers(self):
     car = Car(v=35 * MPH, only_tight=True)
     car.engage()
@@ -1138,6 +1151,7 @@ class TestOnlyTight(OpenpilotTestCase):
       out.append(CI.apply(CC.as_reader(), i * 10_000_000)[0].torque * 384)
     assert out[99] == 0 and max(abs(b - a) for a, b in pairwise(out)) <= 4.01 and out[-1] > 380
 
+  @dynamic
   def test_no_model_no_angle(self):
     car, _ = self.drive(35 * MPH, bends((190, 240, 1 / 90)), 13.0)
     assert car.spas.state == "steer"
@@ -1145,6 +1159,7 @@ class TestOnlyTight(OpenpilotTestCase):
     car.run(5)
     assert car.spas.state == "off" and car.happened()[-1] == "turnOver" and car.torque > 100
 
+  @dynamic
   def test_any_error_is_torque(self):
     for at in (5.0, 13.0):
       car, _ = self.drive(35 * MPH, bends((190, 500, 1 / 90)), at)
@@ -1162,11 +1177,150 @@ class TestOnlyTight(OpenpilotTestCase):
       car.run(5)
       assert len(car.sent) == n
 
+  @dynamic
   def test_never_ready_again_after_a_turn(self):
     # the power steering stays at 7: the first turn by angle, torque for the others, and it isn't asked forever
     car, seen = self.drive(35 * MPH, bends(*((a, a + 40, 1 / 90) for a in range(200, 4000, 200))), 256, Eps(again=False))
     assert seen[1][1] == "steers" and [w for _, w in seen].count("refusedAfter3") <= 3 and car.torque > 5000 and not car.spas.take_over
     assert car.without <= 140, car.without             # 0.35 s for each of the four times
+
+
+class TestAlways(OpenpilotTestCase):
+  """Up to 40 mph by angle whatever the road is, and the setting for tight turns only changes nothing"""
+  def tearDown(self):
+    libsafety_py.libsafety.set_timer(0)
+    super().tearDown()
+
+  def test_the_speeds(self):
+    for only_tight in (False, True):
+      for mph in (1, 5, 15, 25, 30, 33, 35, 38, 39.9):
+        car = Car(v=mph * MPH, only_tight=only_tight)
+        car.road = bends()
+        car.engage().run(1.8)
+        assert car.spas.state == "steer" and car.without <= 34, (only_tight, mph)
+        car.run(30)
+        assert car.happened() == ["ask", "steers"] and not car.refused and car.spas.max_speed == math.inf, (only_tight, mph, car.happened())
+      for mph in (40.1, 43, 50, 70):
+        car = Car(v=mph * MPH, only_tight=only_tight)
+        car.road = bends((150, 220, 2.0 / (mph * MPH) ** 2))
+        car.engage().run(20)
+        assert not car.sent and not car.false_speeds and car.torque == 2000, (only_tight, mph)
+
+  def test_once_up_and_once_down(self):
+    for only_tight in (False, True):
+      car = Car(v=35 * MPH, only_tight=only_tight)
+      car.road = bends()
+      car.engage().run(2)
+      for target, state in ((39.9, "steer"), (42.9, "steer"), (40.1, "steer"), (43.3, "off"), (40.1, "off"), (42.9, "off"), (40.1, "off"),
+                            (39.8, "steer"), (42.8, "steer")):
+        while abs(car.cs.vEgo - target * MPH) > 0.011:
+          car.cs.vEgo += math.copysign(0.01, target * MPH - car.cs.vEgo)
+          car.step()
+        car.run(8)
+        assert car.spas.state == state and not car.spas.dropped, (only_tight, target, car.happened())
+      assert car.happened().count("ask") == 2 and car.happened().count("steers") == 2 and not car.refused and len(car.happened()) == 5
+
+  def test_no_going_back_and_forth(self):
+    """Ten minutes at a speed near the limits, as cruise control and traffic hold it, with the speed sensor's noise"""
+    for only_tight in (False, True):
+      for middle, swing in ((40, 1.0), (40, 2.5), (41.5, 1.4), (43, 1.0), (43, 2.5)):
+        car = Car(v=36 * MPH, only_tight=only_tight)
+        car.road = bends()
+        car.engage().run(2)
+        for i in range(60000):
+          car.cs.vEgo = min(car.cs.vEgo + 0.02, (middle + swing * math.sin(i / 700) + 0.15 * math.sin(i * 1.7)) * MPH)
+          car.step()
+        assert len(car.happened()) <= 3 and car.spas.max_speed == math.inf and not car.refused, (middle, swing, car.happened())
+
+  def test_through_bends_at_the_limit(self):
+    """Faster than 43 in a bend: the angle finishes it. Over 45: torque, and the driver is told"""
+    for only_tight in (False, True):
+      for most, told in ((44.5, False), (46, True)):
+        car = Car(v=38 * MPH, only_tight=only_tight)
+        k = 1.5 / (40 * MPH) ** 2
+        car.road = bends((60, 360, k))
+        car.engage()
+        dropped = False
+        while car.at < 460:
+          if car.at > 100:
+            car.cs.vEgo = min(car.cs.vEgo + 0.01, most * MPH)
+          car.step()
+          dropped |= car.spas.dropped
+          if car.cs.vEgo < 43 * MPH:
+            assert car.at < 40 or car.spas.state == "steer", (car.at, car.happened())
+        ends = [w for w in car.happened() if w != "offPath"][2:]
+        assert ends == (["tooFast"] if told else ["handedOver"]) and dropped == told and car.torque > 50 and not car.refused, (only_tight, most, ends)
+
+  def test_hand_brake_cancel_at_every_speed(self):
+    for only_tight in (False, True):
+      for mph in (20, 32, 39):
+        for change in ("hand", "brake", "cancel"):
+          car = Car(v=mph * MPH, only_tight=only_tight)
+          car.road = bends()
+          car.engage().run(2)
+          assert car.spas.state == "steer"
+          if change == "hand":
+            car.grab()
+          elif change == "brake":
+            car.cs.brakePressed, car.paused, car.cc.latActive = True, True, False
+          else:
+            car.engage(False)
+          car.step()
+          assert car.spas.state == "cancel" and car.sent[-1][1] == 7, (mph, change)
+          car.run(1)
+          assert car.spas.state == "off" and (car.torque > 80) == (change == "hand") and not car.spas.dropped
+          car.hand = 0.0
+          car.run(3)
+          assert (car.spas.state == "steer") == (change == "hand") and not car.refused, (mph, change)
+
+  def test_pulls_away_into_a_turn_with_either_setting(self):
+    for only_tight in (False, True):
+      car = Car(v=0.0, only_tight=only_tight)
+      car.road = lambda x: 0.07 if x > 1 else 0.0
+      car.engage()
+      for i in range(500):
+        car.cs.vEgo = min(3.4, i * 0.01)
+        car.cc.latActive = car.cs.vEgo > 0.3
+        car.step()
+      assert car.happened()[:2] == ["ask", "steers"] and car.spas.state == "steer" and abs(car.angle) > 80, (only_tight, car.happened())
+
+  def test_a_wobble_is_found_with_its_speed(self):
+    for mph, degrees, hz in ((38, 1.5, 2.0), (34, 1.2, 1.0), (41, 3.0, 4.0)):
+      car = Car(v=36 * MPH)
+      car.engage().run(3)
+      car.cs.vEgo = mph * MPH
+      car.run(3)
+      assert car.spas.state == "steer" and car.saved["wobble"] == {"fromMph": None, "worst": None}
+      for i in range(400):
+        car.step()
+        car.angle = degrees * math.sin(2 * math.pi * hz * i / 100)   # whatever is asked
+      found = [e for e in car.saved["events"] if e["what"] == "wobble"]
+      assert car.spas.state == "steer" and len(found) == 1 and abs(found[0]["wobble"]["mph"] - mph) < 0.1, (mph, car.happened())
+      car.run(10)                                          # it is written every 10 s
+      low = int(mph // 5 * 5)
+      assert car.saved["speeds"][f"{low}-{low + 5}"]["wobbleSeconds"] > 1 and abs(car.saved["wobble"]["fromMph"] - mph) < 0.1, car.saved["speeds"]
+      assert abs(found[0]["wobble"]["hz"] - hz) < 0.3 * hz and abs(found[0]["wobble"]["degrees"] - degrees) < 0.3 * degrees, found
+
+  def test_an_error_in_the_measurement_ends_nothing(self):
+    car = Car(v=36 * MPH).engage().run(3)
+    def broken(*args):
+      raise ValueError
+    car.spas.wobble.update = broken
+    car.run(20)
+    assert car.spas.state == "steer" and car.spas.wobble is None and not car.spas.broken and car.saved["wobble"] is None
+
+  def test_the_jitter_is_smoothed_and_a_turn_is_not(self):
+    spas = Car().spas
+    spas.state, t = "steer", [i * 0.01 for i in range(300)]
+    out = [spas.smoothed(2.0 + 0.5 * math.sin(2 * math.pi * 10 * x)) for x in t]
+    assert max(out[100:]) - min(out[100:]) < 0.35 and abs(sum(out[100:]) / 200 - 2.0) < 0.05
+    for side in (-1, 1):                                   # into a turn, and out of it
+      spas.smooth = 0.0
+      for angle in (*(0.6 * i for i in range(100)), *(60 - 0.6 * i for i in range(100))):
+        before, now = spas.smooth, spas.smoothed(side * angle)
+        assert abs(now - side * angle) < 2.5 and abs(now - before) < 1.5 and (abs(angle) < 15.0 or now == side * angle), (angle, now)
+    spas.state = "off"
+    assert spas.smoothed(7.0) == 7.0
 
 
 class TestCard(OpenpilotTestCase):
@@ -1208,7 +1362,8 @@ class TestCard(OpenpilotTestCase):
       assert (max(map(abs, seen[10:])) < 60 and not any(hands[10:])) if swings else seen == sensors, (swings, hands, seen[-5:])
 
   def card(self, turn, only_tight=False):
-    """Engaged at 34 mph with the real card.py: it tells the power steering 0 km/h and asks. No answer: torque again, nothing else changes"""
+    """Engaged at 34 mph (47 on the straight road) with the real card.py: it tells the power steering 0 km/h and asks. No answer: torque
+    again, nothing else changes"""
     Params().put(ONLY_TIGHT, only_tight, block=True)
     from openpilot.selfdrive.car.card import Car as Card
     packer = CANPacker("hyundai_can_generated")
@@ -1216,10 +1371,11 @@ class TestCard(OpenpilotTestCase):
     interface = interfaces[CP.carFingerprint]
     card = Card(CI=interface(CP), RI=interface.RadarInterface(CP))
     card.initialized_prev = True       # no radar to switch off here
-    pm, sent = messaging.PubMaster(['can', 'carControl', 'vehicleParameters', 'modelV2']), messaging.sub_sock('sendcan', conflate=False)
+    pm = messaging.PubMaster(['can', 'carControl', 'vehicleParameters', 'modelV2'])
+    sent = messaging.sub_sock('sendcan', conflate=False)
     real, seen, torque = bytes.fromhex("11a60c110e4801"), [], []
     for i in range(400):
-      wheels = packer.make_can_msg("WHL_SPD11", 0, {f"WHL_SPD_{w}": 54.0 for w in ("FL", "FR", "RL", "RR")})
+      wheels = packer.make_can_msg("WHL_SPD11", 0, {f"WHL_SPD_{w}": 54.0 if turn else 76.0 for w in ("FL", "FR", "RL", "RR")})
       takes = packer.make_can_msg("MDPS12", 0, {"CF_Mdps_ToiActive": 1, "CR_Mdps_StrColTq": 0, "CR_Mdps_OutTq": 0})
       pm.send('can', can_list_to_can_capnp([wheels, takes, (0x366, real, 0), (0x381, bytes([0x80, 0, 0x40, 0, 0, 0, 0, 0]), 0)]))
       cc = messaging.new_message('carControl', valid=True)
