@@ -35,7 +35,7 @@ steering and the time that torque takes to come back. Not while the wheel is tur
 straightens it. Brake and Cancel end it, and nothing is resumed after them. If torque
 can hold the rest of the bend, it finishes it, because nothing steers during the handshake.
 
-Slow corners take 200 to 480 degrees at the wheel, and a driver turns it back with up to 360 per second and more. So the range and the rate go by speed (home28):
+Slow corners take 200 to 480 degrees at the wheel, and a driver turns it back with up to 360 per second. So the range and the rate go by speed (home28):
 450 degrees up to 8 mph, then less and less, 200 from 15 mph on. 200 degrees per second up to 12 mph, 120 from 15 mph on. Above that nothing changes:
 there the limit for sideways acceleration, 3.6 m/s^2, allows 182 degrees at 16 mph, 120 at 20 and 58 at 30. Both belong together: with all of the range and
 120 per second the car turned over 1 m too far to the inside in 13 of 29 recorded corners (home24: up to 34 m), which is why home25 to home27 stopped at 200
