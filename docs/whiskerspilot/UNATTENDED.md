@@ -43,7 +43,12 @@ the key `.ssh\whiskerspilot_3x` in the Windows user folder. Address and host key
    the old version and its settings **by itself**, also when the connection to the PC is gone, when the new version keeps restarting the device
    (after three starts), or after a power cut in the middle of the swap.
 
-Settings, recordings, maps, Wi-Fi and SSH stay as they are. It refuses to do anything while the car is on. It also refuses a version that needs
+Settings, recordings, maps, Wi-Fi and SSH stay as they are. With the car off it just goes. With the car on (a remote start, say) it
+goes only if the car **stands in Park with nothing engaged**: gear, speed and openpilot's state are read from the installed version's messages
+for 2 seconds, at the start and again right before WhiskersPilot is stopped, and no messages counts as no. During the build it keeps looking, and
+ends the build if the car leaves Park. `rollback` and `restart` follow the same rule. It refuses while the car is driving.
+
+It also refuses a version that needs
 another version of the operating system (AGNOS), because that download exists only on comma's server and is the operator's decision:
 [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
 
