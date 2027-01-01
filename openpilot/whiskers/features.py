@@ -248,15 +248,16 @@ FEATURES: tuple[Feature, ...] = (
     "and your hand is still stronger. The panda enforces it. If the wheel jerks, or the car ever shows a steering fault, turn it off. Try it in an empty " +
     "lot first."), next_drive=True, parked=True),
   Feature("WhiskersSpasSteering", Place.DRIVING, tr_noop("Steer by Angle at Low Speed"), tr_noop(
-    "Below 30 mph, on straight roads too, WhiskersPilot asks the power steering for an angle, as a parking assistant does, instead of a limited force. " +
-    "Faster than that the power steering ended it with a fault after about 5 seconds each time. That way it may turn the wheel much farther. " +
+    "Up to 25 mph, on straight roads too, WhiskersPilot asks the power steering for an angle, as a parking assistant does, instead of a limited force. " +
+    "That way it may turn the wheel much farther. Faster than that the power steering only allows it for 5 seconds, so up to 36 mph it does short, tight " +
+    "bends only. " +
     "Your hand on the wheel pauses it, braking ends it. " +
     "Wherever the power steering doesn't take an angle, the usual steering goes on. If the car ever shows a steering fault, turn it off."),
     default=True, next_drive=True, parked=True),
   Feature("WhiskersSpasReturns", Place.DRIVING, tr_noop("Angle Steering Comes Back"), tr_noop(
     "If the power steering lets go of the angle by itself, WhiskersPilot tries again at once, half a second later. If it doesn't hold, the next tries " +
-    "come later each time. After a short fault of the power steering it waits for 10 seconds. After a third or a longer fault, or if it lets go ten times " +
-    "in a row, it stays off for the rest of the drive. Without this setting it stays off after the second time it lets go. " +
+    "come later each time. After a short fault of the power steering it waits for 10 seconds. After a third or a longer fault, or if it never " +
+    "holds, it stays off for the rest of the drive. Without this setting it stays off after the second time it lets go. " +
     "The driving screen says when it isn't steering by angle, and why: then steer tight turns yourself. Needs Steer by Angle at Low Speed."),
     default=True, next_drive=True),
   Feature("WhiskersSpasHoldAtStop", Place.DRIVING, tr_noop("Hold the Wheel at a Stop"), tr_noop(

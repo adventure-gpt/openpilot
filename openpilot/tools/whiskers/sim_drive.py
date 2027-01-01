@@ -146,13 +146,16 @@ SCENARIOS = {
   "ramp": {"road": [(200, 0), (120, 110), (2500, 0)], "speed": 13., "lead": None, "lead_gap": 0., "seconds": 55.,
            "map_info": {"curves": True, "reach": 1500., "limits": [(0., 30), (60., 0), (700., 65)], "highway": (60., 700., 65)}},
   # a bend that takes most of the steering torque: angle steering has it before it begins, and torque again after it, see spas_steering.py
-  "tight_bend": {"road": [(220, 0), (70, 50), (900, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 45.},
+  "tight_bend": {"road": [(220, 0), (70, 43), (900, 0)], "speed": 10.2, "lead": None, "lead_gap": 0., "seconds": 45.},
   # the driver speeds up from walking pace with the gas: angle steering begins while the foot is on it (0.1 s after engaging), and has the bend later on
   "gas_start": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 4., "lead": None, "lead_gap": 0., "seconds": 45., "gas": (0.0, 5.0)},
-  # and one at 29 mph, just below where the power steering no longer holds an angle
-  "fast_bend": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 13.1, "lead": None, "lead_gap": 0., "seconds": 45.},
-  # straight and two easy bends at 29 mph, about the fastest at which angle steering begins: does the car weave, and does the wheel wobble?
-  "thirty": {"road": [(300, 0), (130, 230), (170, 0), (130, -230), (900, 0)], "speed": 13.1, "lead": None, "lead_gap": 0., "seconds": 60.},
+  # and one at 23 mph, just below where the power steering no longer holds an angle for more than 5 s
+  "fast_bend": {"road": [(300, 0), (90, 62), (900, 0)], "speed": 10.2, "lead": None, "lead_gap": 0., "seconds": 45.},
+  # a short one at 31 mph that takes nearly all of the torque: by angle for less than 5 s, if the model shows it in time
+  "short_bend": {"road": [(300, 0), (36, 70), (900, 0)], "speed": 13.9, "lead": None, "lead_gap": 0., "seconds": 45.},
+  # straight and two easy bends at 23 mph, about the fastest with angle steering all the time: does the car weave, and does the wheel wobble?
+  # (until home36 at 29, hence its name)
+  "thirty": {"road": [(300, 0), (130, 140), (170, 0), (130, -140), (900, 0)], "speed": 10.2, "lead": None, "lead_gap": 0., "seconds": 60.},
   # the same at 39 mph, where torque steers since home35
   "forty": {"road": [(350, 0), (150, 400), (200, 0), (150, -400), (900, 0)], "speed": 17.4, "lead": None, "lead_gap": 0., "seconds": 60.},
   # the driver brakes to a stop, turns the wheel, shifts to Park and lets go of it and of the brake: the wheel turns to the middle by itself
@@ -237,7 +240,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   if name in ("limits", "ramp"):
     params.put_bool("WhiskersAutoSetSpeed", True, block=True)
     params.put("WhiskersLimitOver", 5, block=True)
-  if name in ("tight_bend", "fast_bend", "gas_start"):
+  if name in ("tight_bend", "fast_bend", "gas_start", "short_bend"):
     params.put_bool("WhiskersCurveSpeed", False, block=True)  # it stays that tight
   if name in SIGNALED:
     params.put_bool("WhiskersSignalTurn", True, block=True)
@@ -583,12 +586,14 @@ def main() -> int:
   as_expected = {"no": by_angle == 0.0, "drops": by_angle > 0.5 * end.get("seconds", 0.0), "fails": by_angle > 3.0, "failfault": by_angle > 3.0,
                  "faults": by_angle > 12.0, "returns": by_angle > 12.0, "stays": 2.0 < by_angle < 5.0,
                  "yes": by_angle > 0.6 * end.get("seconds", 0.0)}[args.angles]
-  if args.angles == "yes" and name == "ramp":  # onto a highway: by angle up to 31 mph, by torque after that
-    as_expected = 3.0 < by_angle < end.get("seconds", 0.0) - 8.0
+  if args.angles == "yes" and name in ("ramp", "short_bend"):  # over 25 mph all the time: by angle for less than the power steering's 5 s
+    as_expected = by_angle < 5.0
+  if args.angles == "yes" and name == "corner":  # up to 29 mph before and after it
+    as_expected = by_angle > 10.0
   if name == "park" and args.angles == "yes":  # before the brake, and the wheel after it
     as_expected = by_angle > 5.0
-  if name == "gas_start" and args.angles == "yes":  # 5 s of it with the gas
-    as_expected = by_angle > end.get("seconds", 0.0) - 3.5
+  if name == "gas_start" and args.angles == "yes":  # the gas takes it to 26 mph: torque until it is back at 25, about 14 s
+    as_expected = by_angle > 25.0
   if name == "stop_signal" and args.angles == "yes":  # until the driver's signal pauses the steering below 10 mph, signal_pause.py
     as_expected = 15.0 < by_angle < 27.0
   false_speeds = panda.get("false_speeds") or {}  # for the power steering, spas_steering.py

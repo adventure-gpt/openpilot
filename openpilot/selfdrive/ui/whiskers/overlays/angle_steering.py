@@ -19,7 +19,7 @@ OFF = {
   "offError": tr_noop("off: error"),
 }
 FAST = 45 * CV.MPH_TO_MS
-HOLDS_MPH = 30    # HOLDS_BELOW in spas_steering.py
+HOLDS_MPH = 36    # HOLDS_BELOW in spas_steering.py
 LASTS = 0.5       # s
 COUNTS_FROM = 2   # s: a shorter wait is no news
 

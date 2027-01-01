@@ -28,9 +28,9 @@ MPH = 0.44704
 # until home25 it only steered tight turns by angle between 30 and 41 mph. Since home26 there are no such speeds, the logic for them is kept and tested
 dynamic = mock.patch.multiple(spas_steering, ALWAYS_BELOW=30 * MPH, ALWAYS_UNTIL=33 * MPH, TAKE_BELOW=38 * MPH, GIVE_ABOVE=41 * MPH)
 
-# since home35 it begins below 30 mph only, as the power steering never held an angle for long above 31. And after a hand it comes
+# since home37 it steers all the time below 24 mph only, as the power steering ends it with a fault after 5 s above that. And after a hand it comes
 # back in a bend only if that is slow. The logic for more speed is still tested
-faster = mock.patch.multiple(spas_steering, HOLDS_BELOW=40 * MPH, HOLDS_UNTIL=43 * MPH, BEND_BELOW=99.0)
+faster = mock.patch.multiple(spas_steering, HOLDS_BELOW=40 * MPH, HOLDS_UNTIL=43 * MPH, BEND_BELOW=99.0, CHECKED_FROM=99.0, SLOW_BELOW=99.0, SLOW_UNTIL=99.0)
 
 
 def params_of_car(name=CAR.HYUNDAI_SONATA):
@@ -461,24 +461,25 @@ class TestSpasSteering(OpenpilotTestCase):
 
   def test_the_true_speed_in_between_ends_it(self):
     # the power steering hears both in turn: perhaps it says no to every handshake, or takes it and leaves at once. Torque goes on, and it isn't asked forever
-    for strict, what, most in (("ask", "refusedAfter4", 10), ("steer", "epsLeft", 10)):
+    for strict, what, most in (("ask", "refusedAfter4", spas_steering.MAX_NO), ("steer", "epsLeft", spas_steering.MAX_IN_A_ROW)):
       for mph in (15, 37):
         car = Car(Eps(strict=strict), v=mph * MPH).engage().on_a_straight_road().run(700)
         assert car.happened().count("ask") == most and car.happened().count(what) == most, (strict, mph, car.happened())
-        assert car.spas.state == "off" and car.spas.status == "offDropouts" and car.torque > 30000 and not car.refused and not car.spas.take_over
+        assert car.spas.state == "off" and car.spas.status == ("offRefused" if strict == "ask" else "offDropouts")
+        assert car.torque > 30000 and not car.refused and not car.spas.take_over
         assert car.without <= 35 * most and car.t - car.false_speeds[-1] > 300e6, car.without
       car = Car(Eps(strict=strict), v=30 * MPH).engage().on_a_straight_road()
       for i in range(60000):                              # ten minutes between 15 and 80 mph
         car.cs.vEgo = (47.5 + 32.5 * math.sin(i / 3000)) * MPH
         car.step()
-      assert car.happened().count("ask") <= 10 and car.without <= 350 and car.torque > 10000
+      assert car.happened().count("ask") <= most and car.without <= 35 * most and car.torque > 10000
 
   def test_panda_refuses_the_false_speed(self):
     car = Car(v=15.0)
     car.panda = SimpleNamespace(**{k: getattr(car.panda, k) for k in OF_PANDA},
                                 safety_tx_hook=lambda m: m[0].addr != 0x366 and libsafety_py.libsafety.safety_tx_hook(m))
     car.engage().on_a_straight_road().run(600)
-    assert car.happened().count("ask") == 10 and car.spas.status == "offDropouts" and car.torque > 20000
+    assert car.happened().count("ask") == 10 and car.spas.status == "offRefused" and car.torque > 20000
     assert car.saved["counts"]["falseSpeedsBlocked"] > 0 and not car.false_speeds
 
   def test_not_above_its_speed(self):
@@ -560,7 +561,7 @@ class TestSpasSteering(OpenpilotTestCase):
       car.run(0.5)
       car.hand = 0.0
       car.run(120)
-      assert "refusedAfter3" in car.happened() and car.happened().count("ask") == 11 and car.spas.status == "offDropouts", v
+      assert "refusedAfter3" in car.happened() and car.happened().count("ask") == 11 and car.spas.status == "offRefused", v
       assert car.torque > 1000 and not car.spas.take_over, v
 
   def test_takes_no_angle_at_all(self):
@@ -1304,7 +1305,7 @@ class TestReturns(OpenpilotTestCase):
     libsafety_py.libsafety.set_timer(0)
     super().tearDown()
 
-  def drive(self, v=12.0, **more):
+  def drive(self, v=10.0, **more):
     car = Car(v=v)
     for name, value in more.items():
       setattr(car.spas, name, value)
@@ -1342,7 +1343,8 @@ class TestReturns(OpenpilotTestCase):
   def test_later_each_time_if_it_never_holds_and_then_not_at_all(self):
     car = self.drive()
     car.spas.in_a_row = 0
-    for n, after in enumerate(spas_steering.AGAIN_AFTER, 1):
+    waits = spas_steering.AGAIN_AFTER
+    for n, after in enumerate([*waits, *[waits[-1]] * (spas_steering.MAX_IN_A_ROW - 1 - len(waits))], 1):
       self.drop(car)
       assert car.spas.in_a_row == n and car.spas.again_in_seconds <= after + 1
       took = self.until_it_steers(car, after + 2)
@@ -1350,7 +1352,7 @@ class TestReturns(OpenpilotTestCase):
     self.drop(car)
     asked = car.happened().count("ask")
     assert car.spas.status == "offDropouts" and car.saved["offWhy"] == "dropouts" and car.saved["maxMph"] == 0
-    for v in (12.0, 2.0, 0.0, 2.0, 12.0):
+    for v in (10.0, 2.0, 0.0, 2.0, 10.0):
       car.cs.vEgo = v
       car.run(100)
     assert car.happened().count("ask") == asked and car.torque > 50000 and not car.spas.take_over and not car.refused
@@ -1366,27 +1368,6 @@ class TestReturns(OpenpilotTestCase):
     Params().remove(spas_steering.RETURNS)
     assert create(params_of_car(), Params()).returns
 
-  def test_only_below_30_from_the_start(self):
-    """All four faults of the power steering came 4.8 to 6.1 s after the start, at more than 31 mph. No time above that lasted longer"""
-    car = Car(v=33 * MPH).engage().on_a_straight_road().run(5)
-    assert car.spas.state == "off" and car.spas.why == "speed" and not car.saved
-    car.cs.vEgo = 29.5 * MPH
-    assert self.until_it_steers(car, 1) is not None and car.spas.why == "none"
-    car.cs.vEgo = 30.7 * MPH
-    car.run(5)
-    assert car.spas.state == "steer"
-    car.cs.vEgo = 32 * MPH
-    car.run(2)
-    assert car.spas.state == "off" and car.happened()[-1] == "handedOver" and car.spas.status == "ready" and car.spas.why == "speed"
-
-  def test_not_handed_over_in_a_bend(self):
-    car = self.drive(v=27 * MPH)
-    car.road = bends((car.at + 40, car.at + 400, 1 / 90))
-    car.run(6)
-    car.cs.vEgo = 32 * MPH
-    car.run(4)
-    assert car.spas.state == "steer" and abs(car.angle) > 20
-
   def test_short_faults(self):
     """As on 0000004a at 196.80 and 0000004c at 162.72: lamp and fault for 0.07 s. The third one ends it"""
     for fault, lamp in ((0.05, 2), (0.07, 2), (0.07, 0)):
@@ -1399,7 +1380,7 @@ class TestReturns(OpenpilotTestCase):
         car.cs.vEgo = 2.0                                 # not at walking pace either
         car.run(5)
         assert car.spas.state == "off" and car.happened().count("ask") == asked
-        car.cs.vEgo = 12.0
+        car.cs.vEgo = 10.0
         assert self.until_it_steers(car, 6) is not None
       self.drop(car, fault, lamp)
       assert car.spas.status == "offFault" and car.saved["offWhy"] == "fault"
@@ -1420,7 +1401,7 @@ class TestReturns(OpenpilotTestCase):
   def test_a_fault_that_stays(self):
     for by_angle in (True, False):                        # also while torque steers
       for what in ("lamp", "temporary", "permanent"):
-        car = self.drive(v=12.0 if by_angle else 27 * MPH)
+        car = self.drive()
         if not by_angle:
           car.cs.vEgo = 50 * MPH
           car.run(2)
@@ -1435,7 +1416,7 @@ class TestReturns(OpenpilotTestCase):
         assert not car.spas.off_why
         car.run(0.2)
         assert car.spas.status == "offFault", (by_angle, what)
-        car.lamp, car.cs.steerFaultTemporary, car.cs.steerFaultPermanent, car.cs.vEgo = 0, False, False, 12.0
+        car.lamp, car.cs.steerFaultTemporary, car.cs.steerFaultPermanent, car.cs.vEgo = 0, False, False, 10.0
         car.run(200)
         assert car.happened().count("ask") == 1
 
@@ -1473,9 +1454,9 @@ class TestReturns(OpenpilotTestCase):
       car.run(1)
 
   def test_before_a_bend(self):
-    """Right before a bend it isn't asked again, and 16 m before it only if it has held until now"""
-    for at, radius, in_a_row, asks in ((2, 90, 1, False), (22, 90, 1, True), (16, 90, 3, False), (2, 40, 1, False), (22, 40, 1, True), (16, 40, 3, False)):
-      car = Car(v=12.0)
+    """Right before a bend it isn't asked again, and 13 m before it only if it has held until now"""
+    for at, radius, in_a_row, asks in ((2, 90, 1, False), (22, 90, 1, True), (13, 90, 3, False), (2, 40, 1, False), (22, 40, 1, True), (13, 40, 3, False)):
+      car = Car(v=10.5)
       car.spas.returning, car.spas.in_a_row, car.spas.again_works, car.spas.hands_off = True, in_a_row, True, 1000
       car.road = bends((at, 120, 1 / radius))
       car.engage()
@@ -1490,7 +1471,7 @@ class TestReturns(OpenpilotTestCase):
 
   def test_lets_go_in_a_bend(self):
     """Nothing steers while it is asked, and the wheel springs back. So torque finishes the bend, and it comes back right after it"""
-    for v, radius in ((7.0, 21), (7.0, 50), (11.0, 50), (13.0, 120)):
+    for v, radius in ((7.0, 21), (7.0, 50), (10.4, 50), (10.4, 90)):
       car = self.drive(v=v)
       car.spas.again_works = True
       car.road = bends((car.at + 30, car.at + 30 + 9 * v, 1 / radius))
@@ -1503,7 +1484,7 @@ class TestReturns(OpenpilotTestCase):
 
   def test_after_a_hand_in_a_bend(self):
     """Again at once where it is slow. Faster than that torque finishes the bend, or the hand does"""
-    for v, radius, again in ((16 * MPH, 21, True), (25 * MPH, 50, False)):
+    for v, radius, again in ((16 * MPH, 21, True), (23 * MPH, 43, False)):
       car = self.drive(v=v)
       car.spas.again_works = True
       car.road = bends((car.at + 30, car.at + 30 + 12 * v, 1 / radius))
@@ -1522,11 +1503,11 @@ class TestReturns(OpenpilotTestCase):
 
   def test_an_old_hand_is_forgotten(self):
     """0000004f, 398 s: 38 s after a hand it was asked in the middle of another bend at 30 mph. panda refused, and nothing steered for 0.3 s"""
-    for v in (29.0, 15.0):
+    for v in (23.0, 15.0):
       car = self.drive()
-      car.spas.again_works, car.spas.faults = True, 1     # until home34 it kept away from 31 mph and more only after a fault
+      car.spas.again_works = True
       car.grab()
-      car.cs.vEgo, car.hand = 33 * MPH, 0.0               # too fast to go on
+      car.cs.vEgo, car.hand = 40 * MPH, 0.0               # too fast to go on
       car.run(38)
       asked = car.happened().count("ask")
       assert car.spas.state == "off" and not car.spas.resume
@@ -1552,16 +1533,16 @@ class TestReturns(OpenpilotTestCase):
     assert car.spas.state == "steer" and car.spas.again_in == 0 and car.happened().count("ask") == 2
 
   def test_refusals_count_as_well(self):
-    for v in (12.0, 2.5):                                 # two at walking pace on 0000004f. A third one ended it for the drive until home34
+    for v in (10.0, 2.5):                                 # two at walking pace on 0000004f. A third one ended it for the drive until home34
       car = self.drive(v=v)
       self.drop(car)
       car.eps.again = False
       car.run(200)
-      assert car.happened().count("refusedAfter3") == len(spas_steering.AGAIN_AFTER) and car.spas.status == "offDropouts", car.happened()
-      assert car.without <= (len(spas_steering.AGAIN_AFTER) + 1) * 35
+      assert car.happened().count("refusedAfter3") == spas_steering.MAX_NO and car.spas.status == "offRefused", car.happened()
+      assert car.without <= (spas_steering.MAX_NO + 1) * 35
 
   def test_why_it_does_not_steer_by_angle(self):
-    car = Car(v=12.0).on_a_straight_road()
+    car = Car(v=10.0).on_a_straight_road()
     seen = []
     def see(seconds):
       seen.clear()
@@ -1583,11 +1564,13 @@ class TestReturns(OpenpilotTestCase):
     car.engage(False)
     assert see(0.5) == ["none"]
     car.engage()
-    car.road = lambda x: 1 / 100
+    car.road = lambda x: 1 / 80
     assert see(6)[-1] == "bend"
     car.road = lambda x: 0.0
     assert see(2)[-1] == "none" and car.spas.state == "steer"
-    car.cs.vEgo = 15.0
+    car.cs.vEgo = 15.0                                    # only some bends are by angle here, and the driving screen needn't say it
+    assert see(3)[-1] == "none" and car.spas.state == "off"
+    car.cs.vEgo = 17.0
     assert see(3)[-1] == "speed"
     without = car.saved["without"]
     assert without["hand"] > 0.5 and without["retries"] > 5 and without["bend"] > 0.5
@@ -1600,7 +1583,7 @@ class TestReturns(OpenpilotTestCase):
 
   def replayed(self, drops, seconds):
     """drops: (s, mph, s of fault) of a recorded drive. It lets go then, if it steers. Returns the car and the share of the drive by angle after the first"""
-    car, by_angle, first = Car(v=27 * MPH).engage().on_a_straight_road(), 0, drops[0][0]
+    car, by_angle, first = Car(v=23 * MPH).engage().on_a_straight_road(), 0, drops[0][0]
     left = list(drops)
     while car.t < seconds * 1e6:
       if left and car.t >= left[0][0] * 1e6:
@@ -1618,6 +1601,181 @@ class TestReturns(OpenpilotTestCase):
                                   (((82.5, 17, 0), (110.4, 35, 0), (208.4, 43, 0.08), (404.8, 31, 0), (471.0, 30, 0), (781.4, 30, 0)), 960, 0.96)):
       car, by_angle = self.replayed(drops, seconds)
       assert by_angle > share and car.spas.status == "ready" and not car.refused and car.without < 200, (by_angle, car.happened())
+
+
+class CheckedCar(Car):
+  """Its power steering is like the real one: 5.01 s after the first 0, or after the dash has shown 25.5 mph if that is later, it lets go with a lamp and a
+  fault for 0.06 s. 1.2 s without a 0 begin that anew. clock: ms from the real speed to its own message. From 4 to 5.3 ms it lets go after 0.1 s"""
+  def __init__(self, eps=None, v=0.0, clock=None):
+    super().__init__(eps, v=v, only_tight=True)
+    self.clock, self.checks, self.since, self.faults, self.fault, self.by_angle = clock, 0, 1000, 0, 0, 0
+    self.longest = self.five = 0
+
+  def step(self):
+    if self.spas.clock is not None:
+      self.spas.clock.phase = self.clock
+    super().step()
+    self.since = 0 if self.false_speeds and self.false_speeds[-1] == self.t else self.since + 1
+    if self.since > 120:
+      self.checks = 0
+    elif self.cs.vEgo > 25.5 * MPH:
+      self.checks += 1
+    self.five = self.five + 1 if self.eps.stat == 5 else 0
+    if self.torque:                                       # follows the road, too
+      path = math.degrees(self.spas.VM.get_steer_from_curvature(-self.cc.actuators.curvature, max(self.cs.vEgo, 1.0), 0.0))
+      self.angle += max(-1.0, min(1.0, 0.1 * (path - self.angle)))
+    self.longest = max(self.longest, self.five)
+    self.by_angle += self.eps.stat == 5
+    if self.eps.stat == 5 and self.checks >= 501:
+      self.eps.stat, self.fault, self.checks = 7, 6, 0
+      self.faults += 1
+    if self.eps.stat == 5 and self.clock is not None and 4.0 <= self.clock <= 5.3 and self.five > 10:
+      self.eps.stat = 7
+    self.lamp, self.cs.steerFaultTemporary = 2 * (self.fault > 0), self.fault > 0
+    self.fault = max(0, self.fault - 1)
+
+
+class TestFiveSeconds(OpenpilotTestCase):
+  """Above 25.5 mph the power steering ends angle steering with a fault after 5.01 s: all seven on the road"""
+  def tearDown(self):
+    libsafety_py.libsafety.set_timer(0)
+    super().tearDown()
+
+  def test_the_pretend_one_is_like_the_real_one(self):
+    """What home36 did on 00000051: 3 faults, and off for the drive"""
+    with mock.patch.multiple(spas_steering, HOLDS_BELOW=30 * MPH, HOLDS_UNTIL=31 * MPH, CHECKED_FROM=99.0, SLOW_BELOW=99.0, SLOW_UNTIL=99.0):
+      car = CheckedCar(v=29 * MPH).on_a_straight_road().engage().run(60)
+      assert car.faults == 3 and car.spas.status == "offFault" and 470 < car.longest < 500
+
+  def test_all_the_time_below_and_not_above(self):
+    for mph, always in ((5, True), (15, True), (23, True), (25, True), (25.4, False), (26, False), (30, False), (35, False)):
+      car = CheckedCar(v=mph * MPH)
+      car.road = bends((200, 400, min(0.02, 1.2 / (mph * MPH) ** 2)))
+      car.engage().run(60)
+      assert car.faults == 0 and not car.refused and car.spas.why == "none" and car.by_angle == (car.by_angle if always else 0), mph
+      assert not always or car.by_angle > 5850, mph
+
+  def test_up_and_down_in_speed(self):
+    car = CheckedCar(v=15 * MPH).on_a_straight_road().engage().run(2)
+    told = 0
+    for target in (35, 22, 27, 22, 25.6, 24.2, 25.6, 33, 20):
+      while abs(car.cs.vEgo - target * MPH) > 0.011:
+        car.cs.vEgo += math.copysign(0.01, target * MPH - car.cs.vEgo)
+        car.step()
+        told += car.spas.dropped
+      car.run(6)
+      assert (car.spas.state == "steer") == (target < 25), (target, car.happened())
+    assert car.faults == told == 0 and not car.refused
+
+  def test_the_dash_counts_when_it_shows_more(self):
+    """While the car brakes it lags behind the wheels by up to 3 mph"""
+    def clu11(mph):
+      n = round(mph * 8)
+      return 0x4F1, bytes([(n & 3) << 6, n >> 2 & 0xFF, n >> 10 & 1 | 2, 0]), 0
+    car = CheckedCar(v=24 * MPH).on_a_straight_road()
+    for shown, checked in ((23.875, False), (25.125, False), (25.375, True), (70.0, True)):
+      car.spas.read([clu11(shown)])
+      assert abs(car.spas.dash - shown * MPH) < 1e-6
+      car.spas.see_five_seconds(car.cs)
+      assert car.spas.checked == checked, shown
+    car.spas.read([(0x4F1, bytes([0, 82, 0, 0]), 0)])      # km/h
+    assert abs(car.spas.dash - 41 / 3.6) < 1e-6
+    car.spas.read([(0x4F1, bytes([0, 82, 0, 0]), 128)])
+    car.spas.read([(0x4F1, bytes([0]), 0)])
+    assert abs(car.spas.dash - 41 / 3.6) < 1e-6
+
+  def test_speeds_up_in_a_bend(self):
+    """It can't wait for the straight road. So the driver is told a second before, and torque goes on"""
+    for accel in (0.8, 1.6, 2.2):
+      car = CheckedCar(v=22 * MPH)
+      car.road = lambda x, k=accel / (28 * MPH) ** 2: k * max(0.0, min(1.0, (x - 40) / 10))
+      car.engage()
+      said, ended = [], None
+      for _ in range(2000):
+        car.cs.vEgo = min(car.cs.vEgo + 0.01 * (car.at > 60), 28 * MPH)
+        car.step()
+        said += [car.t] * car.spas.cannot_follow
+        ended = car.t if ended is None and car.at > 80 and car.spas.state == "cancel" else ended
+      assert car.faults == 0 and car.spas.state == "off" and car.torque > 100 and "timeUp" in car.happened(), (accel, car.happened())
+      assert accel < 1 or 0.9e6 < ended - said[0] < 1.1e6, (accel, ended, said[:1])
+
+  def tight(self, mph, meters, accel=2.9, **more):
+    car = CheckedCar(v=mph * MPH, **more)
+    car.road = bends((150, 150 + meters, accel / (mph * MPH) ** 2))
+    car.engage()
+    dropped = 0
+    while car.at < 150 + meters + 60:
+      car.step()
+      dropped += car.spas.dropped
+    return car, dropped
+
+  def test_a_short_tight_bend_up_to_36(self):
+    for mph, meters in ((26, 33), (30, 36), (33, 38), (35.5, 40)):
+      for accel in (-2.9, 2.9):
+        car, dropped = self.tight(mph, meters, accel)
+        assert car.happened()[:2] == ["ask", "steers"] and car.happened().count("ask") == 1, (mph, car.happened())
+        assert car.faults == dropped == 0 and car.longest < 440 and not car.refused, (mph, car.longest, dropped)
+        first = next(t for t, state, _ in car.sent if state == 5)
+        assert 2.0 * 1e6 < car.by_angle * 1e4 and first < 150 / (mph * MPH) * 1e6, mph
+
+  def test_a_long_or_an_easy_one_stays_with_torque(self):
+    for mph, meters, accel in ((28, 90, 2.9), (33, 120, 3.2), (33, 38, 1.8), (37, 40, 2.9), (45, 60, 2.9)):
+      car, _ = self.tight(mph, meters, accel)
+      assert not car.sent and not car.false_speeds and car.torque > 500, (mph, meters, accel)
+
+  def test_the_next_bend_waits_for_the_true_speed(self):
+    car = CheckedCar(v=30 * MPH)
+    k = 2.9 / (30 * MPH) ** 2
+    car.road = bends(*((a, a + 36, k) for a in range(100, 2000, 80)))
+    car.engage().run(120)
+    assert car.faults == 0 and car.happened().count("steers") > 3 and not car.refused
+    pauses = [b - a for a, b in pairwise(car.false_speeds) if b - a > 50000]
+    assert min(pauses) >= 1.25e6
+
+  def test_after_a_fault_all_the_same_only_slow(self):
+    car = CheckedCar(v=30 * MPH)
+    k = 2.9 / (30 * MPH) ** 2
+    car.road = bends((100, 136, k), (400, 436, k))
+    car.engage()
+    while car.spas.state != "steer":
+      car.step()
+    car.run(0.5)
+    car.eps.stat, car.fault, car.lamp, car.cs.steerFaultTemporary = 7, 6, 2, True
+    car.run(30)
+    assert car.spas.faults == 1 and not car.spas.off_why and car.happened().count("ask") == 1 and car.spas.only_slow
+    car.cs.vEgo = 10.0
+    assert car.run(3).spas.state == "steer"
+
+  def test_not_while_it_is_about_to_read_the_true_speed(self):
+    car = CheckedCar(v=10.0, clock=4.7).on_a_straight_road().run(3).engage().run(30)
+    assert car.spas.clock.bad and not car.sent and car.torque == 3000 and car.spas.why == "retries"
+    car.clock = 2.5
+    steps = 0
+    while car.spas.state != "steer":
+      car.step()
+      steps += 1
+      assert steps < 300
+    car.run(20)
+    assert car.spas.drops == 0 and car.happened() == ["ask", "steers"]
+    car.clock = 4.7                                       # it comes back while it steers: once, and then it waits
+    car.run(30)
+    assert car.spas.drops <= 1 and car.spas.state == "off" and car.happened().count("ask") <= 2
+    car.clock = 7.0
+    assert car.run(4).spas.state == "steer" and not car.refused
+
+  def test_pulls_away_whatever_the_clock_says(self):
+    car = CheckedCar(v=0.0, clock=4.7).on_a_straight_road().run(3).engage()
+    car.cs.vEgo = 1.0
+    car.run(1)
+    assert "ask" in car.happened()
+
+  def test_an_error_in_the_clock_ends_nothing(self):
+    car = CheckedCar(v=10.0, clock=4.7).on_a_straight_road()
+    with mock.patch.object(car.spas.clock, "see", side_effect=ValueError):
+      car.engage().run(0.1)
+    assert car.spas.clock is None and car.spas.status == "ready"
+    car.clock = 2.0
+    assert car.run(3).spas.state == "steer"
 
 
 @faster
@@ -2098,7 +2256,7 @@ class TestCard(OpenpilotTestCase):
       assert (max(map(abs, seen[10:])) < 60 and not any(hands[10:])) if swings else seen == sensors, (swings, hands, seen[-5:])
 
   def card(self, turn, only_tight=False):
-    """Engaged at 29 mph (47 on the straight road) with the real card.py: it tells the power steering 0 km/h and asks. No answer: torque
+    """Engaged at 22 mph (47 on the straight road) with the real card.py: it tells the power steering 0 km/h and asks. No answer: torque
     again, nothing else changes"""
     Params().put(ONLY_TIGHT, only_tight, block=True)
     from openpilot.selfdrive.car.card import Car as Card
@@ -2111,7 +2269,7 @@ class TestCard(OpenpilotTestCase):
     sent = messaging.sub_sock('sendcan', conflate=False)
     real, seen, torque = bytes.fromhex("11a60c110e4801"), [], []
     for i in range(300):
-      wheels = packer.make_can_msg("WHL_SPD11", 0, {f"WHL_SPD_{w}": 46.0 if turn else 76.0 for w in ("FL", "FR", "RL", "RR")})
+      wheels = packer.make_can_msg("WHL_SPD11", 0, {f"WHL_SPD_{w}": 36.0 if turn else 76.0 for w in ("FL", "FR", "RL", "RR")})
       takes = packer.make_can_msg("MDPS12", 0, {"CF_Mdps_ToiActive": 1, "CR_Mdps_StrColTq": 0, "CR_Mdps_OutTq": 0})
       pm.send('can', can_list_to_can_capnp([wheels, takes, (0x366, real, 0), (0x381, bytes([0x80, 0, 0x40, 0, 0, 0, 0, 0]), 0)]))
       cc = messaging.new_message('carControl', valid=True)
