@@ -592,8 +592,8 @@ def main() -> int:
     as_expected = by_angle > 10.0
   if name == "park" and args.angles == "yes":  # before the brake, and the wheel after it
     as_expected = by_angle > 5.0
-  if name == "gas_start" and args.angles == "yes":  # 5 s of it with the gas
-    as_expected = by_angle > end.get("seconds", 0.0) - 3.5
+  if name == "gas_start" and args.angles == "yes":  # the gas takes it to 26 mph: torque until it is back at 25, about 14 s
+    as_expected = by_angle > 25.0
   if name == "stop_signal" and args.angles == "yes":  # until the driver's signal pauses the steering below 10 mph, signal_pause.py
     as_expected = 15.0 < by_angle < 27.0
   false_speeds = panda.get("false_speeds") or {}  # for the power steering, spas_steering.py
