@@ -72,6 +72,7 @@ class Car:
     self.saved: dict = {}
     self.angle, self.t, self.echo, self.hand, self.torque = 0.0, 0, [], 0.0, 0
     self.false_speeds: list[int] = []  # when
+    self.swing, self.hz, self.over = 0.0, 10.0, 0  # of the wheel on the torque sensor while it steers by angle
     self.motor = math.inf              # degrees per second, the most that the power steering's motor does
     self.without = 0                   # steps in which nothing steered although openpilot wanted to
     self.paused = False
@@ -108,7 +109,11 @@ class Car:
     self.panda.set_timer(self.t % 2**32)
     can, self.echo = self.echo, []
     self.cs.steeringAngleDeg, self.cs.steeringTorque = self.angle, self.hand
-    self.cs.steeringPressed = abs(self.hand) > 150
+    sensor = self.hand + self.swing * math.sin(2 * math.pi * self.hz * self.t / 1e6) * min(self.spas.since / 30, 1.0) * (self.spas.state == "steer")
+    self.cs.steeringTorque = sensor
+    self.over = min(max(self.over + (1 if abs(sensor) > 150 else -1), 0), 11)
+    self.cs.steeringPressed = self.over > 5 if self.swing else abs(self.hand) > 150
+    self.spas.see_hand(self.cs)
     self.cs.standstill, self.cs.vEgoRaw = self.cs.vEgo < 0.05, self.cs.vEgo
     raw = round(self.angle * 10) & 0xFFFF
     can.append(self.rx(0x2B0, bytes([raw & 0xFF, raw >> 8, 0, 7, 0, 0])))
@@ -123,7 +128,7 @@ class Car:
       self.false_speeds.append(self.t)
       self.eps.hears_speed(0, False)
       can.append((0x366, bytes(own[0].data[0:7]), 128))
-    self.rx(0x251, ((round(self.hand) + 1024) & 0x7FF).to_bytes(2, "little") + bytes(6))
+    self.rx(0x251, ((round(sensor) + 1024) & 0x7FF).to_bytes(2, "little") + bytes(6))
     for side in (self.panda.safety_a.state, self.panda.safety_b.state):
       side.brake_pressed = self.cs.brakePressed
       side.vehicle_moving = not self.cs.standstill
@@ -163,6 +168,15 @@ class Car:
     for _ in range(round(seconds * 100)):
       self.step()
     return self
+
+  def grab(self, hand=200.0):
+    """until the hand is noticed, a bit later than the 0.06 s of the torque sensor itself"""
+    self.hand = hand
+    for _ in range(9):
+      self.step()
+      if self.cs.steeringPressed:
+        return self
+    raise AssertionError("no hand")
 
   def happened(self):
     return [e["what"] for e in self.saved["events"]]
@@ -212,12 +226,59 @@ class TestSpasSteering(OpenpilotTestCase):
         car.step()
       assert not car.refused, (mph, car.refused[:3])
 
+  def test_the_wheels_own_swing_is_no_hand(self):
+    for swing, hz in ((446, 10), (446, 9), (446, 11.5), (300, 8), (300, 13)):
+      car = Car()
+      car.swing, car.hz = swing, hz
+      car.begin(6.0)
+      by_sensor = 0
+      for i in range(1000):
+        car.cc.actuators.curvature = 0.02 * math.sin(i / 150)
+        car.step()
+        by_sensor += car.over > 5
+        assert not car.cs.steeringPressed, (swing, hz, i)
+      assert car.spas.state == "steer" and car.happened() == ["ask", "steers"] and not car.refused, (swing, hz, car.happened())
+      assert hz != 9 or by_sensor                          # as it was on the car
+
+  def test_a_hand_is_found_in_the_swing(self):
+    for side in (-1, 1):
+      for start in range(10):
+        for hand in (200, 400):
+          car = Car()
+          car.swing = 300
+          car.begin(6.0).run(1 + start / 100)
+          car.hand = side * hand
+          steps = 0
+          while not car.cs.steeringPressed:
+            car.step()
+            steps += 1
+            assert steps <= 12, (side, start, hand)
+          assert car.cs.steeringTorque * side > 0          # a nudge to the right side
+          assert car.spas.state == "cancel"
+          car.run(1)
+          assert car.spas.state == "off" and car.torque > 50
+          car.hand = 0
+          car.run(3)
+          assert car.spas.state == "steer" and not car.refused
+
+  def test_the_sensor_itself_for_the_torque_limits(self):
+    car = Car()
+    car.swing = 400
+    car.begin(6.0).run(1.03)
+    assert abs(car.spas.sensor) > 100 and abs(car.cs.steeringTorque) < 50
+    car.spas.give_back(car.cs)
+    assert car.cs.steeringTorque == car.spas.sensor
+    car = Car(v=6.0)                                       # nothing is changed while it doesn't steer
+    car.hand, car.cs.steeringTorque = 120.0, 0.0
+    car.run(1)
+    car.hand = -90.0
+    car.step()
+    assert car.cs.steeringTorque == -90.0
+
   def test_hand_torque_then_angle_again_and_again(self):
     car = Car(v=3.0).engage().run(1.5)
     for n in range(1, 13):
-      car.hand = 200.0
-      car.step()
-      assert car.spas.state == "cancel"
+      assert car.grab().spas.state == "cancel"
       car.run(1)
       assert car.spas.state == "off" and not car.spas.owns and car.torque > 80 and not car.spas.take_over
       car.hand = 0.0
@@ -297,7 +358,9 @@ class TestSpasSteering(OpenpilotTestCase):
           assert car.spas.state == "steer"
         else:
           car.step()
-        n = len(car.sent)
+        if change == "hand" and begun:
+          car.grab()
+        n = len(car.sent) - (change == "hand" and begun)
         if change == "hand":
           car.hand = 200.0
         elif change == "brake":                          # both feet, or a foot that slips
@@ -368,7 +431,7 @@ class TestSpasSteering(OpenpilotTestCase):
       car = Car(v=15.0).engage().run(1.5)
       assert car.spas.state == "steer" and car.false_speeds[-1] == car.t
       if change == "hand":
-        car.hand = 200.0
+        car.grab()
       elif change == "brake":
         car.cs.brakePressed, car.paused, car.cc.latActive = True, True, False
       elif change == "off":
@@ -791,9 +854,10 @@ class TestOnlyTight(OpenpilotTestCase):
         car.cs.brakePressed = True
       elif change == "cancel":
         car.cc.enabled = car.cc.latActive = False
-      else:
-        car.hand = 200.0
       n, false = len(car.sent), len(car.false_speeds)
+      if change == "hand":
+        car.grab()
+        n, false = len(car.sent) - (car.sent[-1][1] == 7), len(car.false_speeds)
       car.run(0.03)
       assert car.spas.state == "cancel" and car.sent[n][1] == 7 and len(car.false_speeds) <= false + 1, change  # the pedal comes after the speed here
       car.hand = 0.0
@@ -814,9 +878,7 @@ class TestOnlyTight(OpenpilotTestCase):
         car = self.in_a_turn(only_tight=only_tight)
         held = car.angle
         for n in range(1, 6):                            # as often as he likes, and nothing is counted against it
-          car.hand = 200.0
-          car.step()
-          car.step()
+          car.grab().step()
           assert car.spas.state == "cancel" and car.sent[-1][1] == 7
           for _ in range(100):
             car.angle += (held + math.copysign(moved, held) * (1 if moved > 0 else -1) - car.angle) * 0.1
@@ -1116,6 +1178,34 @@ class TestCard(OpenpilotTestCase):
 
   def test_the_real_card_on_a_straight_road(self):
     self.card(False, only_tight=True)
+
+  def test_who_gets_the_swing(self):
+    """carState without it, and the limits of the usual torque with it, as panda has it"""
+    from openpilot.selfdrive.car.card import Car as Card
+    packer, CP = CANPacker("hyundai_can_generated"), params_of_car()
+    interface = interfaces[CP.carFingerprint]
+    card = Card(CI=interface(CP), RI=interface.RadarInterface(CP))
+    card.initialized_prev = True
+    pm, states = messaging.PubMaster(['can', 'carControl']), messaging.sub_sock('carState', conflate=False)
+    limits, apply = [], card.CI.apply
+    card.CI.apply = lambda CC, now: limits.append(card.CI.CS.out.steeringTorque) or apply(CC, now)
+    for swings in (True, False):
+      hands, sensors, seen = [], [], []
+      limits.clear()
+      for i in range(60):
+        card.spas.rings = 100 if swings and i >= 10 else 0
+        sensors.append(round(400 * math.sin(2 * math.pi * (i + 0.5) / 10.4)))
+        pm.send('can', can_list_to_can_capnp([packer.make_can_msg("MDPS12", 0, {"CR_Mdps_StrColTq": sensors[-1]})]))
+        pm.send('carControl', messaging.new_message('carControl', valid=True))
+        time.sleep(0.003)
+        CS, RD = card.state_update()
+        card.state_publish(CS, RD)
+        card.controls_update(CS, card.sm['carControl'])
+        for m in messaging.drain_sock(states):
+          seen.append(m.carState.steeringTorque)
+          hands.append(m.carState.steeringPressed)
+      assert len(seen) == 60 and len(limits) > 50 and limits == sensors[-len(limits):], (limits[-5:], sensors[-5:])
+      assert (max(map(abs, seen[10:])) < 60 and not any(hands[10:])) if swings else seen == sensors, (swings, hands, seen[-5:])
 
   def card(self, turn, only_tight=False):
     """Engaged at 34 mph with the real card.py: it tells the power steering 0 km/h and asks. No answer: torque again, nothing else changes"""

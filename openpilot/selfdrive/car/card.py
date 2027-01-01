@@ -202,6 +202,7 @@ class Car:
     self.sm.update(0)
     if self.spas is not None:  # WhiskersPilot
       self.can_now = [m for _, msgs in can_list for m in msgs]
+      self.spas.see_hand(CS)
       if self.spas.take_over:
         CS.steerFaultPermanent = True
 
@@ -291,6 +292,7 @@ class Car:
         known = self.sm.all_alive(['vehicleParameters']) and self.sm.all_valid(['vehicleParameters'])
         spas_sends = self.spas.update(CS, CC, self.sm['vehicleParameters'] if known else None, self.can_now, bool(self.CI.CS.steer_state),
                                       self.v_cruise_helper.brake_pause.paused, self.sm['modelV2'] if self.sm.updated['modelV2'] else None)
+        self.spas.give_back(CS)  # the controller reads the same object
         if self.spas.owns:
           CC = CC.as_builder()
           CC.latActive, CC.actuators.torque = False, 0.0

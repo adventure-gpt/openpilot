@@ -28,6 +28,14 @@ On 12 recorded drives, open loop: 45 starts on the gas instead of 3. At 5 of 26 
 Not changed: a turn that has begun, a wheel already turned over 15 degrees when the car drives off, or a hand on the wheel leave it to torque.
 A tap on the gas at a red light can now start it, too, and it turns the wheel along the path. The brake ends it.
 
+## The wheel's own swing is no hand (home25), never driven
+
+Drive 0x42 was the first on which the power steering kept steering by angle (home24, up to 18 mph). Both pauses "by a hand" on it were false: meanwhile the torque
+sensor swings 10 times a second, by up to 446 to both sides, and 150 count as a hand. With the turn signal on that could also have been a nudge for a lane change, to either
+side. Now the hand is the mean of the last 0.1 s, while it steers by angle and 0.5 s after. Everything that reads carState gets that; the limits of the usual
+torque, like panda's, still use the sensor itself.
+Replayed on that drive: 80 at most, no false hand. 218 recorded hands laid on its swing: all found, 10 ms earlier than now in the middle, 70 ms later at worst.
+
 ## Steering by angle up to 41 mph (home19, 2026-12-31), never driven
 
 On by default (`WhiskersSpasSteering`). The Sonata's power steering takes parking steering messages (SPAS11) only while the engine computer's 0x366 says 0 km/h, seen

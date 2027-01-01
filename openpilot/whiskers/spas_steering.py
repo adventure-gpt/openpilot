@@ -38,6 +38,9 @@ and 100 per second (home24) the car turned up to 34 m too far to the inside in 2
 wheel more than 200 degrees, it begins to straighten it as early as the model's path needs, and it tells the driver to steer, before a tighter corner
 (too_tight.py) and whenever the wheel can't be where the path wants it. In such a corner the car runs wide without the driver, as with torque, only less.
 
+While it steers, the torque sensor swings 10 times a second, by up to 446 to both sides, and 150 count as a hand: on its first drive both pauses "by a hand"
+were that. A hand pushes to one side, so see_hand() takes the mean over one such swing, 80 at most on that drive.
+
 However it begins, what is between the wheel and the path then goes away softly.
 
 It begins with a foot on the gas as without one, also when the driver pulls away from a stop (Bryan, 2026-12-31). Torque steers until the handshake begins.
@@ -119,6 +122,9 @@ QUIET = round(1.5 / DT_CTRL)         # without a need before it goes back to tor
 AFTER_TURN = round(1.0 / DT_CTRL)    # before it is asked for the next turn
 ALWAYS_BELOW, ALWAYS_UNTIL = 30 * CV.MPH_TO_MS, 33 * CV.MPH_TO_MS  # by angle whatever the road is. Between the two it stays as it was
 FREE = round(0.4 / DT_CTRL)          # no hand on the wheel, before it goes on where the hand paused it
+HAND = 150.0                         # STEER_THRESHOLD of this car
+SWING = round(0.1 / DT_CTRL)         # the wheel's own swing on the torque sensor
+RINGS_FOR = round(0.5 / DT_CTRL)     # and after it has let go
 LIGHT_HAND = 100.0                   # of the 150 that count as a hand
 SOFT_RATE, SOFT_GROWS = 20.0, 60.0   # degrees per second at first, and more of them every second, in which the wheel comes back to the path
 SOFT_FOR = round(1.5 / DT_CTRL)
@@ -165,6 +171,9 @@ class SpasSteering:
     self.again_works = again_works   # whether the last request after a 7 was taken
     self.resume = False              # a hand has paused it
     self.free = 0                    # steps without a hand, not even a light one
+    self.torques: deque[float] = deque(maxlen=SWING)  # the torque sensor's
+    self.sensor = 0.0                # its last value
+    self.rings = 0                   # steps
     self.soft = SOFT_FOR             # steps since it began to steer
     self.coming = False              # it is about to be asked
     self.parameters, self.parameters_age = None, 0
@@ -408,6 +417,19 @@ class SpasSteering:
         self.need = True
     if self.quiet > QUIET:
       self.need, self.tight = False, 0
+
+  def see_hand(self, CS) -> None:
+    """For every new carState, before anybody reads it: what the torque sensor says without the wheel's own swing. Else it is a hand, and with the turn signal
+    a nudge to either side. The limits of the usual torque need the sensor itself, as panda has it: see give_back()"""
+    self.sensor = CS.steeringTorque
+    self.torques.append(self.sensor)
+    self.rings = RINGS_FOR if self.state in ("ask", "steer") else max(0, self.rings - 1)
+    if self.rings:
+      CS.steeringTorque = sum(self.torques) / len(self.torques)
+      CS.steeringPressed = abs(CS.steeringTorque) > HAND
+
+  def give_back(self, CS) -> None:
+    CS.steeringTorque = self.sensor
 
   def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False, model=None) -> list[CanData]:
     """See steer(). After any error in it: let go, and torque steers for the rest of the drive"""
