@@ -387,6 +387,21 @@ class TestAlone(unittest.TestCase):
         else:
           self.assertIsNone(since)
 
+  def test_the_radar_renumbers_the_car_that_pulls_out(self):
+    """Half way out of our lane it gets a new number (simulated cut-out, 65 mph, 90 m). It is still the car that was ahead"""
+    drive, since = Drive(), None
+    for _ in range(60):
+      drive.step(0.99, (60.0, 0.0, 23.5), {9: (60.0, 0.0, 23.5)}, v=self.V)
+    for i in range(20):
+      side = 3.6 * (i + 1) / 20
+      drive.step(0.9, (60.0 + 1.2 * (i + 1), 0.0, 23.5), {9 if side < 2.0 else 10: (60.0, side, 23.5)}, v=self.V)
+    for i in range(20):
+      lead = drive.step(0.95, (84.0 + (-1) ** i, 0.0, 23.0), {1: (72.0 - self.V * DT_MDL * i, 0.0, 0.0), 10: (60.0, 3.6, 23.5)}, v=self.V)
+      if lead.radar and lead.radarTrackId == 1 and since is None:
+        since = i
+    self.assertIsNotNone(since)
+    self.assertLessEqual(since, OLD_ENOUGH)
+
   def test_the_model_slides_over_to_the_car_behind(self):
     """The same where the radar doesn't see the car leave: the model's distance grows faster than that car drives, up to the one that stands"""
     drive, since = Drive(), None

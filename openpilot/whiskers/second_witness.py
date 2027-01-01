@@ -173,6 +173,7 @@ class SecondWitness:
     self.distances: deque[float] = deque(maxlen=STANDS_FRAMES + 1)  # the model's, while it is the same car
     self.known = 0                     # frames in a row that the model has followed a driving car, KNOWN_FRAMES from then on
     self.ahead: dict[int, int] = {}    # by track: frames that are left of LEFT_BEFORE since it drove in the path, where the model has its car
+    self.ahead_at: dict[int, tuple[float, float]] = {}  # their distance and speed over ground
     self.left = 0                      # frames that are left of LEFT_FRAMES
     self.odometer = 0.0                # m
     self.passed: float | None = None   # up to where the car that the model knows has driven, on the odometer
@@ -261,9 +262,12 @@ class SecondWitness:
 
   def _leaves(self, tracks: list[Any], path: Callable[[float], float], d_model: float) -> None:
     """Whether a car that drove in our lane, where the model has the car ahead, has just gone to the side. One that only drives out of sight hasn't."""
-    ahead = {}
+    ahead, now = {}, {t.identifier for t in tracks}
+    gone = [(self.ahead[i], *at) for i, at in self.ahead_at.items() if i not in now]
     for t in tracks:
       side, before = abs(t.yRel - path(t.dRel)), self.ahead.get(t.identifier, 0)
+      if t.cnt <= 1:  # radars renumber a car just when it goes to the side
+        before = max([before, *(left for left, d, v in gone if abs(t.dRel - d) < SAME[0] and abs(t.vLead - v) < SAME[1])])
       if abs(t.vLead) > ALONE_STILL and self.in_path.get(t.identifier, 0) >= FRAMES and abs(t.dRel - d_model) < max(JUMP[0], JUMP[1] * d_model):
         ahead[t.identifier] = LEFT_BEFORE
       elif before > 0 and side > ALONE_SIDE:
@@ -271,6 +275,7 @@ class SecondWitness:
       elif before > 1:
         ahead[t.identifier] = before - 1
     self.ahead = ahead
+    self.ahead_at = {t.identifier: (t.dRel, t.vLead) for t in tracks if t.identifier in ahead}
     self.left = max(self.left - 1, 0)
 
   def _know(self, v_ego: float, prob: float, same_car: bool) -> None:
