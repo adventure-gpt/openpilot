@@ -161,6 +161,9 @@ STANDING = 0.3           # m/s, as openpilot's own should_stop: held only from h
 STOOD = 0.5              # s of standing without anybody ahead that is a stop as well
 TAP = 1.0                # s, a shorter press of the gas pedal while moving only moves the car up: the stop stays (0000000e, 17:11)...
 TAP_SPEED = 3.0          # m/s, ...slower than this
+TAP_SLOW = 1.5           # s instead, that slow and that near. He crept with 1.2 s of gas from 5 mph, 8 m before the stop, and the car then pulled off by
+# itself: the stop was gone after a second (0000003a, 2:58). Of 31 recorded presses near a stop none of 1.0 to 1.5 s there meant "drive on"
+TAP_NO_GAS = (0.1, 0.3)   # m/s^2: after a tap the plan's gas fades out where stopping there takes this much. It gave 0.5 for half a second with 7 m left
 TAP_NEAR = 10.0          # m, ...and this close to the line. Or at any speed for a sign that is on the map. Any other stop may be a mistake: a press ends it
 AFTER_GAS = 12.0         # m that the driver's gas pedal is good for: the same line doesn't stop the car again
 MAP_STALE = 3.0          # s, and...
@@ -255,6 +258,11 @@ DISMISS_NEAR = 30.0      # m, it is that sign that the driver means
 LEAD_ROOM = 0.35         # s more behind the car ahead than openpilot keeps, here and in the lead planner
 LEAD_GAP = 5.0           # m, standing
 LEAD_START = 0.5         # m/s^2
+# a car that stands far ahead in town, as in front of a stop sign, is no reason to brake yet: at 20 mph it began 84 m and 9 s before it, and the driver pressed
+# the gas five times (00000035, 1:49). On 15 drives the rule began 7 times like this: 4 times he pressed the gas, never the brake
+LEAD_START_FAR = ((13.0, 16.5), (1.0, LEAD_START))  # m/s, m/s^2, for a car that...
+LEAD_FAR = 4.0           # s, ...is farther than this...
+LEAD_FAR_STANDS = 2.0    # m/s, ...and slower than this
 LEAD_KEEP = 0.2
 LEAD_HARDEST = 2.0
 LEAD_EASY = 0.7          # m/s^2, no more than this for the sake of the extra room...
@@ -299,7 +307,8 @@ LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is wh
 LEAD_OVER_LINE = 2.0     # m past our place at a sign, or, if it drives faster than this...
 LEAD_LEAVES = 2.5        # m/s
 LEAD_LEAVING = -2.0      # ...this
-QUEUE_FAR = 30.0         # m to a car that stands before a line of the map: that is a queue, however early the model stopped behind it. Held 24 m behind one
+QUEUE_SEEN = 1.0         # s that the same car has been there, while ours still rolls: it stopped 34 m behind one, and stayed when that one drove off (0e 24:30)
+QUEUE_FAR = 45.0         # m to a car that stands before a line of the map: that is a queue, however early the model stopped behind it. Held 24 m behind one
 QUEUE_LINE = 30.0        # at a red light, ours stood there on green (simulated). And m from that car to the line: a light is on the map where its pole is
 # Farther behind than that it held as in the first row, and when the car ahead drove off ours stood until the gas pedal: 11 and 16 m behind, 2 of 8 stops
 # (simulated). On five real drives 4 of 17 stops behind a car were over 10 m. So the car it came behind, standing this close, is a queue if the map has no
@@ -453,12 +462,18 @@ class Demand:
     return (middle if was else agreed) if self.active else 0.0  # once it goes on, one frame without doesn't let the brakes off
 
 
+def tap_time(v: float, at: float) -> float:
+  """s, a shorter press of the gas pedal than this is a tap. at: m to the stop"""
+  return TAP_SLOW if v < TAP_SPEED and at < TAP_NEAR else TAP
+
+
 class Approach:
   def __init__(self, settings: Settings, dt: float):
     self.on, self.dt = settings, dt
     self.past_line = 0.0  # m that are left of the driver's gas pedal
     self.dismissed = 0.0  # m ahead of the car up to which the map's stops don't count: the driver went on with the gas pedal
     self.go_gently = 0.0  # m that are left of setting off gently
+    self.tapped = False   # the driver has moved the car up with a tap, and the stop is still to come
     self.gas_for = 0.0    # s that the driver has pressed the gas pedal
     self.grip = math.inf  # m/s^2, the most that the car had when it fell short, for the rest of the drive
     self.odometer = 0.0
@@ -513,13 +528,13 @@ class Approach:
     self.history.clear()
     self._drive_on(v_ego)
     self.gas_for = self.gas_for + self.dt if gas else 0.0
-    if gas and self.gas_for < TAP and v_ego > STANDING and not self.holding and self._only_a_tap(v_ego, lines):
+    if gas and v_ego > STANDING and not self.holding and self._only_a_tap(v_ego, lines):
       sign, slowing = self.sign, self.demands["sign"].active
       stop = self.stop_at, self.by_sign, self.unmapped, self.fixed
       self._clear()
       self.stop_at, self.by_sign, self.unmapped, self.fixed = stop
       self.sign, self.demands["sign"].active = sign, slowing
-      self.moved = True
+      self.moved = self.tapped = True
       return
     if gas:
       self.past_line = AFTER_GAS
@@ -530,7 +545,7 @@ class Approach:
       self.dismissed = max([self.dismissed, *(distance + DISMISSED for distance in meant)])
       if self.by_sign or any(line.sure and line.kind == "stopSign" and -2.0 < line.distance < AFTER_GAS for line in lines):
         self.go_gently = AFTER_GAS
-    self.moved = False
+    self.moved = self.tapped = False
     self._clear()
     self.clear_for = FLOOR_CLEAR if gas else 0.0  # who presses the gas has seen that the road is clear, and wants to go faster
 
@@ -541,7 +556,7 @@ class Approach:
       return False
     # at a learned place the pedal is how the driver corrects the car
     known = any(line.kind == "stopSign" and line.sure and not line.learned and abs(line.distance - at) < MAP_NEAR for line in lines)
-    return known or (v_ego < TAP_SPEED and at < TAP_NEAR)
+    return self.gas_for < tap_time(v_ego, at) and (known or (v_ego < TAP_SPEED and at < TAP_NEAR))
 
   @property
   def stops(self) -> tuple[float, ...]:
@@ -899,7 +914,7 @@ class Approach:
       # unless it is over the line already: one that crosses the road, or has just gone, doesn't take the stop away. A car in the queue stands before the line
       standing = LEAD_OVER_LINE if settled else LEAD_NEAR_STOP
       near = [speed for distance, speed in w.leads if distance < line + (LEAD_LEAVING if speed > LEAD_LEAVES else standing)]
-    if not near and w.v < STANDING and self._queue_at_a_line(w):
+    if not near and (w.v < STANDING or self.led_for >= QUEUE_SEEN) and self._queue_at_a_line(w):
       near = [w.leads[0][1]]
     if near:
       self.lead_left = LEAD_LOST if min(near) < 1.0 else 0.0  # one that drives off is gone
@@ -1019,9 +1034,14 @@ class Approach:
       planned = self._easy_gas(w, planned) if self.on.curve else planned
       if self.go_gently > 0.0 and w.v < GO_GENTLY_BELOW:
         planned = min(planned, GO_GENTLY)
+      self.tapped = self.tapped and self.stop_at is not None and not self.holding
+      if self.tapped:
+        planned *= float(np.interp(w.v ** 2 / (2 * max(self.stop_at, 0.5)), TAP_NO_GAS, (1.0, 0.0)))
     else:
       self.pull = self.gas = None
 
+    far = bool(w.leads) and all(distance > LEAD_FAR * w.v and speed < LEAD_FAR_STANDS for distance, speed in w.leads) and not w.slippery
+    self.demands["lead"].start = float(np.interp(w.v, *LEAD_START_FAR)) if far else LEAD_START
     self.asked["even"] = min(self.demands["even"].update(self._even(w) if self.on.even else 0.0), HARDEST)
     self.asked["curve"] = self.demands["curve"].update(self._curve(w) if self.on.curve else 0.0)
     self.asked["lead"] = self.demands["lead"].update(self._lead(w) if self.on.lead else 0.0)

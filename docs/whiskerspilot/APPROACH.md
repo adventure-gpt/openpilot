@@ -45,6 +45,8 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
 
 - **Even braking** starts when an even slowdown to what the model plans takes 0.6 m/s², and lasts until it takes less than 0.3. Where the map knows the road and has no reason
   there, and nobody is ahead, only a slowdown that the model has planned for 4 s counts in full.
+  For a car that stands more than 4 s ahead in town, below 29 mph, the extra braking for it begins at 1.0 m/s² instead of 0.5. At 20 mph that was 9 s before it, and
+  the driver pressed the gas five times (drive 00000035). Replayed: 7 s below 10 mph instead of 10.
 - **A stop sign on the map** that faces you is stopped at whether or not the model has seen it: from where the stop takes 1.05 m/s² (0.75 on Gentle, 1.2 on Firm), to 2 m before the map's line. Told so
   late that it would take more than 3.2, it is left to the model. Pressing the gas pedal for a second dismisses that sign. Where the road ends without a sign the car comes down to 11 mph. Where the
   look of the roads says that there should be a sign, but no list has one, it only lifts off.
@@ -387,7 +389,7 @@ To check any drive: `openpilot/tools/whiskers/approach_check.py` as below.
 
 | Note | Now |
 |---|---|
-| 0.4 s of gas cancelled a stop at a sign (0e, 17:11) | A press under a second leaves the stop, below 7 mph within 10 m of the line, and at any speed for a sign on the map. **Any other stop ends with any press**: it may be a mistake |
+| 0.4 s of gas cancelled a stop at a sign (0e, 17:11) | A press under a second leaves the stop, below 7 mph within 10 m of the line (there under 1.5 s, since 0000003a, 2:58, and no gas is given on the way that is left if stopping there already takes braking), and at any speed for a sign on the map. **Any other stop ends with any press**: it may be a mistake |
 | A sign that no map has, and where the plan bends or a car drives off ahead (0e, 16:13) | A plan whose slowest place stays put on the road for 10 m while the car comes closer is a line, if the plan is straight within 6 m of it. A car past the line that drives off doesn't take the stop away |
 | The last 40 m took too long | It begins later than evenly, brakes firmly once, and eases off from 6 mph |
 | As on Gentle for ten minutes after the wipers, also in warm rain | Only with the wipers on at 3 °C or colder, and for 30 minutes after. And, as before, begins earlier once the brakes gave clearly less than asked |
@@ -503,7 +505,7 @@ openpilot gave 0.3 from 18 to 25 (only 9 s of it). So where 20 mph or more are m
 ## Far behind a car in a queue isn't the first row (2026-12-31)
 
 Complete Stop, Then Wait for You held the car wherever nobody stood within 10 m. Stopped 11 or 16 m behind the car ahead, it stayed when that car drove off, until the gas pedal: 2 of 8 simulated stops in traffic.
-On five real drives 4 of 17 stops behind a car were over 10 m. Now the car it drove up behind, standing up to 25 m ahead, is a queue, unless the map has a stop sign, a light or another line between them.
+On five real drives 4 of 17 stops behind a car were over 10 m. Now the car it drove up behind, standing up to 25 m ahead, is a queue, unless the map has a stop sign, a light or another line between them. Before a stop sign or a light of the map it is one up to 45 m ahead, also while ours still rolls: simulated on 0e 24:30 ours stopped 34 m behind a car at a light and stayed there when the queue drove off. Now it closes up slowly and leaves with it. Never driven.
 A car on the other side of a crossing doesn't count when openpilot was engaged while standing. Never driven.
 
 The recorded moments again, with the car's own speed: on the ramp neither rule brakes any more (1.5 and 1.2 before), nor at an interchange that it had slowed for from 67 to 59 mph (0000001d,

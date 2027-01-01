@@ -257,7 +257,8 @@ FEATURES: tuple[Feature, ...] = (
     "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, " +
     "because the map doesn't know their color. It never brakes. A missing sign on the map means nothing."), default=True),
   Feature("WhiskersGreenLight", Place.ALERTS, tr_noop("Green Light Chime"), tr_noop(
-    "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong."), default=True, untried=False),
+    "A quiet chime when you stand at a light and the sign camera sees it turn green, or the driving model wants to go. Look " +
+    "before you drive: it can be wrong."), default=True, untried=False),
   Feature("WhiskersSignCamera", Place.ALERTS, tr_noop("Look for Signs and Lights"), tr_noop(
     "Looks for stop signs and traffic lights in the road camera's picture, four times a second, and joins them with the map. They are shown, and Stop " +
     "Ahead Warning also warns of signs that the map doesn't have and of red lights. It never brakes by itself. It also looks while a route is on. " +
