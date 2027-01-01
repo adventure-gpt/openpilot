@@ -69,12 +69,13 @@ class TestTooTight(OpenpilotTestCase):
 
   def test_a_corner_that_is_too_tight_by_angle_too(self):
     assert not any(self.drive(3, lambda t: 1.2, v=5.0, by_angle=True))      # 120 degrees
+    assert not any(self.drive(3, lambda t: 2.5, v=5.0, by_angle=True))      # 250, that it holds
     self.drive(3, by_angle=True)
-    seen = self.drive(3, lambda t: 2.0 if t > 2 else 0.0, v=5.0, by_angle=True)  # 200
+    seen = self.drive(3, lambda t: 4.0 if t > 2 else 0.0, v=5.0, by_angle=True)  # 400
     first = next(i for i, a in enumerate(seen) if a is not None)
     assert first < 25 and all(seen[first:]) and 25 <= sum(a.audible_alert != AudibleAlert.none for a in seen[first:]) <= 35
     for state in ({"engaged": False}, {"steeringPressed": True}, {"brakePressed": True}, {"standstill": True}):
-      assert not any(self.drive(3, lambda t: 2.0, v=5.0, by_angle=True, **state)), state
+      assert not any(self.drive(3, lambda t: 4.0, v=5.0, by_angle=True, **state)), state
 
   def test_a_wheel_that_cannot_be_where_the_path_is(self):
     self.drive(6, by_angle=True)

@@ -35,10 +35,16 @@ steering and the time that torque takes to come back. Not while the wheel is tur
 straightens it. Brake and Cancel end it, and nothing is resumed after them. If torque
 can hold the rest of the bend, it finishes it, because nothing steers during the handshake.
 
-The wheel only comes back at 120 degrees per second by angle, in corners at 5 to 10 mph a driver does it with 260 to 500. With up to 420 degrees at the wheel
-and 100 per second (home24) the car turned up to 34 m too far to the inside in 20 of 28 recorded corners, in a simulation, without a word. So it never turns the
-wheel more than 200 degrees, it begins to straighten it as early as the model's path needs, and it tells the driver to steer, before a tighter corner
-(too_tight.py) and whenever the wheel can't be where the path wants it. In such a corner the car runs wide without the driver, as with torque, only less.
+Slow corners take 200 to 480 degrees at the wheel, and a driver turns it back with up to 360 per second and more. So the range and the rate go by speed (home28):
+450 degrees up to 8 mph, then less and less, 200 from 15 mph on. 200 degrees per second up to 12 mph, 120 from 15 mph on. Faster than that they are as before:
+there the limit for sideways acceleration, 3.6 m/s^2, allows 182 degrees at 16 mph, 120 at 20 and 58 at 30. Both belong together: with all of the range and
+120 per second the car turned over 1 m too far to the inside in 13 of 29 recorded corners (home24: up to 34 m), which is why home25 to home27 stopped at 200
+degrees and ran wide in 24 of them. Nobody knows yet whether the motor does 200 per second: 125 was asked on the car, and the wheel followed 0.09 s later. So
+see_motor() measures it in every turn. It begins to straighten the wheel as early as that speed needs, earlier with a slow motor, and doesn't ask for much more
+than it does. If the power steering lets go while it is asked for more than 120, the rest of the drive is at 120, and after the second time every drive is. It
+tells the driver to steer whenever the wheel can't be where the path wants it.
+
+It also begins with the wheel already turned far, as long as the car takes less than 0.5 m/s^2 sideways: a turn from a stop.
 
 While it steers, the torque sensor swings 10 times a second, by up to 446 to both sides, and 150 count as a hand: on its first drive both pauses "by a hand"
 were that. A hand pushes to one side, so see_hand() takes the mean over one such swing, 80 at most on that drive.
@@ -62,7 +68,7 @@ from types import SimpleNamespace
 from opendbc.car import DT_CTRL
 from opendbc.car.can_definitions import CanData
 from opendbc.car.hyundai.values import allow_spas_test
-from opendbc.car.lateral import AngleSteeringLimitsVM, apply_steer_angle_limits_vm
+from opendbc.car.lateral import AngleSteeringLimitsVM, apply_steer_angle_limits_vm, get_max_angle_vm
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.common.constants import CV
 from openpilot.common.swaglog import cloudlog
@@ -74,12 +80,24 @@ ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "Whisk
 SPAS11, MDPS11, EMS_366 = 0x390, 0x381, 0x366
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
 
-MAX_ANGLE = 200.0                    # degrees at the wheel, a bend of 12 m. The lock is at about 474, but from there it doesn't come back in time
-RATE = 120.0                         # degrees per second. panda: 125. Tried on the car: 100, and the wheel reached 117 then
-LIMITS = SimpleNamespace(ANGLE_LIMITS=AngleSteeringLimitsVM(MAX_ANGLE, MAX_ANGLE_RATE=RATE / 50), STEER_STEP=2)
-NOW, AHEAD = 0.2, 1.5                # s of the model's path: where the wheel is asked to be now, and how far it looks for the way back
-BACK_RATE = 0.9 * RATE
-EARLY = 0.5                          # of what the wheel would come back too late. All of it turned in no less often, and ran wider
+MAX_ANGLE = 450.0                    # degrees at the wheel, a bend of 5.5 m. panda: 450, the lock is at about 474. Reached at 3 to 5 mph on the car
+FAST_ANGLE = 200.0                   # the most from FAST_RANGE on. There the limit for sideways acceleration is lower than that anyway
+FULL_RANGE, FAST_RANGE = 8 * CV.MPH_TO_MS, 15 * CV.MPH_TO_MS  # all of it up to here, then less and less
+SOON, MAX_ACCEL = 0.5, 4.0           # s, and m/s^2: pulling away, the range shrinks faster than the wheel may turn. So it goes by the speed that is coming
+LIMITS = SimpleNamespace(ANGLE_LIMITS=AngleSteeringLimitsVM(MAX_ANGLE), STEER_STEP=2)
+RATE = 120.0                         # degrees per second. panda: 125. Shown on the car at 5 mph: 125, and the wheel followed it 0.09 s later
+QUICK_RATE = 200.0                   # the same for slow corners, where a hand does 200 to 360. panda: 205 below 15 mph. Never tried on the car
+MAX_QUICK_FAILED, AFTER_QUICK = 2, round(0.5 / DT_CTRL)
+QUICK_UNTIL, USUAL_FROM = 12 * CV.MPH_TO_MS, 15 * CV.MPH_TO_MS
+NOW, AHEAD = 0.2, 3.0                # s of the model's path: where the wheel is asked to be now, and how far it looks for the way back
+BACK_SHARE = 0.9                     # of the rate, with which it expects the wheel to come back
+SLOWEST, MORE = 50.0, 1.1            # never believed to be slower, and so much faster than last seen is asked for
+SHOWN_RATE = 125.0                   # degrees per second that the wheel has followed on the car. Not known above that, so it is measured in every turn:
+PULLS = 12.0                         # degrees that the wheel has to be behind for so long...
+PULLS_FOR = round(0.3 / DT_CTRL)
+RATE_OVER = round(0.2 / DT_CTRL)     # ...for its speed over this time to be the motor's
+EARLY, SLOW_EARLY = 0.5, 1.0         # of what the wheel would come back too late. With a quick motor all of it turned in no less often, and ran wider.
+SLOW_MOTOR, QUICK_MOTOR = 140.0, 175.0  # With a slow one it halves how often the car ends up over 1 m too far inside
 MODEL_KEPT = round(0.2 / DT_CTRL)
 COMES_ALONG = 70.0                   # degrees per second toward the angle asked for: that is following, too. How fast the motor is while rolling is unknown
 COMES_FOR = round(0.1 / DT_CTRL)
@@ -131,12 +149,22 @@ RINGS_FOR = round(0.5 / DT_CTRL)     # and after it has let go
 LIGHT_HAND = 100.0                   # of the 150 that count as a hand
 SOFT_RATE, SOFT_GROWS = 20.0, 60.0   # degrees per second at first, and more of them every second, in which the wheel comes back to the path
 SOFT_FOR = round(1.5 / DT_CTRL)
+WALKING_GROWS = 200.0                # at walking pace the car hardly moves sideways yet, and a tight turn from a stop needs the wheel at once
 RESUME_ACCEL = 2.5                   # m/s^2 sideways, as the wheel is. panda refuses angles a little above that
 RESUME_OVER = 10.0                   # degrees that the wheel may be turned further than the path
 TORQUE_HOLDS = 0.6                   # of what torque can do: it finishes such a bend after a hand
 PARAMETERS_KEPT = round(1.0 / DT_CTRL)  # while it steers
 CENTERED = 15.0                      # degrees at the wheel: the turn hasn't begun, or is over
 STRAIGHT_ANGLE = 25.0                # degrees of the wheel, a bend of 90 m: for walking pace, where even a tight turn takes little sideways
+
+
+def between(v: float, low: float, high: float, at_low: float, at_high: float) -> float:
+  return at_low + (at_high - at_low) * max(0.0, min(1.0, (v - low) / (high - low)))
+
+
+def most_angle(v: float) -> float:
+  """Degrees at the wheel that are asked for at most, by speed"""
+  return between(v, FULL_RANGE, FAST_RANGE, MAX_ANGLE, FAST_ANGLE)
 
 
 def crc8(data: bytes) -> int:
@@ -164,12 +192,13 @@ def create(CP, params):
   if not params.get(ON, return_default=True) or not allow_spas_test(CP, PANDA_MPH):
     return None
   cloudlog.event("spas steering on")
+  last = params.get(RESULT) or {}
   return SpasSteering(CP, lambda result: params.put(RESULT, result), bool(params.get(ONLY_TIGHT, return_default=True)),
-                      bool((params.get(RESULT) or {}).get("againWorks")))
+                      bool(last.get("againWorks")), last.get("motorRate"), last.get("quickFailed") or 0)
 
 
 class SpasSteering:
-  def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False):
+  def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False, motor=None, quick_failed=0):
     self.save = save
     self.again_works = again_works   # whether the last request after a 7 was taken
     self.resume = False              # a hand has paused it
@@ -186,6 +215,12 @@ class SpasSteering:
     self.wheel: deque[float] = deque(maxlen=COMES_FOR + 1)  # degrees, the last 0.1 s
     self.gap: float | None = None    # degrees from the path to where the hand left the wheel, and less and less of them
     self.wheel_accel = 0.0           # m/s^2 sideways, as the wheel is
+    self.motor: float | None = motor  # degrees per second that the power steering's motor does, as last seen
+    self.fastest, self.pulls = 0.0, 0  # of this pull, and its steps
+    self.turned: deque[float] = deque(maxlen=RATE_OVER + 1)  # degrees at the wheel
+    self.quick_failed = quick_failed  # times that the power steering has let go while it was asked for more than RATE, kept between drives
+    self.quick = quick_failed < MAX_QUICK_FAILED  # false for the rest of the drive after the first time, and for good after the second
+    self.since_quick = math.inf      # steps since it was asked for more than RATE
     self.only_tight = only_tight
     self.capacity = max(CP.lateralTuning.torque.latAccelFactor, 1.0)  # m/s^2 sideways at full torque
     self.load = 0.0                  # what the path ahead needs, 1.0 is all that torque can do
@@ -248,7 +283,8 @@ class SpasSteering:
   def publish(self) -> None:
     swings = self.wobble.speeds if self.wobble else {}
     speeds = {k: {**s, **swings.get(k, {})} for k, s in self.speeds.items()}
-    self.save({"againWorks": self.again_works, "wobble": self.wobble.result() if self.wobble else None,
+    self.save({"againWorks": self.again_works, "motorRate": None if self.motor is None else round(self.motor), "quickFailed": self.quick_failed,
+               "wobble": self.wobble.result() if self.wobble else None,
                "state": self.state, "stat": self.stat, "refused": self.refused, "counts": self.counts, "speeds": speeds, "events": self.events,
                "maxMph": None if math.isinf(self.max_speed) else round(self.max_speed * CV.MS_TO_MPH, 1)})
 
@@ -284,6 +320,9 @@ class SpasSteering:
   def said_no(self, what: str, CS) -> None:
     if self.state == "ask" and self.answers is AGAIN:
       self.again_works = False
+    if self.state == "steer" and self.quick and self.since_quick < AFTER_QUICK:
+      self.quick = False
+      self.quick_failed += 1
     if what != "pandaRefused" and CS.vEgo > 3.0:  # perhaps only at this speed: try again slower
       self.max_speed = min(self.max_speed, 0.8 * CS.vEgo)
       self.dropped_times += self.state == "steer"
@@ -296,6 +335,25 @@ class SpasSteering:
     self.note(what, CS)
     self.wait = WAIT_AFTER_REFUSED
     self.go("cancel")
+
+  def see_motor(self, CS) -> None:
+    """Every step: how fast the wheel turns while it is well behind the angle asked for. That decides how early it has to come back"""
+    self.turned.append(CS.steeringAngleDeg)
+    behind = self.command - CS.steeringAngleDeg
+    if self.state != "steer" or abs(behind) < PULLS or (self.pulls and behind * self.pulls < 0.0):
+      self.fastest, self.pulls = 0.0, 0
+      return
+    self.pulls += 1 if behind > 0.0 else -1
+    if len(self.turned) > RATE_OVER:
+      self.fastest = max(self.fastest, (self.turned[-1] - self.turned[0]) * math.copysign(1.0, behind) / (RATE_OVER * DT_CTRL))
+    if abs(self.pulls) >= PULLS_FOR:
+      self.motor = max(self.fastest, SLOWEST)
+
+  def rate(self, CS) -> float:
+    """Degrees per second that are asked for at most, by speed"""
+    rate = between(CS.vEgoRaw, QUICK_UNTIL, USUAL_FROM, QUICK_RATE, RATE) if self.quick else RATE
+    # an angle that runs away from a slower motor only has to come back first
+    return min(rate, max(RATE, MORE * self.motor)) if self.motor else rate
 
   @staticmethod
   def may_be_behind(CS, VM) -> float:
@@ -353,12 +411,20 @@ class SpasSteering:
       # the wheel
       # was still at 88 degrees on the way out of a turn where the path wanted 11
       self.gap = self.command - target if self.gap is None else self.gap
-      most = (SOFT_RATE + SOFT_GROWS * self.soft * DT_CTRL) * 2 * DT_CTRL
+      grows = WALKING_GROWS if CS.vEgo < WALKING else SOFT_GROWS
+      most = min(SOFT_RATE + grows * self.soft * DT_CTRL, self.rate(CS)) * 2 * DT_CTRL
       self.gap -= max(-most, min(most, self.gap))
       target += self.gap
     else:
       self.gap = None
-    self.command = apply_steer_angle_limits_vm(target, self.command, CS.vEgoRaw, CS.steeringAngleDeg, True, LIMITS, self.VM_limits)
+    last, step = self.command, self.rate(CS) / 50
+    self.since_quick += 2
+    limits = SimpleNamespace(ANGLE_LIMITS=AngleSteeringLimitsVM(MAX_ANGLE, MAX_ANGLE_RATE=step), STEER_STEP=2)
+    self.command = apply_steer_angle_limits_vm(target, last, CS.vEgoRaw, CS.steeringAngleDeg, True, limits, self.VM_limits)
+    # its limit for sideways acceleration may sink faster than the wheel may turn: panda would refuse such a step
+    self.command = max(last - step, min(last + step, self.command))
+    if abs(self.command - last) > RATE / 50 + 0.05:
+      self.since_quick = 0
     ahead = may_be_behind + MAX_AHEAD
     self.command = max(CS.steeringAngleDeg - ahead, min(CS.steeringAngleDeg + ahead, self.command))
     return [spas11(5, self.command, self.alive)]
@@ -401,15 +467,16 @@ class SpasSteering:
     self.VM.update_params(max(vp.stiffnessFactor, 0.1), max(vp.steerRatio, 0.1))
     return math.degrees(self.VM.get_steer_from_curvature(-curvature, CS.vEgo, vp.roll)) + vp.angleOffsetDeg
 
-  def back_in_time(self, target: float) -> float:
+  def back_in_time(self, target: float, rate: float) -> float:
     """target, or less, so that the wheel can be back in the middle when the model's path is: only what the path itself takes back counts, as the model shows
     bends too wide. Never more than target, and never to the other side"""
     if not self.ahead or self.ahead_age > MODEL_KEPT:
       return target
     side = math.copysign(1.0, target)
     now = side * self.ahead[0][1]
-    early = max(now - side * angle - BACK_RATE * t for t, angle in self.ahead) if now > 0.0 else 0.0
-    return side * max(0.0, abs(target) - EARLY * max(0.0, early))
+    early = max(now - side * angle - BACK_SHARE * rate * t for t, angle in self.ahead) if now > 0.0 else 0.0
+    share = between(self.motor or SHOWN_RATE, SLOW_MOTOR, QUICK_MOTOR, SLOW_EARLY, EARLY)
+    return side * max(0.0, abs(target) - share * max(0.0, early))
 
   def see_path(self, model) -> None:
     """The angles of the model's path from NOW to AHEAD"""
@@ -494,6 +561,7 @@ class SpasSteering:
     elif self.state == "steer" and self.parameters_age < PARAMETERS_KEPT:
       vp, self.parameters_age = self.parameters, self.parameters_age + 1
     self.wheel.append(CS.steeringAngleDeg)
+    self.see_motor(CS)
     self.hands_off = 0 if CS.steeringPressed else self.hands_off + 1
     self.free = 0 if CS.steeringPressed or abs(CS.steeringTorque) > LIGHT_HAND else self.free + 1
     self.soft = min(self.soft + 1, SOFT_FOR)
@@ -513,7 +581,9 @@ class SpasSteering:
       self.gap = None                # the wheel is held where it is, and the path counts again from there
     if vp is not None and not slow:
       wanted_angle = self.path(CS, CC.actuators.curvature, vp)
-      target = max(-MAX_ANGLE, min(MAX_ANGLE, self.back_in_time(wanted_angle)))
+      soon = max(CS.vEgoRaw + SOON * max(0.0, min(MAX_ACCEL, CS.aEgo)), 1.0)
+      most = max(FAST_ANGLE, min(most_angle(soon), get_max_angle_vm(soon, self.VM_limits, LIMITS)))
+      target = max(-most, min(most, self.back_in_time(wanted_angle, min(self.rate(CS), self.motor or SHOWN_RATE))))
     is_straight = abs(CS.steeringAngleDeg - target) < min(5.0, self.may_be_behind(CS, self.VM_limits)) and \
                   abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT
     self.straight = self.straight + 1 if is_straight else 0
@@ -535,13 +605,13 @@ class SpasSteering:
       self.go("cancel")
       want = False
     if self.state == "off":          # nothing steers during the handshake: only where it is straight. The gas pedal doesn't matter (until home24 it did)
-      want = want and not slow and not self.wait and self.refused < MAX_REFUSED and abs(CS.steeringAngleDeg) < MAX_ANGLE and \
+      want = want and not slow and not self.wait and self.refused < MAX_REFUSED and abs(CS.steeringAngleDeg) < most_angle(CS.vEgo) and \
              CS.vEgo < TAKE_BELOW and self.wanted
       self.coming = want and (in_bend or self.straight > 0)
       if CS.vEgo > WALKING:
         want = want and (in_bend or self.straight >= STRAIGHT_FOR)
-      else:                          # driving off into a turn, the path is never straight: the wheel still is
-        want = want and (in_bend or self.straight >= 1 or centered)
+      else:                          # driving off into a turn, the path is never straight: the wheel still is, or the car is too slow for it to matter
+        want = want and (in_bend or self.straight >= 1 or centered or self.wheel_accel < STRAIGHT)
       self.told_zero = self.told_zero + 1 if want else 0
       want = self.told_zero > FALSE_FIRST
     else:

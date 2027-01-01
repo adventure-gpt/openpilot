@@ -7,6 +7,31 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Angle steering with all of the wheel's range in slow corners (home28), never driven
+
+Asked for by Bryan, 2026-12-31: as much of the wheel as tight turns need at low speed, also from a stop, and the protection at higher speeds stays.
+
+| | home27 | home28 |
+|---|---|---|
+| Most angle at the wheel | 200 degrees at every speed | 450 up to 8 mph, 379 at 10, 307 at 12, 200 from 15 mph on |
+| Most degrees per second asked for | 120 at every speed | 200 up to 12 mph, 147 at 14, 120 from 15 mph on |
+| panda, degrees per second | 125 at every speed | 205 in Drive below 16 mph by the wheels, else 125 |
+| Begins with the wheel turned | at most 15 degrees, or where the path is | at any angle, if the car takes less than 0.5 m/s^2 sideways |
+| "Steer This Turn" before a turn | path over 150 degrees | path over 300 degrees |
+
+Unchanged: 3.6 m/s^2 sideways in openpilot and panda (182 degrees at 16 mph, 120 at 20, 58 at 30), jerk, panda's 450 degrees, how far the angle may be ahead of the wheel, hand, brake, Cancel,
+43/45/47 mph. **It changes panda** (the firmware is flashed anew).
+
+**Not known: whether the motor does 200 degrees per second.** On the car 125 was asked for, and the wheel followed it 0.09 s late. So its speed is measured in every turn (`motorRate` in
+`WhiskersSpasResult`), and the wheel is brought back as early as that speed needs. 98 recorded tight turns, simulated, within 0.5 m of their line:
+
+| Wheel by hand | home27 | home28, motor does 200 | 150 | 125 |
+|---|---|---|---|---|
+| 200 to 290 degrees | 8 of 27 | 27 | 25 | 17 |
+| over 290 | 1 of 29 | 21 | 12 | 5 |
+
+If the power steering lets go while more than 120 per second is asked for, the rest of the drive is at 120, and after the second time every drive (`quickFailed`).
+
 ## The wheel straightens by itself after parking (home27), never tried in the car
 
 Asked for by Bryan, 2026-12-31. Lever in Park, hands off: after 1.5 seconds the wheel turns to the middle by itself, without a foot on the brake. On by default

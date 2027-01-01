@@ -1,8 +1,9 @@
 """Says before a turn that the steering can't finish it (WhiskersPilot): WhiskersTooTight, for selfdrived.
 
-spas_steering.py steers tight turns by angle, up to 200 degrees at the wheel. Corners at 5 to 10 mph take up to 400. The model's path shows them less tight than
-they are, so 150 in it is enough to speak: of 110 recorded turns over 200 degrees it had shown that in 109, 1 s before in half of them. In 303 minutes with the
-steering on it would have spoken 25 times, 17 of them where over 150 were needed. It also speaks when the wheel isn't where the path wants it (angleOffPath).
+spas_steering.py steers tight turns by angle, since home28 with all of the wheel's range. So by angle it speaks when the wheel isn't where the path wants it
+(angleOffPath), and before a turn of which the model's path already shows over 300 degrees. In 98 recorded tight turns, simulated with motors of 105 degrees per
+second and up, angleOffPath alone came before every one that ended over 1 m off. Until home27 it spoke from 150 on, because angle steering ended at 200: now
+that would be 88 of 93 turns that it holds, and 300 is 36.
 
 Angle steering may also be off, refused by the power steering, above its speed, or a hand or a fault has ended it in the turn. Then torque has to do it.
 openpilot's "Take Control" comes when the motor already gives all it has and the car is running wide. This looks at the next 4 s of the driving model's path
@@ -29,7 +30,7 @@ from openpilot.whiskers.path_load import path_angle, path_load
 ALERT_TYPE = f"whiskersTooTight/{ET.WARNING}"
 TOO_TIGHT, TOO_TIGHT_FAST = 0.8, 0.9  # of what torque can do
 FAST = 17.0              # m/s, 38 mph
-ANGLE_TOO_TIGHT = 150.0  # degrees at the wheel, while it steers by angle
+ANGLE_TOO_TIGHT = 300.0  # degrees at the wheel, while it steers by angle
 ANGLE_OVER_BELOW = 100.0
 OVER_BELOW = 0.5         # the turn is over...
 OVER_AFTER = 1.0         # ...after so many s

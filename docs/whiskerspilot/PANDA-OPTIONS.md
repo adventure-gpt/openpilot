@@ -125,6 +125,17 @@ Lever in Park, hands off, and the wheel turns to the middle by itself, without a
   turned to the curb on a hill get straightened: hold the wheel for 20 seconds after parking, or turn it off.
 - **Tested:** opendbc's safety tests, openpilot's tests against panda's real code, and a simulated drive that ends in Park. Not in the car.
 
+## 6. Quicker wheel in slow corners (home28)
+
+No option of its own: part of Steer by Angle at Low Speed. Only the 2020 Sonata.
+
+- **What changes in panda** (`safety/modes/hyundai.h`): an angle may be 4.1 degrees further than the last one instead of 2.5 (205 degrees per second instead of 125), but only in Drive and only
+  while the fastest of the last wheel speeds is below 7.2 m/s (16 mph).
+- **What stays:** 2.5 degrees for the first angle, parked, and from 16 mph on. 3.6 m/s^2 sideways, the limit for jerk (lower than 125 degrees per second from 20 mph on anyway), 30 degrees from the wheel, 450 degrees,
+  hand, brake, controls allowed.
+- **Why:** in tight corners a driver turns the wheel back with 200 to 360 degrees per second. With 125 the car came out of them too far to the inside or ran wide.
+- **Tested:** opendbc's safety tests, and openpilot's tests against panda's real code. Not in the car: whether the power steering's motor does it is not known.
+
 ## How far the set-speed option is tested
 
 Off the car, on 2026-12-24, opendbc `5e330d2`:

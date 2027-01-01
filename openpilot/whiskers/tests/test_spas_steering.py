@@ -81,7 +81,8 @@ class Car:
     self.motor = math.inf              # degrees per second, the most that the power steering's motor does
     self.without = 0                   # steps in which nothing steered although openpilot wanted to
     self.paused = False
-    self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, brakePressed=False, gasPressed=False, steeringPressed=False, canValid=True,
+    self.speed = v
+    self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, aEgo=0.0, brakePressed=False, gasPressed=False, steeringPressed=False, canValid=True,
                               steerFaultTemporary=False, steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0)
     self.cc = SimpleNamespace(enabled=False, latActive=False, actuators=SimpleNamespace(curvature=0.0))
     self.vp = SimpleNamespace(stiffnessFactor=1.0, steerRatio=15.0, roll=0.0, angleOffsetDeg=0.0)
@@ -120,6 +121,8 @@ class Car:
     self.cs.steeringPressed = self.over > 5 if self.swing else abs(self.hand) > 150
     self.spas.see_hand(self.cs)
     self.cs.standstill, self.cs.vEgoRaw = self.cs.vEgo < 0.05, self.cs.vEgo
+    self.cs.aEgo += 0.1 * ((self.cs.vEgo - self.speed) / 0.01 - self.cs.aEgo)
+    self.speed = self.cs.vEgo
     raw = round(self.angle * 10) & 0xFFFF
     can.append(self.rx(0x2B0, bytes([raw & 0xFF, raw >> 8, 0, 7, 0, 0])))
     can.append(self.rx(0x367, bytes([0, 0, 0, 0, 0x85, 0, 0, 0])))
@@ -349,7 +352,7 @@ class TestSpasSteering(OpenpilotTestCase):
         before = car.angle
         car.cs.vEgo += 0.025
         car.step()
-        assert abs(car.angle - before) <= 2 * 0.01 * (20 + 60 * 0.01 * (i + 2)) + 0.01, (i, before, car.angle)
+        assert abs(car.angle - before) <= 2 * 0.01 * (20 + 200 * 0.01 * (i + 2)) + 0.01, (i, before, car.angle)
       assert abs(car.angle) < 1.0 and car.spas.state == "steer" and not car.refused
 
   def test_hand_and_brake_win_over_the_gas(self):
@@ -955,20 +958,22 @@ class TestOnlyTight(OpenpilotTestCase):
       if car.at > 30 + ramp + length / 2:
         more += math.degrees(-car.spas.VM.calc_curvature(math.radians(car.angle - want), v, 0.0)) * v * 0.01 * side
       told.append(car.spas.cannot_follow)
-      assert abs(car.angle) < 200.5 and abs(car.angle - before) < 3.0
+      assert abs(car.angle) < 450.5 and abs(car.angle - before) < 4.5
     assert car.spas.state == "steer" and not car.refused and abs(car.angle) < 3.0, car.happened()
     return car, more, told
 
   def test_a_corner_that_is_too_tight(self):
-    """By hand it takes 400 degrees. Out of it the car must not go on turning to the inside (home24 did), and the driver is told"""
+    """It takes 390 degrees. Out of it the car must not go on turning to the inside (home24 did), and with a slow motor the driver is told"""
     for side in (-1, 1):
-      car, more, told = self.corner(3.5, 6.5, 6.0, side)
-      assert more < 2.0 and any(told) and "offPath" in car.happened() and not told[-1], more
+      for motor in (math.inf, 125.0):
+        _, more, told = self.corner(3.5, 6.5, 6.0, side, motor=motor)
+        assert more < (5.0 if motor > 125 else 12.0) and not told[-1] and any(told) >= (motor == 125.0), (motor, more)
 
   def test_the_wheel_is_back_in_time(self):
     for side in (-1, 1):
-      blind, see = (self.corner(6.0, 14.0, 10.0, side, see=s)[1] for s in (False, True))
-      assert blind > 2.0 and abs(see) < 0.6 * blind, (blind, see)
+      for motor, most in ((180.0, 0.6), (100.0, 0.1)):     # a slow one begins earlier, and is never too late
+        blind, see = (self.corner(6.0, 14.0, 10.0, side, see=s, motor=motor)[1] for s in (False, True))
+        assert blind > 2.0 and see < most * blind, (motor, blind, see)
 
   def test_a_turn_that_it_can_steer_is_not_told(self):
     for v, radius in ((4.0, 20.0), (8.0, 30.0), (11.0, 50.0)):
@@ -984,22 +989,40 @@ class TestOnlyTight(OpenpilotTestCase):
     spas = Car(v=5.0).spas
     for side in (-1, 1):
       spas.see_path(plan(lambda x, s=side: s * (0.07 if x < 2 else 0.0), 0.0, 5.0))
-      assert abs(spas.back_in_time(-side * 180.0)) < 120.0 and abs(spas.back_in_time(-side * 5.0)) <= 5.0
-      assert spas.back_in_time(side * 30.0) == side * 30.0                  # the other way than the model: as asked
+      assert abs(spas.back_in_time(-side * 180.0, 120.0)) < 120.0 and abs(spas.back_in_time(-side * 5.0, 120.0)) <= 5.0
+      assert spas.back_in_time(side * 30.0, 120.0) == side * 30.0                  # the other way than the model: as asked
       spas.ahead_age = 1000
-      assert spas.back_in_time(-side * 180.0) == -side * 180.0
+      assert spas.back_in_time(-side * 180.0, 120.0) == -side * 180.0
     spas.see_path(plan(lambda x: math.nan, 0.0, 5.0))
-    assert spas.back_in_time(180.0) == 180.0
+    assert spas.back_in_time(180.0, 120.0) == 180.0
     spas.see_path(plan(lambda x: 0.07, 0.0, 0.5))
-    assert spas.back_in_time(180.0) == 180.0
+    assert spas.back_in_time(180.0, 120.0) == 180.0
 
-  def test_not_taken_over_with_the_wheel_turned_far(self):
-    car = Car(v=2.0, only_tight=True)
-    car.spas.again_works = True
-    car.road = lambda x: -0.1
-    car.angle = 249.0
-    car.engage().run(2)
-    assert car.spas.state == "off" and not car.sent
+  def test_taken_over_with_the_wheel_turned_far(self):
+    """From a stop, into the turn that the driver has already turned the wheel for, or out of one"""
+    for side in (-1, 1):
+      for wheel, curvature in ((249.0, 0.1), (420.0, 0.17), (300.0, 0.0), (150.0, 0.15), (-200.0, 0.1)):
+        car = Car(v=0.0)
+        car.road = lambda x, k=-side * curvature: k
+        car.angle = side * wheel
+        car.engage()
+        before = car.angle
+        for i in range(600):
+          car.cs.vEgo = min(2.0, i * 0.01)
+          car.cc.latActive = car.cs.vEgo > 0.3
+          car.step()
+          assert abs(car.angle - before) < 4.2, (wheel, i)
+          before = car.angle
+        want = math.degrees(car.spas.VM.get_steer_from_curvature(side * curvature, 2.0, 0.0))
+        assert [w for w in car.happened() if w != "offPath"] == ["ask", "steers"] and abs(car.angle - want) < 2.0 and not car.refused, (wheel, car.happened())
+
+  def test_not_taken_over_with_the_wheel_turned_far_at_speed(self):
+    for mph, wheel in ((6, 200.0), (10, 200.0), (13, 300.0), (16, 210.0)):  # the handshake would leave the car to itself in a bend
+      car = Car(v=mph * MPH)
+      car.road = lambda x: 0.0
+      car.angle = wheel
+      car.engage().run(2)
+      assert car.spas.state == "off" and not car.sent, mph
 
   def test_not_in_a_bend_before_it_is_known_to_come_back(self):
     car = self.in_a_turn(again_works=False)
@@ -1183,6 +1206,90 @@ class TestOnlyTight(OpenpilotTestCase):
     car, seen = self.drive(35 * MPH, bends(*((a, a + 40, 1 / 90) for a in range(200, 4000, 200))), 256, Eps(again=False))
     assert seen[1][1] == "steers" and [w for _, w in seen].count("refusedAfter3") <= 3 and car.torque > 5000 and not car.spas.take_over
     assert car.without <= 140, car.without             # 0.35 s for each of the four times
+
+
+class TestRange(OpenpilotTestCase):
+  """All of the wheel's range and a quick wheel in slow corners, neither of them at speed"""
+  def tearDown(self):
+    libsafety_py.libsafety.set_timer(0)
+    super().tearDown()
+
+  def test_by_speed(self):
+    most = [spas_steering.most_angle(mph * MPH) for mph in range(60)]
+    assert all(abs(a - 450.0) < 0.01 for a in most[:9]) and all(abs(a - 200.0) < 0.01 for a in most[15:]) and abs(most[10] - 378.6) < 0.1
+    assert all(a >= b for a, b in pairwise(most))
+    car = Car()
+    rates = []
+    for mph in range(60):
+      car.cs.vEgoRaw = mph * MPH
+      rates.append(car.spas.rate(car.cs))
+    assert rates[:12] == [200.0] * 12 and abs(rates[12] - 200.0) < 0.01 and all(abs(r - 120.0) < 0.01 for r in rates[15:]) and abs(rates[14] - 440 / 3) < 0.1
+
+  def test_a_wrong_path_at_every_speed(self):
+    """Full lock asked for out of nothing, to one side and the other: as far and as fast as the speed allows, and panda agrees"""
+    for mph, rate in ((3, 200.0), (8, 200.0), (12, 200.0), (15.1, 120.0), (20, 120.0), (30, 60.0), (40, 35.0)):
+      car = Car().begin(mph * MPH).run(1.5)
+      car.sent.clear()
+      for i in range(1200):
+        car.cc.actuators.curvature = 0.2 * (1 if i // 300 % 2 else -1)
+        car.step()
+      angles = [a for _, _, a in car.sent]
+      sideways = abs(car.spas.VM.calc_curvature(math.radians(max(angles)), mph * MPH, 0.0)) * (mph * MPH) ** 2
+      assert max(abs(b - a) for a, b in pairwise(angles)) <= rate / 50 + 0.11, mph
+      assert max(map(abs, angles)) <= spas_steering.most_angle(mph * MPH) and sideways < 3.7 and not car.refused, (mph, max(angles), sideways)
+
+  def test_pulls_away_in_a_tight_turn(self):
+    """The most angle sinks as the car gets faster, quicker than panda lets the wheel turn"""
+    for side in (-1, 1):
+      for accel in (1.0, 2.0, 3.0):
+        car = Car(v=2.0).engage().run(2)
+        car.cc.actuators.curvature = side * 0.18
+        car.run(4)
+        assert abs(car.angle) > 400
+        while car.cs.vEgo < 12.0:
+          car.cs.vEgo += accel * 0.01
+          car.step()
+        assert not car.refused and car.spas.state == "steer", (accel, car.happened())
+
+  def test_the_motors_speed_is_found(self):
+    for motor, low, high in ((90.0, 88, 91), (125.0, 123, 126), (150.0, 148, 151), (math.inf, 185, 205)):
+      car = Car(v=3.0)
+      car.motor = motor
+      car.engage().run(2)
+      for i in range(900):
+        car.cc.actuators.curvature = 0.15 * (1 if i // 300 % 2 else -1)
+        car.step()
+      if motor < 200:
+        assert low <= car.spas.motor <= high and car.spas.rate(car.cs) == max(120.0, 1.1 * car.spas.motor), (motor, car.spas.motor)
+        car.run(10)
+        assert abs(car.saved["motorRate"] - motor) < 2
+      else:                                                # it keeps up: nothing holds the rate down
+        assert car.spas.rate(car.cs) > 190, car.spas.motor
+      assert not car.refused and car.spas.state == "steer" and "notFollowing" not in car.happened()
+
+  def test_without_the_quick_rate_after_it_has_failed(self):
+    car = Car(v=3.0).engage().run(2)
+    car.cc.actuators.curvature = 0.15
+    car.run(0.5)
+    car.eps.never = True                                   # it leaves the angle while it is asked for 200 degrees per second
+    car.run(0.3)
+    assert "epsLeft" in car.happened() and not car.spas.quick and car.saved["quickFailed"] == 1 and car.spas.rate(car.cs) == 120.0
+    for failed, quick in ((0, True), (1, True), (2, False)):  # the next drive
+      Params().put(RESULT, {"againWorks": True, "motorRate": 130, "quickFailed": failed}, block=True)
+      spas = create(params_of_car(), Params())
+      assert spas.quick == quick and spas.quick_failed == failed and spas.motor == 130
+    Params().put(RESULT, {"againWorks": True}, block=True)  # written by home27
+    spas = create(params_of_car(), Params())
+    assert spas.quick and spas.motor is None
+
+  def test_a_failure_at_the_usual_rate_says_nothing_about_the_quick_one(self):
+    for mph, curvature in ((3, 0.01), (25, 0.02)):
+      car = Car(v=mph * MPH).engage().run(4)
+      car.cc.actuators.curvature = curvature
+      car.run(2)
+      car.eps.never = True
+      car.run(0.3)
+      assert "epsLeft" in car.happened() and car.spas.quick and car.saved["quickFailed"] == 0, mph
 
 
 class TestAlways(OpenpilotTestCase):
