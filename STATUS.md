@@ -7,6 +7,17 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Stops nearer to the line, hills and the set speed (home30), never driven
+
+Driving fixes that were finished on home18 to home24 and were missing from home25 to home29, brought back onto home29 with torque begins. No panda change.
+
+- **Stop signs without a painted line:** where several pictures of the road show no line, the car stands up to 1 m farther on; with a line in sight it stands before it
+  (setting "Stop Closer to the Line", `WhiskersStopAtLine`, on). Lights and unclear pictures stay as they were.
+- **Hills:** the gas is asked for 0.8 s before the slope, from the road pitch that the driving model sees ahead. **Set speed:** the push begins closer to it where the model asks for
+  only a touch less.
+- **Cars ahead:** a car that pulls out in front of a standing one no longer hides it, no braking yet in town for a car that stands far ahead, no stop of its own far behind a queue.
+- **Standing:** the brakes no longer let go for a moment. A slow tap of the gas near a stop moves the car up and the stop stays.
+
 ## Angle steering that fails in a bend: torque begins with most of what the bend needs (on home29), never driven
 
 When the power steering leaves the angle by itself, torque may begin once above 0: at most 75 % of what held the wheel, 280 of 384 (panda's limit: 85 %, 300, within 0.2 s, no hand,
