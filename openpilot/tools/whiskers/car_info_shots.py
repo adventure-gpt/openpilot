@@ -80,6 +80,7 @@ def messages(data: dict):
   state.dashSpeedLimit = data["limit"] * MPH
   state.setSpeedOffer = data.get("offer", 0) * 1.6
   state.setSpeedByLimit = data.get("by_limit", False)
+  state.angleSteering = data.get("angle", "ready")
   yield 'whiskersCarState', m
 
   m = messaging.new_message('whiskersMapInfo', valid=True)
@@ -147,6 +148,8 @@ def check_car_info(params, view, shot, selfdrive) -> None:
   picture("car_info_long", long, DARK)
   picture("car_info_rain", EVERYTHING, DARK, "Rain: Leave More Room")
   picture("car_info_ice", EVERYTHING, BRIGHT, "Ice Possible")
+  picture("car_info_angle_paused", EVERYTHING | {"angle": "waits"}, BRIGHT, "Steer Tight Turns for Now")
+  picture("car_info_angle_off", EVERYTHING | {"angle": "offFault"}, DARK)
   units(True)
   picture("car_info_metric", EVERYTHING)
   picture("car_info_metric_long", long, DARK)
@@ -156,6 +159,7 @@ def check_car_info(params, view, shot, selfdrive) -> None:
   ui_state.update_params()
   picture("car_info_navigation", EVERYTHING | {"signal": "left"})
   picture("car_info_navigation_long", long, DARK)
+  picture("car_info_navigation_angle_off", EVERYTHING | {"angle": "offDropouts"})
   destinations.clear_destination(params)
   ui_state.update_params()
 

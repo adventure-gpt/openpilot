@@ -13,8 +13,8 @@ The power steering only takes an angle while the engine computer's 0x366 says 0 
 while the car rolls, from just before it is asked until angle steering ends for whatever reason. The real messages go on, so it hears both in turn. Until home23
 each 0 was sent from here, 6 to 10 ms after the real one of every 10 ms, and on two drives it let go of the angle after 0.1 s at most. Since home24 only the
 first one comes from here, and panda answers every real one itself. On route 4a it stayed at 5 for 39 s at 29 mph like that, but let go four times by itself.
-Since home29 that answer goes before all else that panda has to send, and how long each one waited is measured: answer_wait.py. If it lets go, torque steers:
-it isn't asked again at speed after MAX_ROLLING times, because nothing steers for up to 0.3 s each time. The dash, the brakes and openpilot itself don't read
+Since home29 that answer goes before all else that panda has to send, and how long each one waited is measured: answer_wait.py. If it lets go, torque steers,
+and it is asked again later, see "Coming back" below. The dash, the brakes and openpilot itself don't read
 0x366. panda stops by itself with a 7, the brake, above its speed, and 0.2 s after this process.
 
 Below 40 mph it always steers by angle, on straight road too (Bryan, 2026-12-31). It goes on up to 43 and is taken again below 40, so that it doesn't go back
@@ -67,6 +67,16 @@ How this power steering takes such a first message is not known: it has taken up
 without a fault.
 too_tight.py warns of a bend that torque won't be able to finish, before it begins.
 
+Coming back (home33). Until home32 two times of letting go, or three refusals, ended angle steering above walking pace for the whole drive, and on 0000004a and
+0000004c that was most of it. Now it is asked again after 20 s, then 40, 60, 90 and 120, on a road that is straight for the next 1.5 s, as the power steering
+lets go within 0.2 s of every third start or so. On the road it took every request that came 9 s or more after it had let go. The sixth time in a row ends it
+for the drive, and a minute of steering by angle makes up for one. At walking pace it may begin earlier: a turn out of a stop.
+A fault of its own (the lamp, or "no torque") is more than letting go. All three on the road were gone after 0.07 s, and it took angles again later. They came
+only in times by angle that had been over 31 mph. So after the first one it waits for a minute, and from then on steers by angle below 28 mph only, up to 30.
+The second one ends it for the drive, and so does any that lasts for a second while the car moves: in 78 recorded drives none did. Right after a fault it
+refuses, which is why it isn't asked at once any more. If a hand comes with the letting go, it was the hand, which pauses it as always.
+WhiskersSpasReturns (on by default): without it the second time ends it for the drive. angle_off.py tells the driver, and the driving screen shows it.
+
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
 """
@@ -86,7 +96,7 @@ from openpilot.whiskers.path_load import path_load
 from openpilot.whiskers.wobble import Wobble
 
 ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "WhiskersSpasResult"
-TORQUE_BEGINS = "WhiskersSpasTorqueBegins"
+TORQUE_BEGINS, RETURNS = "WhiskersSpasTorqueBegins", "WhiskersSpasReturns"
 
 SPAS11, MDPS11, EMS_366, LKAS11 = 0x390, 0x381, 0x366, 0x340
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
@@ -134,11 +144,20 @@ MAX_BLOCKED = 3                      # messages that panda refused, in one go at
 HANDS_OFF = round(1.0 / DT_CTRL)     # before it steers again
 MAX_REFUSED = 3                      # per start of the car. Torque after that
 WAIT_AFTER_REFUSED = round(5.0 / DT_CTRL)
-TRY_FASTER = round(60.0 / DT_CTRL)   # after that it may be asked at any speed again
-MAX_DROPPED = 2                      # after it has let go that often while rolling, it is only asked at walking pace until the car is switched off
+AGAIN_AFTER = (20, 40, 60, 90, 120)  # s after it has let go, or said no while rolling, by how often. Once more, and it is off for the drive
+MAX_WITHOUT_RETURNS = 2              # the same without WhiskersSpasReturns
+MAKES_UP = round(60.0 / DT_CTRL)     # of steering by angle, for one of them
+WORKS = round(2.0 / DT_CTRL)         # steers for so long: it is back. On the road it let go within 0.2 s or after 4.8 and more
+CALM_AHEAD = 1.5                     # s of straight path, before it is asked again. A failed start: 0.3 s without torque, and 1 s until it is all there
+FAULT_WAIT = 60                      # s after a short fault of the power steering
+MAX_FAULTS = 2                       # short ones
+FAULT_STAYS = round(1.0 / DT_CTRL)   # a real one. On the road: 0.07 s at most
+FAULT_TAKE, FAULT_GIVE = 28 * CV.MPH_TO_MS, 30 * CV.MPH_TO_MS  # instead of TAKE_BELOW and GIVE_ABOVE after a short one
+MOVES = 1.0                          # m/s. At a stop, with the engine switched off and on, the lamp may be on for other reasons
+JUDGE = round(0.15 / DT_CTRL)        # after it has let go: its fault came up to 0.02 s later, a hand on the torque sensor up to 0.08
 AFTER_PAUSE = round(0.2 / DT_CTRL)
 SILENT = round(0.3 / DT_CTRL)        # without MDPS11
-MAX_ROLLING = 3                      # times that it said no or let go while rolling, per start of the car. After that it is only asked at walking pace
+ROLLING = 3.0                        # m/s
 WALKING = 3.5                        # m/s, 8 mph
 ALWAYS_BELOW, ALWAYS_UNTIL = 40 * CV.MPH_TO_MS, 43 * CV.MPH_TO_MS  # by angle whatever the road is. Between the two it stays as it was
 TAKE_BELOW, GIVE_ABOVE = ALWAYS_BELOW, ALWAYS_UNTIL  # it may begin, and it ends on a straight road. Between the two whoever steers goes on
@@ -210,13 +229,16 @@ def create(CP, params):
   cloudlog.event("spas steering on")
   last = params.get(RESULT) or {}
   return SpasSteering(CP, lambda result: params.put(RESULT, result), bool(params.get(ONLY_TIGHT, return_default=True)),
-                      bool(last.get("againWorks")), last.get("motorRate"), last.get("quickFailed") or 0, bool(params.get(TORQUE_BEGINS, return_default=True)))
+                      bool(last.get("againWorks")), last.get("motorRate"), last.get("quickFailed") or 0, bool(params.get(TORQUE_BEGINS, return_default=True)),
+                      bool(params.get(RETURNS, return_default=True)))
 
 
 class SpasSteering:
-  def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False, motor=None, quick_failed=0, torque_begins=True):
+  def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False, motor=None, quick_failed=0, torque_begins=True,
+               returns=True):
     self.save = save
     self.begins = torque_begins
+    self.most_drops = len(AGAIN_AFTER) + 1 if returns else MAX_WITHOUT_RETURNS
     self.torque_begins = 0           # of 384, with its side: what torque may begin with in this step
     self.begin_with = 0              # the same, from when the power steering has let go until torque begins
     self.begin_age = 0               # steps since it has let go
@@ -261,9 +283,15 @@ class SpasSteering:
     self.command = 0.0
     self.hands_off = 0
     self.refused = self.wait = 0
-    self.max_speed = math.inf        # m/s, lower after the power steering said no or left by itself while rolling
     self.used = False
-    self.dropped_times = self.faster = self.rolling = 0
+    self.drops = 0                   # times that it let go, or said no while rolling, less what it has made up for
+    self.faults = 0                  # short ones of the power steering while it steered by angle
+    self.again_in = 0                # steps until it may be asked at more than walking pace again
+    self.good = self.steers_for = 0  # steps of steering by angle while rolling: since the last of them, and this time
+    self.fault = 0                   # steps for which the power steering has had a fault, while the car moves
+    self.judge = 0                   # steps until it counts that it has let go
+    self.judged = (False, False, False)  # a dropout, with a fault, with a hand
+    self.off_why = ""                # fault, dropouts or refused: off for the rest of the drive
     self.straight = 0                # steps
     self.told_zero = 0               # steps for which it has heard 0 km/h before it is asked
     self.since_zero = self.since_begun = ZERO_MISSING + 1  # steps since panda sent a 0, and since it was told to begin
@@ -326,7 +354,8 @@ class SpasSteering:
     self.save({"againWorks": self.again_works, "motorRate": None if self.motor is None else round(self.motor), "quickFailed": self.quick_failed,
                "wobble": self.wobble.result() if self.wobble else None, "zeroWaits": self.zeros.result() if self.zeros else None,
                "state": self.state, "stat": self.stat, "refused": self.refused, "counts": self.counts, "speeds": speeds, "events": self.events,
-               "maxMph": None if math.isinf(self.max_speed) else round(self.max_speed * CV.MS_TO_MPH, 1)})
+               "angleSteering": self.status, "againIn": self.again_in_seconds, "offWhy": self.off_why, "drops": self.drops, "faults": self.faults,
+               "maxMph": 0.0 if self.off_why else round(min(self.take_below, WALKING if self.again_in else math.inf) * CV.MS_TO_MPH, 1)})
 
   def by_speed(self, CS) -> None:
     low = int(max(CS.vEgo, 0.0) * CV.MS_TO_MPH // 5 * 5)
@@ -363,18 +392,108 @@ class SpasSteering:
     if self.state == "steer" and self.quick and self.since_quick < AFTER_QUICK:
       self.quick = False
       self.quick_failed += 1
-    if what != "pandaRefused" and CS.vEgo > 3.0:  # perhaps only at this speed: try again slower
-      self.max_speed = min(self.max_speed, 0.8 * CS.vEgo)
-      self.dropped_times += self.state == "steer"
-      self.rolling += 1
-      self.faster = TRY_FASTER
-      if self.rolling >= MAX_ROLLING or self.dropped_times >= MAX_DROPPED:
-        self.max_speed = min(self.max_speed, WALKING)
-    else:
-      self.refused += 1
     self.note(what, CS)
     self.wait = WAIT_AFTER_REFUSED
+    dropout = self.state == "steer" or CS.vEgo > ROLLING
+    dropout &= what != "pandaRefused"
+    if what in ("epsLeft", "epsFault"):  # perhaps a hand or a fault comes with it
+      self.judge, self.judged = JUDGE, (dropout, what == "epsFault", False)
+    else:
+      self.count(dropout, CS)
     self.go("cancel")
+
+  def see_end(self, CS) -> None:
+    """Every step: a fault that stays, and what it was when the power steering has just let go"""
+    fault = self.has_fault(CS)
+    self.fault = self.fault + 1 if (fault or self.silence >= SILENT) and CS.vEgo > MOVES else 0
+    if self.fault > FAULT_STAYS:
+      self.judge = 0
+      self.give_up("fault", CS)
+    if not self.judge:
+      return
+    self.judge -= 1
+    dropout, with_fault, hand = self.judged
+    self.judged = dropout, with_fault or fault, hand or CS.steeringPressed
+    if self.judge:
+      return
+    dropout, with_fault, hand = self.judged
+    if with_fault:
+      self.faults += 1
+      if self.faults >= MAX_FAULTS:
+        self.give_up("fault", CS)
+      else:
+        self.wait = self.again_in = round(FAULT_WAIT / DT_CTRL)
+        self.note("triesAgain", CS, inSeconds=FAULT_WAIT, fault=True)
+    elif hand:
+      self.wait, self.resume = 0, True
+      self.note("byHand", CS)
+    else:
+      self.count(dropout, CS)
+
+  def has_fault(self, CS) -> bool:
+    return bool(self.lamp > 0 or CS.steerFaultTemporary or CS.steerFaultPermanent)
+
+  def count(self, dropout: bool, CS) -> None:
+    """It has let go or said no: when it is asked again, if at all. Refusals at walking pace count for themselves, as do panda's"""
+    self.good = 0
+    if not dropout:
+      self.refused += 1
+      if self.refused >= MAX_REFUSED:
+        self.give_up("refused", CS)
+      return
+    self.drops += 1
+    if self.drops >= self.most_drops:
+      self.give_up("dropouts", CS)
+      return
+    seconds = AGAIN_AFTER[self.drops - 1]
+    self.again_in = round(seconds / DT_CTRL)
+    self.note("triesAgain", CS, inSeconds=seconds)
+
+  def give_up(self, why: str, CS) -> None:
+    """For the rest of the drive"""
+    if not self.off_why:
+      self.off_why, self.again_in = why, 0
+      self.note("offForThisDrive", CS, why=why)
+
+  def see_good(self, CS) -> None:
+    """Every step: what it makes up for by steering well"""
+    if self.again_in:
+      self.again_in -= 1
+      if not self.again_in:
+        self.publish()
+    self.steers_for = self.steers_for + 1 if self.state == "steer" else 0
+    if self.steers_for >= WORKS:
+      self.again_in = 0
+    if self.state == "steer" and CS.vEgo > MOVES:
+      self.good += 1
+      if self.good >= MAKES_UP:
+        self.good, self.drops, self.refused = 0, max(0, self.drops - 1), max(0, self.refused - 1)
+
+  def calm_ahead(self, CS) -> bool:
+    """Whether the model's path is straight for long enough that a start may fail"""
+    path = [angle for t, angle in self.ahead if t <= CALM_AHEAD] if self.ahead_age <= MODEL_KEPT else []
+    return len(path) > 0 and all(abs(self.VM.calc_curvature(math.radians(angle), CS.vEgo, 0.0)) * CS.vEgo ** 2 < STRAIGHT for angle in path)
+
+  @property
+  def take_below(self) -> float:
+    return min(TAKE_BELOW, FAULT_TAKE) if self.faults else TAKE_BELOW
+
+  @property
+  def give_above(self) -> float:
+    return min(GIVE_ABOVE, FAULT_GIVE) if self.faults else GIVE_ABOVE
+
+  @property
+  def status(self) -> str:
+    """One of whiskersCarState.angleSteering, for angle_off.py and the driving screen"""
+    if self.broken:
+      return "offError"
+    if self.off_why:
+      return {"fault": "offFault", "dropouts": "offDropouts", "refused": "offRefused"}[self.off_why]
+    return "waits" if self.again_in and self.state not in ("ask", "steer") else "ready"
+
+  @property
+  def again_in_seconds(self) -> int:
+    return math.ceil(self.again_in * DT_CTRL) if self.status == "waits" else 0
 
   def see_motor(self, CS) -> None:
     """Every step: how fast the wheel turns while it is well behind the angle asked for. That decides how early it has to come back"""
@@ -434,11 +553,15 @@ class SpasSteering:
       self.used = True
       self.note("ask", CS)
     elif self.state in ("ask", "steer") and not want:
-      if self.state == "steer" and self.stat == 7 and not (CS.steeringPressed or CS.brakePressed):
+      by_itself = self.state == "steer" and self.stat == 7 and not (CS.steeringPressed or CS.brakePressed)
+      if by_itself:
         self.left = 1
         self.let_torque_begin(CS)    # it has let go by itself, and its lamp or a fault came in the same step, as on 2027-01-01
-      self.note("cancel", CS)
-      self.go("cancel")
+      if CS.vEgo > MOVES and (self.has_fault(CS) or by_itself):
+        self.said_no("epsFault" if self.has_fault(CS) else "epsLeft", CS)
+      else:
+        self.note("cancel", CS)
+        self.go("cancel")
     elif self.state in ("ask", "steer") and self.blocked >= MAX_BLOCKED:
       self.said_no("pandaRefused", CS)
 
@@ -635,9 +758,6 @@ class SpasSteering:
     self.read(can)
     self.wait = max(0, self.wait - 1)
     self.not_paused = 0 if paused else self.not_paused + 1
-    self.faster = max(0, self.faster - 1)
-    if not self.faster and self.dropped_times < MAX_DROPPED and self.rolling < MAX_ROLLING:
-      self.max_speed = math.inf
     self.tell = max(0, self.tell - 1)
     self.warn = max(0, self.warn - 1)
     self.no_torque = self.no_torque + 1 if self.used and CC.latActive and not self.owns and not torque_taken else 0
@@ -658,6 +778,8 @@ class SpasSteering:
     self.soft = min(self.soft + 1, SOFT_FOR)
     if self.state in ("ask", "steer") and CS.steeringPressed:
       self.resume = True
+    self.see_end(CS)
+    self.see_good(CS)
     if CS.brakePressed or paused or not CC.enabled or not self.wanted:
       self.resume = False
     if vp is not None:
@@ -666,7 +788,7 @@ class SpasSteering:
     slow = self.state == "steer" and CS.vEgo < HOLD_BELOW  # it holds the wheel while the car stands, where openpilot's steering is off
     healthy = CS.canValid and vp is not None and self.silence < SILENT and not (self.lamp or CS.steerFaultTemporary or CS.steerFaultPermanent)
     may_steer = (CC.latActive or slow) and CC.enabled and self.not_paused >= AFTER_PAUSE
-    want = may_steer and healthy and no_hand and not CS.brakePressed and CS.vEgo < self.max_speed
+    want = may_steer and healthy and no_hand and not CS.brakePressed and not self.off_why
     target = wanted_angle = self.command
     if slow:
       self.gap = self.held = None    # the wheel is held where it is, and the path counts again from there
@@ -684,7 +806,7 @@ class SpasSteering:
     in_bend = self.resume and self.again_works and self.wheel_accel < RESUME_ACCEL and not too_far and self.load > TORQUE_HOLDS
     centered = vp is not None and abs(CS.steeringAngleDeg - vp.angleOffsetDeg) < CENTERED
     too_fast = CS.vEgo > GIVE_ALWAYS
-    if self.state in ("ask", "steer") and want and (too_fast or (CS.vEgo > GIVE_ABOVE and self.straight >= STRAIGHT_FOR)):
+    if self.state in ("ask", "steer") and want and (too_fast or (CS.vEgo > self.give_above and self.straight >= STRAIGHT_FOR)):
       self.note("tooFast" if too_fast and not is_straight else "handedOver", CS)
       self.wait = WAIT_AFTER_REFUSED
       self.go("cancel")
@@ -698,7 +820,9 @@ class SpasSteering:
       want = False
     if self.state == "off":          # nothing steers during the handshake: only where it is straight. The gas pedal doesn't matter (until home24 it did)
       want = want and not slow and not self.wait and self.refused < MAX_REFUSED and abs(CS.steeringAngleDeg) < most_angle(CS.vEgo) and \
-             CS.vEgo < TAKE_BELOW and self.wanted
+             CS.vEgo < self.take_below and self.wanted and not self.judge and (not self.again_in or CS.vEgo < WALKING)
+      if (self.drops or self.faults) and CS.vEgo > WALKING and not in_bend:
+        want = want and self.calm_ahead(CS)  # before coming: too_tight.py has to speak before a bend that torque gets
       self.coming = want and (in_bend or self.straight > 0)
       if CS.vEgo > WALKING:
         want = want and (in_bend or self.straight >= STRAIGHT_FOR)

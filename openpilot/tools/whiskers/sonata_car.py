@@ -247,9 +247,11 @@ class SonataCar:
     # whether the power steering takes angles: "no", as on every try while driving so far, "yes" while it hears 0 km/h, or "drops" it after 3 s, twice,
     # or "fails" in the middle of a turn, with the wheel at 30 degrees, and takes none after that. Or it "faults" after 3 s, once: no torque for 0.05 s
     # either, as on 2027-01-01 (0000004a). "failfault": as "fails", with the lamp, and with that fault 0.01 s later
+    # "returns": it lets go after 3 s, once, without a fault. "stays": the same with the lamp and a fault of 1.5 s
     self.takes_angles = os.getenv("SIM_TAKES_ANGLES", "no")
     self.spas_angle, self.heard_zero, self.angle_frames, self.angle_run = 0.0, -100, 0, 0
     self.fault_frames = self.lamp = 0
+    self.fault_stays = False
     self.fails_at = float(os.getenv("SIM_FAILS_AT", "30"))  # degrees
     self.takes_torque_from = 0        # the frame: after an angle it was 0.02 to 0.06 s on five occasions of 2026-12-31
     self.scc_at = -math.inf
@@ -289,12 +291,16 @@ class SonataCar:
       self.spas_state = 7  # as on 2026-12-31
     if self.spas_state == 5 and self.takes_angles == "fails" and abs(self.spas_angle) > self.fails_at:
       self.spas_state, self.takes_angles = 7, "failed"
+    if self.angle_run > 300 and self.takes_angles in ("returns", "stays"):
+      self.fault_stays = self.takes_angles == "stays"
+      self.spas_state, self.takes_angles, self.fault_frames = 7, "yes", 150 if self.fault_stays else 0
+      self.lamp = 2 if self.fault_stays else 0
     self.fault_frames = max(self.fault_frames - 1, 0)
     if self.spas_state == 5 and self.takes_angles == "failfault" and abs(self.spas_angle) > self.fails_at:
       self.spas_state, self.takes_angles, self.fault_frames = 7, "failed", 6  # shown from the next frame on
       self.lamp = 2                  # with the 7
     self.lamp = self.lamp if self.fault_frames else 0
-    if 0 < self.fault_frames < 6:
+    if self.has_fault:
       self.takes_torque_from = self.frame + 3
     if self.takes_angles == "faults" and self.angle_run > 300:
       self.spas_state, self.takes_angles, self.fault_frames = 7, "yes", 5
@@ -304,6 +310,10 @@ class SonataCar:
     if self.brakes is not None:
       self.target, self.world.accel_lag = self.brakes.step(self.accel_limited, self.world.v)
       self.torques.append(self.torque)
+
+  @property
+  def has_fault(self) -> bool:
+    return 0 < self.fault_frames < (1000 if self.fault_stays else 6)
 
   @property
   def hears_zero(self) -> bool:
@@ -337,8 +347,8 @@ class SonataCar:
     button = self.button if now - self.pressed_at < 0.2 else Buttons.NONE
     out = [("TCS11", 0, {}), ("SAS11", 0, {"SAS_Angle": state.steering_angle}), ("LVR12", 0, {"CF_Lvr_Gear": 0 if self.world.parked else 5}),
            ("MDPS12", 0, {"CR_Mdps_StrColTq": state.user_torque / 100, "CR_Mdps_OutTq": self.torque * 38,
-                          "CF_Mdps_ToiActive": self.torque != 0 and not 0 < self.fault_frames < 6,
-                          "CF_Mdps_ToiUnavail": 0 < self.fault_frames < 6}),
+                          "CF_Mdps_ToiActive": self.torque != 0 and not self.has_fault,
+                          "CF_Mdps_ToiUnavail": self.has_fault}),
            ("EMS16", 0, {"CF_Ems_AclAct": state.user_gas > 0 or self.world.gas_pressed, "AliveCounter": f % 4}), ("LKAS11", 2, {"CF_Lkas_MsgCount": f % 16})]
     if f % 2 == 0:
       n = f // 2

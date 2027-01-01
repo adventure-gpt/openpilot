@@ -33,6 +33,11 @@ class Zones:
     return rl.Rectangle(self.picture.x + 60, self.picture.y + 273, 172, 204)
 
   @property
+  def angle_steering(self) -> rl.Rectangle:
+    """Below the speed limit and the offered set speed, left of the side window."""
+    return rl.Rectangle(self.picture.x + 46, self.picture.y + 516, 200, 104)
+
+  @property
   def car_info(self) -> rl.Rectangle:
     """The top right corner: temperature, tires. Right-aligned, from the top down."""
     return rl.Rectangle(self.picture.x + self.picture.width - 60 - 300, self.picture.y + 45, 300, 200)
@@ -100,6 +105,7 @@ class Overlay:
 
 class Overlays:
   def __init__(self, view):
+    from openpilot.selfdrive.ui.whiskers.overlays.angle_steering import AngleSteeringOff
     from openpilot.selfdrive.ui.whiskers.overlays.blind_spot import BlindSpotMarks
     from openpilot.selfdrive.ui.whiskers.overlays.car_info import CarInfo
     from openpilot.selfdrive.ui.whiskers.overlays.known_road import KnownRoad
@@ -117,6 +123,7 @@ class Overlays:
     self._frame = 0
     self.overlays: list[Overlay] = [kind(view) for kind in (VoiceAnswer,
                                                              SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, SetSpeedOffer, CarInfo,
+                                                             AngleSteeringOff,
                                                              StopAheadSign, KnownRoad, StoppedTimer, SlowingReason)]
     self.failed: list[str] = []
     self.signal_pause = SignalPauseBadge(view)

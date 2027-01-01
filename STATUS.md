@@ -7,6 +7,17 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Angle steering comes back in the same drive, and says when it is off (home33), never driven
+
+Until home32 angle steering was over above 8 mph for the whole drive after the power steering had let go twice, or refused three times. No panda change.
+
+- **Comes back:** 20 s after it has let go, then 40, 60, 90 and 120, on a road that is straight for the next 1.5 s. A minute of angle steering makes up for one. Setting "Angle Steering
+  Comes Back" (`WhiskersSpasReturns`), on.
+- **Stays off for the drive:** after the sixth time, after a fault of the power steering that lasts for a second, or after a second short one. After one short fault (0.05 to 0.07 s on the
+  road) it waits for a minute and then steers by angle below 28 mph only.
+- **Says so:** a quiet "Steer Tight Turns for Now" for a pause, "Steer Tight Turns" with a chime when it is off for the drive, and a small "Angle steering: paused / off" on the driving
+  screen for as long as it lasts. `WhiskersSpasResult` has `angleSteering`, `againIn`, `offWhy`, `drops` and `faults`.
+
 ## Stops nearer to the line, hills and the set speed (home30), never driven
 
 Driving fixes that were finished on home18 to home24 and were missing from home25 to home29, brought back onto home29 with torque begins. No panda change.

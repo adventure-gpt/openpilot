@@ -271,6 +271,9 @@ class Car:
       whiskers_send.whiskersCarState.angleSteeringDropped = self.spas is not None and self.spas.dropped
       whiskers_send.whiskersCarState.steersByAngle = self.spas is not None and self.spas.by_angle
       whiskers_send.whiskersCarState.angleOffPath = self.spas is not None and self.spas.cannot_follow
+      if self.spas is not None:
+        whiskers_send.whiskersCarState.angleSteering = self.spas.status
+        whiskers_send.whiskersCarState.angleSteeringAgainIn = self.spas.again_in_seconds
       whiskers_send.whiskersCarState.wheelStraightens = self.straighten is not None and self.straighten.turns
       whiskers_send.whiskersCarState.steersByTorque, self.torque_taken = self.torque_taken, False
       self.pm.send('whiskersCarState', whiskers_send)

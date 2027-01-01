@@ -55,6 +55,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"
                "WhiskersFinishTurn",  # gives the steering back after the driver's own beginning, instead of a second after the signal
                "WhiskersSpasSteering",  # his choice, 2026-12-31: on in the regular build. Its switch is new, not the steering
+               "WhiskersSpasReturns",  # the same: Bryan asked for it
                "WhiskersSpasHoldAtStop",  # 2027-01-01, new features are on
                "WhiskersSpasStraighten",  # his choice, 2026-12-31. Only in Park
                "WhiskersSpasTorqueBegins",  # the same: every drive is a test drive. Only after the power steering has failed him in a turn

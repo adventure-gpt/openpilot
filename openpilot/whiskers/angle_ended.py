@@ -73,7 +73,8 @@ class AngleEnded:
     car = sm['whiskersCarState']
     known = sm.alive['whiskersCarState'] and sm.valid['whiskersCarState']
     self.since_angle = 0.0 if known and car.steersByAngle else self.since_angle + DT_CTRL
-    self.show = max(self.show - DT_CTRL, 0.0) if enabled else 0.0
+    off = known and str(car.angleSteering).startswith("off")  # not "for now": angle_off.py says it
+    self.show = max(self.show - DT_CTRL, 0.0) if enabled and not off else 0.0
     begins = CS.steerFaultTemporary and not self.was_fault
     self.was_fault = CS.steerFaultTemporary
     if begins:

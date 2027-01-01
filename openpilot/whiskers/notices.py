@@ -12,6 +12,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.events import Alert
 from openpilot.whiskers import features
+from openpilot.whiskers.angle_off import AngleOff
 from openpilot.whiskers.bookmark_notes import ListeningNotice
 from openpilot.whiskers.cars_cruise import CarsCruise
 from openpilot.whiskers.departures import GreenLight, LeadDeparture, WaitingForGas
@@ -45,6 +46,7 @@ SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersStopAhead", StopAhead),
   ("WhiskersSpasStraighten", Straightening),  # only in Park, and while the wheel moves
   ("WhiskersTooTight", TooTight),  # a second or two before the turn
+  ("WhiskersSpasSteering", AngleOff),  # before the next tight turn
   ("WhiskersFinishTurn", TurnTaken),  # two seconds, and it says who steers
   ("WhiskersFullStop", CarsCruise),  # who has it on expects the stops
   ("WhiskersLinesHidden", LinesHidden),
