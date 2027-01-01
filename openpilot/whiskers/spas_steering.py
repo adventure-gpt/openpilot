@@ -100,6 +100,7 @@ SOFT_FOR = round(1.5 / DT_CTRL)
 RESUME_ACCEL = 2.5                   # m/s^2 sideways, as the wheel is. panda refuses angles a little above that
 RESUME_OVER = 10.0                   # degrees that the wheel may be turned further than the path
 CENTERED = 15.0                      # degrees at the wheel: the turn hasn't begun, or is over
+STRAIGHT_ANGLE = 25.0                # degrees of the wheel, a bend of 90 m: for walking pace, where even a tight turn takes little sideways
 
 
 def crc8(data: bytes) -> int:
@@ -309,7 +310,7 @@ class SpasSteering:
 
   @property
   def dropped(self) -> bool:
-    """Angle steering has just ended by itself while rolling. Torque takes over from nothing: the driver is told"""
+    """Angle steering has just ended by itself while rolling, and not on a straight road. Torque takes over from nothing: the driver is told"""
     return self.warn > 0
 
   def lost_control(self, CS) -> list[CanData]:
@@ -430,7 +431,11 @@ class SpasSteering:
       want = self.told_zero > FALSE_FIRST
     steered = self.state == "steer"
     sends = self.machine(want, target, CS)
-    if steered and self.state != "steer" and may_steer and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE:
+    # with the wheel near the middle and staying there, torque takes over unnoticed. After a stop that is nearly always so, and "Take Control" at every start
+    # would be a false alarm
+    unnoticed = vp is not None and abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT and abs(target) < STRAIGHT_ANGLE and \
+                abs(target - CS.steeringAngleDeg) < self.may_be_behind(CS, self.VM_limits)
+    if steered and self.state != "steer" and may_steer and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE and not unnoticed:
       self.warn = WARN               # any end but the driver's
     if self.state != "off":
       self.told_zero = 0

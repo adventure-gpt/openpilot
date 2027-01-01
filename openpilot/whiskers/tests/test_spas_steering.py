@@ -266,7 +266,7 @@ class TestSpasSteering(OpenpilotTestCase):
       car.run(0.5)
       car.eps.stat = 1
       car.run(0.2)
-      assert car.spas.dropped and car.happened().count("epsLeft") == n
+      assert not car.spas.dropped and car.happened().count("epsLeft") == n  # the road is straight
       car.run(50)
       assert car.spas.state == "off" and car.happened().count("ask") == n and not car.false_speeds[-1] > car.t - 49e6
       car.run(20)
@@ -437,9 +437,8 @@ class TestSpasSteering(OpenpilotTestCase):
     car.cs.vEgo = 5.5
     car.eps.stat = 1
     car.run(0.2)
-    assert "epsLeft" in car.happened() and not car.spas.owns and car.spas.dropped
+    assert "epsLeft" in car.happened() and not car.spas.owns
     car.run(10)
-    assert not car.spas.dropped
     assert car.happened().count("ask") == 1 and car.torque > 900
     car.cs.vEgo = 3.0
     car.run(8)
@@ -475,6 +474,9 @@ class TestSpasSteering(OpenpilotTestCase):
   def test_told_of_every_end_but_the_drivers(self):
     for change in ("hand", "brake", "off", "path", "speed", "invalid"):
       car = Car().begin(12.0)
+      car.cc.actuators.curvature = 0.006  # 0.9 m/s^2 sideways
+      car.run(1)
+      assert car.spas.state == "steer", change
       if change == "hand":
         car.hand = 200.0
       elif change == "brake":
@@ -489,6 +491,35 @@ class TestSpasSteering(OpenpilotTestCase):
         car.cs.canValid = False
       car.run(0.1)
       assert car.spas.state == "cancel" and car.spas.dropped == (change in ("path", "speed", "invalid")), change
+
+  def test_a_straight_road_is_no_reason_to_tell(self):
+    """Recorded drives with five pretend power steerings: 34 of 35 warnings came with the wheel near the middle"""
+    for v, limit in ((3.0, 2.4), (9.0, 7.0), (17.0, 13.0)):
+      for curvature, told in ((0.0, False), (0.7 / v ** 2, True)):
+        for eps_leaves in (True, False):
+          car = Car().begin(v)
+          car.cc.actuators.curvature = curvature
+          car.run(1.5)
+          assert car.spas.state == "steer" and not car.spas.dropped
+          if eps_leaves:
+            car.eps.stat = 1
+          else:
+            car.spas.max_speed, car.spas.faster = limit, 1000
+          car.run(0.1)
+          assert car.spas.state == "cancel" and car.spas.dropped == told, (v, curvature, eps_leaves)
+          car.run(0.2)
+          before = car.torque
+          car.run(1)
+          assert car.torque - before > 90  # torque steers on, whether told or not
+
+  def test_a_wheel_that_is_turned_far_is_told_of_at_walking_pace(self):
+    car = Car().begin(2.5)
+    car.cc.actuators.curvature = 0.05      # 20 m, 0.3 m/s^2
+    car.run(3)
+    assert car.spas.state == "steer" and abs(car.angle) > 30
+    car.eps.stat = 1
+    car.run(0.1)
+    assert car.spas.dropped
 
   def test_starts_only_where_it_is_straight(self):
     car = Car(v=3.0)

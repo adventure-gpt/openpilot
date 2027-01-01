@@ -53,6 +53,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersLearnedMargin", "WhiskersDashDistance", "WhiskersLimitPress", "WhiskersSeenStops",
                "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"
                "WhiskersFinishTurn",  # gives the steering back after the driver's own beginning, instead of a second after the signal
+               "WhiskersSpasSteering",  # his choice, 2026-12-31: on in the regular build. Its switch is new, not the steering
                "WhiskersSignalAtStop"}  # keeps a lane change from beginning, and never begins one
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
