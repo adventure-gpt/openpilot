@@ -12,7 +12,8 @@ disengages and tells the driver.
 The power steering only takes an angle while the engine computer's 0x366 says 0 km/h (it refused at 3 and at 12 to 69 km/h, 2026-12-31). So it is told 0
 while the car rolls, from just before it is asked until angle steering ends for whatever reason. The real messages go on, so it hears both in turn. Until home23
 each 0 was sent from here, 6 to 10 ms after the real one of every 10 ms, and on two drives it let go of the angle after 0.1 s at most. Since home24 only the
-first one comes from here, and panda answers every real one itself, at once. Whether it stays at 5 like that nobody has tried. If it doesn't, torque steers:
+first one comes from here, and panda answers every real one itself. On route 4a it stayed at 5 for 39 s at 29 mph like that, but let go four times by itself.
+Since home29 that answer goes before all else that panda has to send, and how long each one waited is measured: answer_wait.py. If it lets go, torque steers:
 it isn't asked again at speed after MAX_ROLLING times, because nothing steers for up to 0.3 s each time. The dash, the brakes and openpilot itself don't read
 0x366. panda stops by itself with a 7, the brake, above its speed, and 0.2 s after this process.
 
@@ -74,6 +75,7 @@ from opendbc.car.lateral import AngleSteeringLimitsVM, apply_steer_angle_limits_
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.common.constants import CV
 from openpilot.common.swaglog import cloudlog
+from openpilot.whiskers.answer_wait import AnswerWait
 from openpilot.whiskers.path_load import path_load
 from openpilot.whiskers.wobble import Wobble
 
@@ -256,6 +258,7 @@ class SpasSteering:
     self.events: list[dict] = []
     self.speeds: dict[str, dict] = {}
     self.wobble: Wobble | None = Wobble()  # None after an error in it
+    self.zeros: AnswerWait | None = AnswerWait()  # the same
 
   # *** what the car says ***
 
@@ -277,6 +280,17 @@ class SpasSteering:
       elif address == EMS_366 and src in (SENT, BLOCKED):
         self.counts["falseSpeeds" if src == SENT else "falseSpeedsBlocked"] += 1
         self.since_zero = 0 if src == SENT else self.since_zero
+    self.see_zeros(can)
+
+  def see_zeros(self, can) -> None:
+    """Only measures, like see_wobble"""
+    if self.zeros is None:
+      return
+    try:
+      self.zeros.see(can, self.frame * DT_CTRL)
+    except Exception:
+      cloudlog.exception("spas answer wait failed")
+      self.zeros = None
 
   def note(self, what: str, CS, **more) -> None:
     self.events = [*self.events, {"t": round(self.frame * DT_CTRL, 2), "what": what, "mph": round(CS.vEgo * CV.MS_TO_MPH, 1), "stat": self.stat,
@@ -289,7 +303,7 @@ class SpasSteering:
     swings = self.wobble.speeds if self.wobble else {}
     speeds = {k: {**s, **swings.get(k, {})} for k, s in self.speeds.items()}
     self.save({"againWorks": self.again_works, "motorRate": None if self.motor is None else round(self.motor), "quickFailed": self.quick_failed,
-               "wobble": self.wobble.result() if self.wobble else None,
+               "wobble": self.wobble.result() if self.wobble else None, "zeroWaits": self.zeros.result() if self.zeros else None,
                "state": self.state, "stat": self.stat, "refused": self.refused, "counts": self.counts, "speeds": speeds, "events": self.events,
                "maxMph": None if math.isinf(self.max_speed) else round(self.max_speed * CV.MS_TO_MPH, 1)})
 
