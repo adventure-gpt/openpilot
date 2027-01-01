@@ -7,6 +7,14 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Angle steering that fails in a bend: torque begins with most of what the bend needs (on home29), never driven
+
+When the power steering leaves the angle by itself, torque may begin once above 0: at most 75 % of what held the wheel, 280 of 384 (panda's limit: 85 %, 300, within 0.2 s, no hand,
+no brake). Setting "Hold the Turn If Angle Steering Stops" (`WhiskersSpasTorqueBegins`), on. It waits 0.02 s, because on 0000004a the power steering reported a short fault right
+after letting go, and then begins after that fault. Simulated in a 100 m bend at 32 mph: 0.2 to 0.3 m sideways instead of 1.5 to 1.8 m. At 9 mph and in an easy bend at 39 mph it
+makes no difference, and in a corner that torque can't hold anyway the car still leaves its lane.
+Not known: how the real power steering takes such a first message. Empty lot first. It changes panda's firmware.
+
 ## Angle steering: a quiet text when torque takes over at once, and a still wheel before a stop (home29), never driven
 
 From drive 0000004a (2027-01-01). No panda change.
