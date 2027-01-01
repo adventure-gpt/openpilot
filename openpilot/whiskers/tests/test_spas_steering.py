@@ -82,6 +82,7 @@ class Car:
     self.motor = math.inf              # degrees per second, the most that the power steering's motor does
     self.without = 0                   # steps in which nothing steered although openpilot wanted to
     self.paused = False
+    self.lamp = 0                      # CF_Mdps_WLmp
     self.stop = None                   # m to where the car will stand, in its last meters
     self.speed = v
     self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, aEgo=0.0, brakePressed=False, gasPressed=False, steeringPressed=False, canValid=True,
@@ -128,7 +129,7 @@ class Car:
     raw = round(self.angle * 10) & 0xFFFF
     can.append(self.rx(0x2B0, bytes([raw & 0xFF, raw >> 8, 0, 7, 0, 0])))
     can.append(self.rx(0x367, bytes([0, 0, 0, 0, 0x85, 0, 0, 0])))
-    can.append(self.rx(0x381, bytes([(self.eps.stat & 1) << 7, 0x30 | self.eps.stat >> 1, 0x40, 0, 0, 0, 0, 5])))
+    can.append(self.rx(0x381, bytes([(self.eps.stat & 1) << 7 | self.lamp, 0x30 | self.eps.stat >> 1, 0x40, 0, 0, 0, 0, 5])))
     kph = int(self.cs.vEgo * 3.6)
     can.append(self.rx(0x366, bytes([0x11, 0xA6, 0x0C, self.t // 10000 % 4, 0x0E, kph, 1])))
     self.eps.hears_speed(kph, True)
@@ -1566,11 +1567,69 @@ class TestTorqueBegins(OpenpilotTestCase):
           needs = abs(car.needs())
           car.lets_go().run(1)
           first = next(i for i, (_, torque, _) in enumerate(car.torques) if torque)
-          assert first == 0 and all(passed for *_, passed in car.torques) and car.spas.dropped, (v, accel, first)
-          torques = [side * torque for _, torque, _ in car.torques]
+          assert first == 2 and all(passed for *_, passed in car.torques) and car.spas.dropped, (v, accel, first)
+          torques = [side * torque for _, torque, _ in car.torques[first:]]
           assert 0.6 * needs < torques[0] < 0.85 * needs and torques[0] <= 280, (v, accel, needs, torques[:3])
           assert all(0 <= b - a <= 4 for a, b in pairwise(torques)) and torques[30] > 0.95 * needs, (v, accel, needs, torques[:31])
           assert [state for _, state, _ in car.sent if state == 7] and not car.refused and car.spas.counts["torqueRefused"] == 0
+
+  def test_a_fault_right_after_it_wastes_nothing(self):
+    # 0000004a, 202.21 s: a fault 16 ms after the 7, openpilot steers again 63 ms after it
+    for v, accel in ((3.5, 1.8), (6.0, 2.0), (13.0, 2.0), (15.6, 2.5)):
+      for side in (-1, 1):
+        for begins, ends in ((0, 5), (1, 6), (2, 7), (1, 14), (1, 20), (1, 40)):
+          car = TorqueCar(v=v).turn(side, accel)
+          needs = abs(car.needs())
+          car.lets_go()
+          for i in range(100):
+            car.cs.steerFaultTemporary = begins <= i < ends
+            car.lamp = 2 if begins == 1 and i < ends else 0  # with the 7
+            car.cc.latActive = not begins < i <= ends
+            car.step()
+          torques = [(i, side * torque) for i, (_, torque, _) in enumerate(car.torques) if torque]
+          assert all(passed for *_, passed in car.torques) and torques[0][0] > ends, (v, begins, ends, torques[:4])
+          assert all(abs(b - a) <= 4 for (_, a), (_, b) in pairwise(torques)), (v, begins, ends)
+          if ends <= 14:
+            assert 0.6 * needs < torques[0][1] < 0.85 * needs, (v, begins, ends, needs, torques[:4])
+          elif ends >= 20:                                 # too late for panda: from 0, and it isn't even tried
+            assert torques[0][1] <= 4 and not car.spas.counts["torqueRefused"], (v, begins, ends, torques[:4])
+
+  def test_nothing_above_0_after_the_driver_has_done_something(self):
+    # in the 0.15 s in which it could still begin
+    for what in ("hand", "brake", "off", "back at 5"):
+      car = TorqueCar(v=11.2).turn()
+      car.lets_go()
+      car.cs.steerFaultTemporary, car.cc.latActive = True, False
+      car.run(0.04)
+      if what == "hand":
+        car.grab()
+      elif what == "brake":
+        car.cs.brakePressed, car.paused = True, True
+      elif what == "off":
+        car.engage(False)
+      else:
+        car.eps.stat = 5
+      car.step()
+      assert not car.spas.begin_with and not any(torque for *_, torque, _ in car.torques), what
+      car.cs.brakePressed = car.paused = car.cs.steerFaultTemporary = False
+      car.engage().run(0.3)
+      torques = [torque for *_, torque, _ in car.torques]
+      assert max(abs(b - a) for a, b in pairwise(torques)) <= 4, (what, torques[:12])
+
+  def test_the_whole_range_in_slow_corners(self):
+    # home28 and later turn the wheel by up to 450 degrees below 8 mph
+    for mph, least in ((5, 300), (8, 400), (10, 300)):
+      for side in (-1, 1):
+        car = TorqueCar(v=mph * MPH).engage().run(1.5)
+        car.cc.actuators.curvature = -side * 0.2
+        car.run(5)
+        needs = abs(car.needs())
+        assert car.spas.state == "steer" and abs(car.angle) > least and not car.refused, (mph, car.angle)
+        car.torques.clear()
+        car.lets_go().run(0.5)
+        torques = [side * torque for _, torque, _ in car.torques]
+        first = next(torque for torque in torques if torque)
+        assert 0.5 * needs < first <= min(280, 0.8 * needs) and not car.spas.counts["torqueRefused"], (mph, car.angle, needs, first)
 
   def test_from_0_without_it(self):
     car = TorqueCar(v=11.2).turn()
@@ -1652,7 +1711,7 @@ class TestTorqueBegins(OpenpilotTestCase):
           elif i > 20:
             car.hand = 285 * math.sin(2 * math.pi * (i + phase) / 10) * (40 - i) / 20
           car.step()
-        torques = [side * torque for _, torque, _ in car.torques]
+        torques = [side * torque for _, torque, _ in car.torques[2:]]
         assert torques[0] > 0.6 * needs and min(torques) > 0.5 * needs and all(passed for *_, passed in car.torques), (phase, side, needs, car.torques)
 
   def test_on_a_straight_road(self):

@@ -59,8 +59,10 @@ So a tap on the gas at a red light makes it steer along the path, too. The brake
 
 Torque can't be there already when angle steering ends in a bend by itself: panda never lets both through, and torque rises from 0 by 3 or 4 of 384 every 10 ms.
 So what would end it without need is kept away (vehicleParameters may be missing for a second), the 7 goes out in the same step, and the driver is told at once.
-When the power steering itself has let go (it says 7 then, 2026-12-31), torque goes out right behind our 7, and its first message may already hold most of
-what the bend needs (WhiskersSpasTorqueBegins, panda's hyundai_torque_begins). From there on it rises as slowly as always. If panda refuses, it begins at 0.
+When the power steering itself has let go (it says 7 then, 2026-12-31), the first torque message may already hold most of what the bend needs
+(WhiskersSpasTorqueBegins, panda's hyundai_torque_begins). From there on it rises as slowly as always. If panda refuses, it begins at 0.
+panda allows one such message, within 0.2 s, and one of the four times on 2027-01-01 the power steering said 13 ms after the 7 that it takes no torque, for
+40 ms: openpilot lets go for that long, and the message would have been wasted. So it waits for 0.02 s whether that comes, and begins after it if it does.
 How this power steering takes such a first message is not known: it has taken up to 384 at once after the pauses of two messages above 90 degrees,
 without a fault.
 too_tight.py warns of a bend that torque won't be able to finish, before it begins.
@@ -120,6 +122,8 @@ STEP_MIN, ASK_MAX = round(0.03 / DT_CTRL), round(0.3 / DT_CTRL)  # the whole han
 LEFT = round(0.04 / DT_CTRL)         # out of state 5 for longer than that: it doesn't steer any more. At 7 it has let go, that counts at once
 BEGIN_TORQUE = 0.75 * 384 / 2.96     # of 384, per m/s^2 sideways that the wheel was held at. panda: 0.85
 BEGIN_MAX = 280                      # panda: 300
+BEGIN_WAIT = round(0.02 / DT_CTRL)   # after the power steering has let go: a fault of it came 0.016 s later. Nothing but 0 is asked for until then
+BEGIN_UNTIL = round(0.15 / DT_CTRL)  # panda: 0.2 s. With the fault of 2027-01-01 openpilot steered again after 0.063
 CANCEL_MIN, CANCEL_MAX = round(0.1 / DT_CTRL), round(1.0 / DT_CTRL)
 MAX_BEHIND = 20.0                    # degrees between the angle asked for and the wheel's, for 0.3 s. With speed less: what 0.5 m/s^2 sideways takes
 MIN_BEHIND = 3.0
@@ -213,7 +217,9 @@ class SpasSteering:
   def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False, motor=None, quick_failed=0, torque_begins=True):
     self.save = save
     self.begins = torque_begins
-    self.torque_begins = 0           # of 384, with its side: what torque may begin with in this step, the one in which the power steering has let go
+    self.torque_begins = 0           # of 384, with its side: what torque may begin with in this step
+    self.begin_with = 0              # the same, from when the power steering has let go until torque begins
+    self.begin_age = 0               # steps since it has let go
     self.torque_refused = False      # by panda, a step or two ago: it has to begin at 0
     self.again_works = again_works   # whether the last request after a 7 was taken
     self.resume = False              # a hand has paused it
@@ -395,7 +401,19 @@ class SpasSteering:
     """The power steering has let go in a turn: as much torque as held the wheel, but for a margin. See panda's hyundai_torque_begins"""
     held = max(min(self.wheel), 0.0) + min(max(self.wheel), 0.0)  # the least of the last 0.1 s
     accel = self.VM_limits.calc_curvature(math.radians(held), CS.vEgoRaw, 0.0) * CS.vEgoRaw ** 2
-    self.torque_begins = int(max(-BEGIN_MAX, min(BEGIN_MAX, accel * BEGIN_TORQUE))) if self.begins else 0
+    self.begin_with = int(max(-BEGIN_MAX, min(BEGIN_MAX, accel * BEGIN_TORQUE))) if self.begins else 0
+    self.begin_age = self.left - 1
+
+  def see_begin(self, CS, CC) -> None:
+    """Every step: whether torque begins now. Once, not in a fault of the power steering, and never after the driver has done something"""
+    if not self.begin_with:
+      return
+    if self.state not in ("cancel", "off") or self.stat == 5 or CS.steeringPressed or CS.brakePressed or not CC.enabled or self.not_paused == 0 or \
+       self.begin_age > BEGIN_UNTIL:
+      self.begin_with = 0
+    elif self.begin_age >= BEGIN_WAIT and CC.latActive and not CS.steerFaultTemporary:
+      self.torque_begins, self.begin_with = self.begin_with, 0
+    self.begin_age += 1
 
   def tell_torque(self, controller) -> None:
     """controller: the car's CarController, before it makes this step's messages"""
@@ -416,6 +434,9 @@ class SpasSteering:
       self.used = True
       self.note("ask", CS)
     elif self.state in ("ask", "steer") and not want:
+      if self.state == "steer" and self.stat == 7 and not (CS.steeringPressed or CS.brakePressed):
+        self.left = 1
+        self.let_torque_begin(CS)    # it has let go by itself, and its lamp or a fault came in the same step, as on 2027-01-01
       self.note("cancel", CS)
       self.go("cancel")
     elif self.state in ("ask", "steer") and self.blocked >= MAX_BLOCKED:
@@ -485,8 +506,9 @@ class SpasSteering:
   @property
   def owns(self) -> bool:
     """Whether the usual torque has to stay away. panda refuses both together, and for the time of one message after the last state 5.
-    When the power steering has let go by itself, torque goes out right behind the 7 (card)"""
-    return self.state in ("ask", "steer") or (self.state == "cancel" and self.since < (3 if self.stat == 5 else 0 if self.torque_begins else 1))
+    Nor before torque may begin above 0: panda allows that for the first message only"""
+    return self.state in ("ask", "steer") or self.begin_with != 0 or \
+           (self.state == "cancel" and self.since < (3 if self.stat == 5 else 0 if self.torque_begins else 1))
 
   @property
   def by_angle(self) -> bool:
@@ -511,6 +533,7 @@ class SpasSteering:
   def lost_control(self, CS) -> list[CanData]:
     """openpilot's controls don't answer any more: let go"""
     self.frame += 1
+    self.begin_with = 0
     return self.machine(False, 0.0, CS)
 
   def path(self, CS, curvature: float, vp) -> float:
@@ -595,7 +618,7 @@ class SpasSteering:
         self.warn = WARN if self.state == "steer" and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE else 0
         self.tell = 0
         self.state, self.since = "cancel" if self.used else "off", 0
-    self.torque_begins, self.torque_refused = 0, False
+    self.torque_begins, self.begin_with, self.torque_refused = 0, 0, False
     self.broken += 1
     self.warn = max(0, self.warn - 1)
     self.since += 1
@@ -687,6 +710,7 @@ class SpasSteering:
       self.coming = False
     steered = self.state == "steer"
     sends = self.machine(want, target, CS)
+    self.see_begin(CS, CC)
     # with the wheel near the middle and staying there, torque takes over unnoticed. After a stop that is nearly always so, and "Take Control" at every start
     # would be a false alarm
     unnoticed = vp is not None and abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT and abs(target) < STRAIGHT_ANGLE and \

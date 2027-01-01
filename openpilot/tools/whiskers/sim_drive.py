@@ -478,8 +478,8 @@ def main() -> int:
                  help="how the radar is wired: with a gateway or on the camera side of the harness it and its emergency braking stay on")
   p.add_argument("--radar-points", choices=("on", "off", "both"),
                  help="whether the radar reports the objects it sees. If not given: both in turn for the emergencies, and off for the others")
-  p.add_argument("--angles", choices=("no", "yes", "drops", "fails", "faults"), default="no",
-                 help="whether the power steering takes steering by angle, or drops it after 3 s, or in the middle of a turn, or with a short fault")
+  p.add_argument("--angles", choices=("no", "yes", "drops", "fails", "faults", "failfault"), default="no",
+                 help="whether the power steering takes steering by angle, or drops it after 3 s, or in the middle of a turn, or with a short fault, or both")
   p.add_argument("--rate", type=float, default=1.0, help="slow motion for a busy PC, such as 0.4: see model_hz, which should be 20")
   args = p.parse_args()
   name, *chosen = args.scenario.split("+")
@@ -574,7 +574,7 @@ def main() -> int:
     texts = [text for _, text in result["alerts"]]
     told = told and "Usual Steering Took Over" in texts and not any("TAKE CONTROL" in text.upper() for text in texts)
   by_angle = panda.get("steered_by_angle_s", 0.0)
-  as_expected = {"no": by_angle == 0.0, "drops": 2.0 < by_angle < 10.0, "fails": by_angle > 3.0, "faults": by_angle > 5.0,
+  as_expected = {"no": by_angle == 0.0, "drops": 2.0 < by_angle < 10.0, "fails": by_angle > 3.0, "failfault": by_angle > 3.0, "faults": by_angle > 5.0,
                  "yes": by_angle > 0.6 * end.get("seconds", 0.0)}[args.angles]
   if args.angles == "yes" and name == "ramp":  # onto a highway: by angle up to 43 mph, by torque after that
     as_expected = 5.0 < by_angle < end.get("seconds", 0.0) - 8.0
