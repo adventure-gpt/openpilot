@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).parents[3]))
-from openpilot.tools.whiskers.keep_sync import ACCESS, Cloud, read_json  # noqa: E402
+from openpilot.tools.whiskers.keep_sync import ACCESS, Cloud, read_json
 
 
 def line(event: dict) -> str:
