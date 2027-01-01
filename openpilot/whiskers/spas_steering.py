@@ -93,8 +93,8 @@ WhiskersSpasSpeedOne (off by default) is a question to the power steering: does 
 by angle at up to 41 mph. So on straight road at 28 to 34 mph it is steered by angle for 7 s, with 1 km/h in panda's answers once it steers. It begins at 0 as
 always: nobody has seen it begin at more, but it went on for 15 s at a true 1 to 6 km/h (00000036). If it says no, that is its usual fault after 5.01 s,
 here where nothing has to be steered. After one fault it is never tried again, and after three times without one the question is answered: speedOne in
-WhiskersSpasResult. Nothing else uses 1 km/h. The clock has to be far from where the real speed is read, as that begins the 5 s anew: on 0000004a there was no
-fault in 39 s at 29 mph, and for most of them the clock was there.
+WhiskersSpasResult. Nothing else uses 1 km/h. The clock has to be far from where the real speed is read, as that might begin the 5 s anew: on 0000004a there was no
+fault in 39 s at 29 mph, for most of them with the clock there. Why isn't known, so one time without a fault proves nothing.
 
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
