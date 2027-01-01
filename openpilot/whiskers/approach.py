@@ -28,6 +28,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import driving_mode, features
 from openpilot.whiskers.lead_braking import NOTHING, Seen, SourcesBraking
 from openpilot.whiskers.map_curves import MOST_LATERAL, Slippery
+from openpilot.whiskers.seen_line import SeenLine
 from openpilot.whiskers.seen_lights import SeenLights
 
 T = np.array(ModelConstants.T_IDXS)
@@ -224,6 +225,14 @@ WAIT_GIVES = ((0.35, 0.6), (0.0, 0.8))
 WAIT_JERK = 1.0          # m/s^3, to let go of what it was braking with
 SIGN_BEFORE = 1.5        # m that it plans to stand before the model's place at such a sign, because the brakes answer late...
 SIGN_BEFORE_SHARE = 0.25  # ...and no more than this share of what is left, so that the last meters don't get harder
+# Where the camera shows that there is room (seen_line.py), the last meters are let go of sooner and the car stands up to 1 m farther. Not at lights
+ROLL_ON_ROOM = 0.3       # m, less isn't worth it
+ROLL_ON_BELOW = 3.0      # m/s. Begun sooner, it only braked later and then harder
+ROLL_ON_MODEL = (-2.4, -1.8)  # m/s^2, over this the model gets its way
+ROLL_ON_LEAST = 0.45     # m/s^2
+ROLL_ON_ASKS = 2.0       # m before it, until then it looks again whether there is room
+ROLL_ON_KNOWN = 8.0      # m before it, at least, the car has to have settled on this stop. At 0c 2:21 he had pressed the gas, and the model's next place,
+                         # 3.6 m ahead, was past the crossing road's edge already
 SIGN_STEADY = 0.1        # of each new place that the model sees: from picture to picture it jumps by 1 to 2 m, and close to the line each jump was a jolt
 # where a plan that only rolls is slowest lies 3 m past the line from 20 to 30 m away, on it from 13 to 18, and 1 to 3 m before it at the end (0e). So take that
 # off in the distance, follow it quickly when it comes nearer, and hold the place at the end
@@ -420,6 +429,7 @@ class World:
   firm: float = 1.5                 # m/s^2 that a stop may take, and...
   slippery: bool = False            # wipers on and near freezing
   spare: float = 1.0                # s that are kept behind a car that is stopping: driving_mode.py
+  farther: Callable[[float], float] = lambda stop: 0.0  # m that the car may stand after the model's place at a stop sign, m ahead: seen_line.py
   green: Callable[[float], bool] = lambda distance: False  # whether the camera sees a green light there, m ahead, and no red one: seen_lights.py
   red: Callable[[float], bool] = lambda distance: False    # or a red one that is for us
 
@@ -433,9 +443,11 @@ class Settings:
   floor: bool = True
   calm: bool = True
   coast: bool = True
+  line: bool = True
 
   PARAMS = {"stop": "WhiskersFullStop", "even": "WhiskersEarlyBraking", "curve": "WhiskersCurveSpeed", "lead": "WhiskersLeadRoom",
-            "floor": "WhiskersKeepSpeed", "calm": "WhiskersCalmModel", "coast": "WhiskersCoastDown"}
+            "floor": "WhiskersKeepSpeed", "calm": "WhiskersCalmModel", "coast": "WhiskersCoastDown",
+            "line": "WhiskersStopAtLine"}
 
   @classmethod
   def read(cls, params: Params) -> Settings:
@@ -494,6 +506,8 @@ class Approach:
     self.asks: deque[float] = deque(maxlen=SHORT_LAG)  # m/s^2 that the last frames asked for
     self.short = 0.0                   # m/s^2 that the brakes gave less
     self.last = 0.0                    # what was asked for in the frame before
+    self.stands_at: float | None = None  # by the odometer, see _roll_on. -1: not at this one
+    self.known_from = 0.0              # m to this stop when the car settled on it
     self.waits: float | None = None    # m/s^2, the least that the model may ask for on the way there
     self.marks: deque[tuple[float, float]] = deque()  # (m driven, m from the start to the plan's slowest place), while that looks like a line
     self.missed = 0
@@ -566,6 +580,11 @@ class Approach:
     sign = self.sign if self.on.stop and self.sign is not None and self.sign.sure and self.sign.kind == "stopSign" else None
     return (*((sign.distance - SIGN_SHORT,) if sign is not None else ()), *((self.stop_at,) if self.stop_at is not None else ()))
 
+  @property
+  def stands(self) -> float | None:
+    """m to where it stands with the room that the camera shows, None where that isn't farther than the model's place. For seen_stops.py"""
+    return max(self.stands_at - self.odometer, 0.0) if self.stands_at is not None and self.stands_at >= 0.0 else None
+
   def _drive_on(self, v: float) -> None:
     driven = max(v, 0.0) * self.dt
     self.odometer += driven
@@ -583,6 +602,17 @@ class Approach:
     10 mph at a red one where the driver takes 2.7 (0e 17:40)"""
     near = {line.kind for line in self._ahead(w) if abs(line.distance - where) < MAP_NEAR}
     return "stopSign" in near or "signal" in near
+
+  def _roll_on(self, w: World) -> float | None:
+    """m to where the car stands at a stop sign, if that is farther than the model's place"""
+    near = {line.kind for line in self._ahead(w) if abs(line.distance - (self.stop_at or 0.0)) < MAP_NEAR}
+    if not self.on.line or self.stop_at is None or self.holding or w.leads or w.v > ROLL_ON_BELOW or near != {"stopSign"}:
+      self.stands_at = None
+      return None
+    if self.stands_at is None or (self.stands_at < 0.0 and self.stop_at > ROLL_ON_ASKS):  # the road there comes into sight only now
+      more = w.farther(self.stop_at) if self.known_from >= ROLL_ON_KNOWN else 0.0
+      self.stands_at = self.odometer + self.stop_at + more if more > ROLL_ON_ROOM else -1.0
+    return max(self.stands_at - self.odometer, 0.0) if self.stands_at >= 0.0 else None
 
   def _firm(self, w: World) -> float:
     return min(w.firm, GRIP_SHARE * self.grip, math.inf if self.firmly else float(np.interp(w.v, *FIRM_SLOWLY)))
@@ -1000,11 +1030,16 @@ class Approach:
     if self.holding:
       return LAST_METERS
     if self.stop_at is None:
-      self.firmly = False
+      self.firmly, self.known_from = False, 0.0
       return LAST_METERS if follows and self.pulling <= 0.0 and not behind and w.v < STANDING and 0.0 < planned <= PULLS_WITH else 0.0
     at_line = self.unmapped or self._at_line(w, self.stop_at)
     before = SIGN_LAG * w.v if self.by_sign else min(SIGN_BEFORE, SIGN_BEFORE_SHARE * self.stop_at) if at_line else 0.0
     before = max(before, SIGN_LAG * w.v, float(np.interp(self.stop_at, *SIGN_PAST))) if self.unmapped else before
+    self.known_from = max(self.known_from, self.stop_at)
+    on = self._roll_on(w)
+    if on is not None:
+      far, share = eased(w.v)
+      return min(max(share * far / max(on - SIGN_LAG * w.v, 0.3), LAST_METERS if on < 0.15 else ROLL_ON_LEAST), HARDEST)
     even = w.v ** 2 / (2 * max(self.stop_at - before, 0.5))
     if at_line:
       far, share = eased(w.v)
@@ -1123,6 +1158,11 @@ class Approach:
         or (float(self._curve_speeds(w).min()) < w.v + CURVE_MARGIN and at > 10.0)):
       self.waits = None
       return None
+    if self.stands_at is not None and self.stands_at >= 0.0 and w.v <= ROLL_ON_BELOW:
+      least = -max(self.last, ROLL_ON_LEAST)
+      least = float(least + np.interp(w.a_model, ROLL_ON_MODEL, (1.0, 0.0)) * min(w.a_model - least, 0.0))
+      self.waits = min(least, (w.a_model if self.waits is None else self.waits) + WAIT_JERK * self.dt)
+      return self.waits
     even = w.v ** 2 / (2 * max(at - max(SIGN_LAG * w.v, min(SIGN_BEFORE, SIGN_BEFORE_SHARE * at)), 0.5))
     if self._planned(w)[0] > WAIT_NEED * even:
       self.waits = None
@@ -1194,6 +1234,7 @@ class PlannerApproach:
     self.driven = 0.0                 # m since the map's last message
     self.map: tuple[tuple[Line, ...], tuple[Bend, ...], float, float] = NO_MAP
     self.lights = SeenLights()
+    self.line = SeenLine()
     self.braking = SourcesBraking(dt, late=not ours or has_camera_objects(CP))
     self.weather = Slippery(dt)       # wipers on and near freezing
     self.gripped = 0.0                # s in a row that the car slows down with PROVEN
@@ -1226,6 +1267,10 @@ class PlannerApproach:
   def stops(self) -> tuple[float, ...]:
     return self.rule.stops if self.rule is not None else ()
 
+  @property
+  def stands(self) -> float | None:
+    return self.rule.stands if self.rule is not None else None
+
   def _failed(self) -> None:
     cloudlog.exception("the approach rule failed, and is off for this drive")
     self.rule = None
@@ -1255,6 +1300,7 @@ class PlannerApproach:
       # both a frame apart at most: this very sign, and nothing else of the map
       self.map = (tuple(line for line in self.map[0] if line.sure and abs(line.distance - self.driven - at) < SIGN_SAME), *NO_MAP[1:])
     self.lights.update(sm, v, self.dt)
+    self.line.update(sm, v, self.dt)
     lines, bends, reach, limit = self.map
     d = self.driven
     return (tuple(self._seen(replace(line, distance=line.distance - d)) for line in lines),
@@ -1296,7 +1342,7 @@ class PlannerApproach:
       hint=model.leadsV3[0].prob if len(model.leadsV3) else 0.0, follow=follow,
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
       turn=turn, lines=lines, bends=bends, reach=reach, limit=limit, firm=min(stopping.firm, gentle), spare=stopping.spare,
-      slippery=slippery, green=self.lights.clear, red=self.lights.stops)
+      slippery=slippery, green=self.lights.clear, red=self.lights.stops, farther=self.line.farther)
 
   def floor(self, sm, v_set: float, follow: float, a_model: float, eased: bool) -> float:
     """The model's request, raised on clear road. Comes first in a frame.

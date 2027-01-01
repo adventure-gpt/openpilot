@@ -537,6 +537,18 @@ class TestSeenStops(OpenpilotTestCase):
       drive.run(20.0, there, planned=0.0)
       self.assertEqual(drive.source.hold, stops, (seconds, drive.x))
 
+  def test_stands_where_the_camera_shows_room(self):
+    """0000003d 6:21: approach.py stood farther on, but this one had begun first"""
+    ends = []
+    for more in (None, 0.8, 5.0):
+      drive = Told(9.0)
+      while drive.v > 0.0 and drive.x < 60.0:
+        drive.source.stands = None if more is None else max(40.0 + more - drive.x, 0.0)
+        drive.run(DT_MDL, (40.0, {"onMap": True, "kind": "stopSign"}))
+      ends.append(drive.x)
+    self.assertAlmostEqual(ends[1] - ends[0], 0.8, delta=0.4)
+    self.assertLess(ends[2] - ends[0], 1.2 + 0.4)
+
   def test_gas_behind_a_car_is_not_for_the_sign(self):
     """Second in the row: he sets off with the car ahead, and has yet to stop at the line himself"""
     drive, there = Told(0.0), (14.0, {"onMap": True, "kind": "stopSign"})
