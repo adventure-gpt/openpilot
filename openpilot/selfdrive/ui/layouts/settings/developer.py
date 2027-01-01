@@ -39,6 +39,11 @@ DESCRIPTIONS = {
     "WhiskersPilot is engaged. The brake ends it at once. It needs an empty place with 20 m clear to every side. Until both sides are done or you turn " +
     "this off, angle steering does nothing else. Changing this restarts WhiskersPilot if the car is on."
   ),
+  'parked_test': tr_noop(
+    "TEST VERSION. THE WHEEL TURNS BY ITSELF, all the way left, then all the way right, while the car stands. Car running, in Park, parking brake on, " +
+    "doors closed, seat belt on, wheel straight, foot on the brake, hands off: after five seconds it goes, for about 45 seconds. Touch the wheel, let go of " +
+    "the brake or press Cancel to end it. Every run needs this switch again. Changing this restarts WhiskersPilot if the car is on."
+  ),
 }
 
 
@@ -97,6 +102,14 @@ class DeveloperLayout(Widget):
       enabled=lambda: not ui_state.engaged,
     )
 
+    self._parked_test_toggle = toggle_item(
+      lambda: tr("SPAS Parked Lock Test"),
+      description=lambda: tr(DESCRIPTIONS["parked_test"]),
+      initial_state=self._params.get_bool("WhiskersSpasParkedTest"),
+      callback=self._on_parked_test,
+      enabled=lambda: not ui_state.engaged,
+    )
+
     self._lat_maneuver_toggle = toggle_item(
       lambda: tr("Lateral Maneuver Mode"),
       description="",
@@ -126,6 +139,7 @@ class DeveloperLayout(Widget):
       self._ssh_keys,
       self._joystick_toggle,
       self._brake_test_toggle,
+      self._parked_test_toggle,
       self._sweep_test_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
@@ -181,6 +195,7 @@ class DeveloperLayout(Widget):
       ("SshEnabled", self._ssh_toggle),
       ("JoystickDebugMode", self._joystick_toggle),
       ("WhiskersBrakeTest", self._brake_test_toggle),
+      ("WhiskersSpasParkedTest", self._parked_test_toggle),
       ("WhiskersSpasSweepTest", self._sweep_test_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
@@ -200,8 +215,18 @@ class DeveloperLayout(Widget):
   def _on_enable_ssh(self, state: bool):
     self._params.put_bool("SshEnabled", state, block=True)
 
+  def _on_parked_test(self, state: bool):
+    self._params.put_bool("WhiskersSpasParkedTest", state, block=True)
+    if state:
+      self._params.put_bool("WhiskersSpasSweepTest", False, block=True)
+      self._sweep_test_toggle.action_item.set_state(False)
+    self._params.put_bool("OnroadCycleRequested", True, block=True)  # card reads it when it starts
+
   def _on_sweep_test(self, state: bool):
     self._params.put_bool("WhiskersSpasSweepTest", state, block=True)
+    if state:
+      self._params.put_bool("WhiskersSpasParkedTest", False, block=True)
+      self._parked_test_toggle.action_item.set_state(False)
     self._params.put_bool("OnroadCycleRequested", True, block=True)  # card reads it when it starts
 
   def _brake_test_missing(self) -> str | None:

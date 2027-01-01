@@ -22,7 +22,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import brake_pause, camera_objects, radar_setting, spas_steering, spas_sweep_test, steering_torque
+from openpilot.whiskers import brake_pause, camera_objects, radar_setting, spas_parked_test, spas_steering, spas_sweep_test, steering_torque
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.limit_press import LimitPress
@@ -134,8 +134,11 @@ class Car:
     steering_torque.allow(self.CP, self.params)  # WhiskersPilot
     brake_pause.allow(self.CP)  # WhiskersPilot: only in the simulator
     self.can_now: list = []
-    self.sweep = spas_sweep_test.create(self.CP, self.params)  # WhiskersPilot, TEST VERSION ONLY: None unless it is switched on
-    self.spas = self.sweep or spas_steering.create(self.CP, self.params)  # WhiskersPilot
+    # WhiskersPilot, TEST VERSION ONLY: None unless one is switched on. The parked test comes first, and gives way to the usual angle steering after it
+    self.parked = spas_parked_test.create(self.CP, self.params)
+    self.sweep = spas_sweep_test.create(self.CP, self.params) if self.parked is None else None
+    self.spas_usual = spas_steering.create(self.CP, self.params) if self.sweep is None else None
+    self.spas = self.parked or self.sweep or self.spas_usual  # WhiskersPilot
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
@@ -201,6 +204,8 @@ class Car:
     RD: structs.RadarDataT | None = self.RI.update(can_list)
 
     self.sm.update(0)
+    if self.parked is not None and self.parked.over and str(CS.gearShifter) != "park":  # WhiskersPilot
+      self.parked, self.spas = None, self.spas_usual
     if self.spas is not None:  # WhiskersPilot
       self.can_now = [m for _, msgs in can_list for m in msgs]
       if self.spas.take_over:
@@ -269,8 +274,10 @@ class Car:
       whiskers_send.whiskersCarState.setSpeedByLimit = self.v_cruise_helper.limit_press.by_itself
       whiskers_send.whiskersCarState.angleSteeringDropped = self.spas is not None and self.spas.dropped
       whiskers_send.whiskersCarState.steersByAngle = self.spas is not None and self.spas.by_angle
-      if self.sweep is not None:
-        whiskers_send.whiskersCarState.sweepTitle, whiskers_send.whiskersCarState.sweepText = self.sweep.text
+      test = self.parked or self.sweep
+      if test is not None:
+        whiskers_send.whiskersCarState.sweepTitle, whiskers_send.whiskersCarState.sweepText = test.text
+        whiskers_send.whiskersCarState.sweepUrgent = self.parked is not None and self.parked.urgent
       self.pm.send('whiskersCarState', whiskers_send)
 
     if RD is not None:
