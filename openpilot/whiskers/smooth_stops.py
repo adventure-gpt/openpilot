@@ -19,6 +19,8 @@ Written for this fork. Never tried in a car. See docs/whiskerspilot/SMOOTH-STOPS
 """
 from __future__ import annotations
 
+from collections import deque
+
 import numpy as np
 
 from openpilot.common.realtime import DT_CTRL
@@ -26,6 +28,13 @@ from openpilot.common.realtime import DT_CTRL
 V_SOFT = 2.0            # m/s, below this the last part of a stop begins
 CAP_BP = [0.0, 0.5, V_SOFT]
 CAP_V = [0.4, 0.5, 2.0]  # m/s^2 of braking allowed at these speeds
+# At walking pace the engine pushes at idle: the car slows by 0 to 0.5 less than asked, more at one stop than at another (23 stops, 2026-12-29 to 31).
+# The last half meter took up to 2.8 s at under 1 mph, and at 00000042 0:44 it gained speed with the brakes on. So while it slows by less than LAZY it gets
+# more, little by little, and never more than the request
+LAZY = 0.2              # m/s^2
+LAZY_SEEN = 0.2         # s
+LAZY_BUILD = 1.0        # m/s^3
+LAZY_MOST = 0.5         # m/s^2
 BRAKES_LATE = 0.35      # s until the car does what was asked. So the letting off goes by the speed it will have then, or it always comes that much too late:
 # 0000003d 6:24, 2026-12-31, asked for 0.5 at 0.5 m/s and the car still slowed down with 1.1
 STOPPED = 0.05          # m/s
@@ -77,6 +86,8 @@ class SmoothStops:
     self.out: float | None = None  # the last request; None: nothing to be smooth against yet
     self.extra_speed = self.extra = self.soft_time = 0.0  # what the softening has cost, m/s and m
     self.enough = False  # lets off no further in this stop
+    self.speeds: deque[float] = deque(maxlen=round(LAZY_SEEN / self.dt) + 1)
+    self.more = 0.0     # m/s^2 of braking allowed on top, as the car hardly slows down
     self.off = False    # for the rest of this stop
     self.urgent = False  # the same, for the limo stop
     self.held = False   # it has come to a stop
@@ -94,6 +105,15 @@ class SmoothStops:
   def _new_stop(self) -> None:
     self.extra_speed = self.extra = self.soft_time = 0.0
     self.enough = self.off = self.urgent = self.held = False
+    self.more = 0.0
+
+  def _see_lazy(self, v_ego: float) -> None:
+    """Whether the car slows down as it should in the last half meter"""
+    self.speeds.append(v_ego)
+    if v_ego > ROLL_FROM:
+      self.more = 0.0
+    elif v_ego > STANDS and len(self.speeds) == self.speeds.maxlen and self.speeds[0] - v_ego < LAZY * LAZY_SEEN:
+      self.more = min(self.more + LAZY_BUILD * self.dt, LAZY_MOST)
 
   def _halts(self, v_ego: float, stopping: bool, planned: float, lead_goes: bool) -> bool:
     """Whether the car is coming to rest, over a flicker of the plan"""
@@ -117,10 +137,9 @@ class SmoothStops:
                 v_ego > self.slowest + ROLL_GAINS or uphill
     return not self.told
 
-  @staticmethod
-  def _cap(v_ego: float, last: float) -> float:
+  def _cap(self, v_ego: float, last: float) -> float:
     """The braking allowed now, m/s^2: that of the speed when the brakes have followed. last: the braking asked for until then, negative"""
-    return float(np.interp(v_ego + min(last, 0.0) * BRAKES_LATE, CAP_BP, CAP_V))
+    return float(np.interp(v_ego + min(last, 0.0) * BRAKES_LATE, CAP_BP, CAP_V)) + self.more
 
   def _softened(self, v_ego: float, wanted: float, last: float) -> float:
     """The braking to ask for in the last meters, never more braking than wanted and never more than the budget allows"""
@@ -149,6 +168,7 @@ class SmoothStops:
     elif v_ego > 1.0:
       self.held = False
 
+    self._see_lazy(v_ego)
     last = wanted if self.out is None else self.out
     # LongControl brakes harder and harder while it is to stop, and is at HARD after 1.5 s: that says nothing about the road
     ramps = self.limo and stopping and last > -HARD
@@ -169,7 +189,7 @@ class SmoothStops:
     elif self.rolls_in or (self.halting and not self.held and not self.urgent and self.told_for < TOLD_SOFT):
       # its own limits, or the budget below runs out on the last centimeters and ends them with full braking
       # Where the plan wants more braking than that but no stop yet, downhill, it gets it
-      light = max(float(np.interp(v_ego, CAP_BP, CAP_V)), 0.0 if stopping else -planned)
+      light = max(float(np.interp(v_ego, CAP_BP, CAP_V)) + self.more, 0.0 if stopping else -planned)
       out = min(max(wanted, -light, last - BUILD * self.dt), last + RELEASE_BACK * self.dt)
     elif self.held:
       # standing: the brakes may build to what holds the car. Rolling is not held, so nothing is taken away then

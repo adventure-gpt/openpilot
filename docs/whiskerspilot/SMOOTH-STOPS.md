@@ -10,11 +10,13 @@ Settings, Whiskers, Driving, **Smoother Stops**. On by default since 2026-12-24.
 openpilot holds about the same braking until the car stands, so the body dips and settles. In public logs of this car, openpilot's stops end at
 a median of 0.6 m/s² of braking, and one in ten at 0.8 or more.
 
-With the setting on, three things change in the request that goes to the car (`openpilot/whiskers/smooth_stops.py`, run by controlsd):
+With the setting on, these things change in the request that goes to the car (`openpilot/whiskers/smooth_stops.py`, run by controlsd):
 
 - **Below 2 m/s (4.5 mph)** the braking is let off toward 0.4 m/s² as the car comes to a stop.
   Since 2026-12-31 it goes by the speed the car will have 0.35 s later, because the brakes follow that late: 0.15 s of delay and a lag of 0.35 s, fitted to 17 stops of seven
   recorded drives (rms 0.17 m/s²; 0.29 without lateness). At 0000003d 6:24 it asked for 0.5 at 1 mph and the car still slowed down with 1.1.
+- **No crawl at the end.** At walking pace the engine pushes at idle, by 0 to 0.5 m/s², more at one stop than at another. So the last half meter took up to 2.8 s at under 1 mph (drives
+  21, 3f, 40, 42). While the car slows by less than 0.2 m/s² there, it gets more braking, by 1 m/s³, 0.5 at most and never more than openpilot asks for. Never driven.
 - **Braking builds gradually** in those last meters, so letting off isn't followed by a second lurch. Once standing, the brakes build up to what
   holds the car.
 - **Starting off** behind a car, the push builds at 2.5 m/s³ at most in Normal and 3.5 in Aggressive mode (1.5 before 2026-12-29, and with Pulling Off on Calm). This never brakes less, it only accelerates a little later.
