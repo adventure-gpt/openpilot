@@ -343,6 +343,17 @@ class Store:
   def pc(self) -> dict:
     return read_json(self.root / "pc.json", {})
 
+  # *** driving or parked ***
+
+  def car_said(self, events: list) -> None:
+    """The device sends its newest ones, again after a restart: each counts once."""
+    with self.lock:
+      known = {(e["at"], e["state"]): e for e in [*self.car(), *events]}
+      write_json(self.root / "car.json", [known[key] for key in sorted(known)][-100:])
+
+  def car(self) -> list:
+    return read_json(self.root / "car.json", [])
+
   # *** room ***
 
   def arriving(self) -> dict:

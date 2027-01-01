@@ -32,6 +32,9 @@ so they can be chained. The device takes what is **on GitHub**; `deploy` says so
 The address of the 3X is in Settings, Network, Advanced. If the router gives it another one, the tool looks for the device by its name. It uses
 the key `.ssh\whiskerspilot_3x` in the Windows user folder. Address and host key are kept in `~/.config/whiskerspilot`, not in git.
 
+**Only in Park.** While the car is driven the 3X refuses SSH and ends what is connected: [DRIVE-GUARD.md](DRIVE-GUARD.md). "Connection refused" or
+a connection that drops can mean that somebody set off. `drive_state.py` says so without asking the 3X.
+
 ## What a deploy does
 
 1. It copies the installed version to `/data/whiskers_dev/next`, brings that to the new commit, and builds what changed, driving models

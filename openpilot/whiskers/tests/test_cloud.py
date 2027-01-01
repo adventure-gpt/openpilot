@@ -77,6 +77,37 @@ class CloudTest(OpenpilotTestCase):
     names = re.search(r"const KINDS = \{(.*?)\n\};", (server.WEB / "app.js").read_text(encoding="utf-8"), re.DOTALL)
     assert names and set(re.findall(r"(\w+): \[", names[1])) == researchd.MARK_KINDS | drive_extras.KEEP_KINDS
 
+  # *** when the car was set off and parked ***
+
+  def test_drive_notes(self):
+    path = self.server_root.parent / "events.json"
+    notes = cloud.DriveNotes(self.params, path, lambda: self.now)
+    notes.step()  # nothing noted yet
+    assert self.store.car() == []
+    first = [{"state": "driving", "why": "gear drive", "at": 100.0}]
+    path.write_text(json.dumps(first))
+    self.params.put_bool("IsOffroad", False, block=True)  # it goes while the car is driven
+    notes.step()
+    assert self.store.car() == first
+    both = [*first, {"state": "parked", "why": "in Park", "at": 200.0}]
+    path.write_text(json.dumps(both))
+    notes.step()
+    assert self.store.car() == both, "each one counts once"
+
+  def test_drive_notes_wait_for_the_network(self):
+    path = self.server_root.parent / "events.json"
+    path.write_text(json.dumps([{"state": "driving", "why": "", "at": 100.0}]))
+    url = self.params.get("WhiskersCloudUrl")
+    self.params.put("WhiskersCloudUrl", "http://127.0.0.1:1", block=True)
+    notes = cloud.DriveNotes(self.params, path, lambda: self.now)
+    notes.step()
+    self.params.put("WhiskersCloudUrl", url, block=True)
+    notes.step()
+    assert self.store.car() == [], "not again at once"
+    self.now += cloud.RETRY[0]
+    notes.step()
+    assert len(self.store.car()) == 1
+
   # *** what goes, and in which order ***
 
   def test_small_files_of_every_drive_and_nothing_else_changes(self):

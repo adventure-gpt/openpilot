@@ -360,21 +360,38 @@ progress() {
 
 # *** swap, trial and rollback ***
 
-# With the car on, the build ends as soon as the car is no longer idle in Park: it would take processor and memory from driving
+# With the car on, fetching and building end as soon as the car is no longer idle in Park: they would take processor, memory and storage from driving
+end_unless_standing() {  # <process group> <what it does>
+  if ! still 0 "$1"; then
+    sleep 2  # turning the car off ends the messages first
+    if ! parked; then
+      sudo kill -TERM -- "-$1" 2>/dev/null || true
+      wait "$1" || true
+      die "the car didn't stay idle in Park, so the $2 was stopped. The installed version keeps running"
+    fi
+  fi
+}
+
+fetch_while_standing() {  # <ref> <fresh>
+  if parked; then fetch "$@"; return; fi
+  set -m  # a process group of its own, to end all of it
+  ( fetch "$@"; printf 'BRANCH=%q PINNED=%q COMMIT=%q\n' "$BRANCH" "$PINNED" "$COMMIT" > "$DEV/fetched" ) &
+  local job=$! failed=0
+  set +m
+  end_unless_standing "$job" download
+  wait "$job" || failed=1
+  [ "$failed" = 0 ] || exit 1  # it said why
+  # shellcheck disable=SC1091
+  source "$DEV/fetched"
+}
+
 build_while_standing() {  # <fresh>
   if parked; then build "$1"; return; fi
-  set -m  # a process group of its own, to end all of it
+  set -m
   ( trap - ERR; build "$1" ) &
   local job=$!
   set +m
-  if ! still 0 "$job"; then
-    sleep 2  # turning the car off ends the messages first
-    if ! parked; then
-      sudo kill -TERM -- "-$job" 2>/dev/null || true
-      wait "$job" || true
-      die "the car didn't stay idle in Park, so the build was stopped. The installed version keeps running"
-    fi
-  fi
+  end_unless_standing "$job" build
   wait "$job"
 }
 
@@ -584,7 +601,7 @@ deploy() {  # <ref> <fresh> <reset> <keep settings> <erase recordings and maps> 
   standing
   [ "$(df --output=avail -k "$DATA" | tail -n 1)" -gt $(( 5 * 1024 * 1024 )) ] || die "less than 5 GB free"
   wait_for_clock
-  fetch "$1" "$2"
+  fetch_while_standing "$1" "$2"
   build_while_standing "$2" || die "it doesn't build or doesn't load. The installed version keeps running"
   activate "$3" "$4" "$5" "$6"
 }

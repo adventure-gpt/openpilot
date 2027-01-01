@@ -225,7 +225,7 @@ class TestDeploy(Agent):
   def test_idle_in_park(self):
     self.param("IsOffroad").write_text("0")
     second = self.commit("second")
-    self.still(0, 0, 0, 0)  # at the start, during the build, before and right before the swap
+    self.still(0, 0, 0, 0, 0)  # at the start, during the download and the build, before and right before the swap
     self.deploy()
     assert self.runs() == second and self.calls().splitlines()[-2:] == ["systemctl stop comma", "systemctl start comma"]
     self.still(0, 0)
@@ -241,7 +241,7 @@ class TestDeploy(Agent):
     self.param("IsOffroad").write_text("0")
     second = self.runs()
     self.commit("third")
-    self.still(0, 0, 0)  # the last look says no
+    self.still(0, 0, 0, 0)  # the last look says no
     self.deploy(ok=False)
     assert "systemctl stop" not in self.calls() and (self.runs(), self.runs(self.previous)) == (second, self.first), "the way back stays"
     self.still(0)
@@ -252,16 +252,30 @@ class TestDeploy(Agent):
     self.param("IsOffroad").write_text("0")
     self.commit("second")
     (self.root / "bin/unshare").write_text('#!/usr/bin/env bash\nsleep 60\necho built >> "$WHISKERS_ROOT/calls"\n')
-    self.still(0, 1)
+    self.still(0, 0, 1)
     start = time.monotonic()
     self.deploy(ok=False)
     assert time.monotonic() - start < 30 and "built" not in self.calls() and "systemctl stop" not in self.calls()
     assert self.runs() == self.first and "build was stopped" in self.state()
 
+  def test_taken_out_of_park_during_the_download(self):
+    self.param("IsOffroad").write_text("0")
+    self.commit("second")
+    real = shutil.which("git")
+    slow = f'#!/usr/bin/env bash\nif [ "$1" = fetch ]; then sleep 60; echo fetched >> "$WHISKERS_ROOT/calls"; fi\nexec {real} "$@"\n'
+    (self.root / "bin/git").write_text(slow)
+    (self.root / "bin/git").chmod(0o755)
+    self.still(0, 1)
+    start = time.monotonic()
+    self.deploy(ok=False)
+    (self.root / "bin/git").unlink()
+    assert time.monotonic() - start < 30 and "fetched" not in self.calls() and "build\n" not in self.calls()
+    assert self.runs() == self.first and "download was stopped" in self.state()
+
   def test_turned_off_during_the_build(self):
     self.param("IsOffroad").write_text("0")
     second = self.commit("second")
-    self.still(0, 1)  # the messages end, and shortly after the car is off
+    self.still(0, 0, 1)  # the messages end, and shortly after the car is off
     (self.root / "bin/unshare").write_text(f'#!/usr/bin/env bash\necho -n 1 > "{self.param("IsOffroad")}"\nsleep 4\necho build >> "$WHISKERS_ROOT/calls"\n')
     self.deploy()
     assert self.runs() == second

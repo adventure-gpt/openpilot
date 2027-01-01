@@ -462,6 +462,10 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersWifiCheck", Place.SETUP, tr_noop("Skip Wi-Fi Without Internet"), tr_noop(
     "Checks once a minute whether the Wi-Fi reaches the internet, by asking Google or Cloudflare for an empty page. If it needs a sign-in first or has " +
     "no internet, navigation and the cloud use cellular until it works, and the screen says when a sign-in is needed."), default=True),
+  Feature("WhiskersDriveGuard", Place.SETUP, tr_noop("No Access While Driving"), tr_noop(
+    "Out of Park, turns off SSH and ADB and ends everything that came in through them, so that no copy or script can slow down driving. In Park, " +
+    "or with the car off, both work as set. With Your Own Cloud, your server hears when you set off and when you park."),
+    default=True),
   Feature("WhiskersHealthPage", Place.SETUP, tr_noop("Health Page"), tr_noop(
     "One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy."), default=True),
 )

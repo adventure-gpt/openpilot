@@ -14,8 +14,9 @@ from openpilot.whiskers import features
 from openpilot.whiskers.features import BY_PARAM, FEATURES, Feature, Place
 
 SWITCH = "WhiskersPhoneSettings"
-# what records or listens to everybody in the car, and what opens this page to more networks: whoever sits in front of the 3X decides
-ON_DEVICE = ("WhiskersVoiceCommands", "WhiskersBookmarkNotes", "WhiskersTailnetPage")
+# what records or listens to everybody in the car, what opens this page to more networks, and what keeps others out of the 3X while it drives:
+# whoever sits in front of it decides
+ON_DEVICE = ("WhiskersVoiceCommands", "WhiskersBookmarkNotes", "WhiskersTailnetPage", "WhiskersDriveGuard")
 PATH = "/api/settings"
 TABS = {Place.DRIVING: "Driving", Place.ALERTS: "Alerts", Place.SCREEN: "Screen", Place.NAVIGATION: "Navigation", Place.DRIVES: "Drives",
         Place.SETUP: "Setup"}

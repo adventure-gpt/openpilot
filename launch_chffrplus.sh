@@ -83,6 +83,7 @@ function launch {
     # after agnos_init, the AGNOS updater needs NetworkManager. systemd-cat: errors go to the journal
     until setsid -w systemd-cat -t networkd python3 "$DIR/openpilot/system/networkd.py" < /dev/null; do sleep 1; done &
     "$DIR/openpilot/whiskers/start_tailscale.sh" < /dev/null &> /dev/null &  # WhiskersPilot: only if the operator put one on this device
+    "$DIR/openpilot/whiskers/drive_guard.sh" < /dev/null &> /dev/null &  # WhiskersPilot: out of Park, no SSH or ADB
   fi
 
   # write tmux scrollback to a file

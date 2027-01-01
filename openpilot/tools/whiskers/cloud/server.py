@@ -456,6 +456,14 @@ class Handler(BaseHTTPRequestHandler):
       except (ValueError, TypeError, AttributeError) as e:
         raise Refused(400, "not a status") from e
       return self.json({})
+    if method == "POST" and path == "drive":
+      try:
+        store.car_said([{"state": e["state"], "why": str(e.get("why", ""))[:80], "at": float(e["at"])} for e in json.loads(self.body(65536))[-50:]
+                        if e["state"] in ("driving", "parked")])
+      except (ValueError, TypeError, KeyError, AttributeError) as e:
+        raise Refused(400, "not understood") from e
+      store.seen()
+      return self.json({})
     if method == "POST" and path == "settings":
       store.seen()
       return self.json({"version": store.add_settings(self.body(4 * 1024 * 1024))})
@@ -483,6 +491,8 @@ class Handler(BaseHTTPRequestHandler):
   def archive_request(self, method: str, path: str):
     """The PC may read the kept drives and the backups, and say what it has."""
     store, parts = self.app.store, path.strip("/").split("/")
+    if method == "GET" and path == "/api/archive/car":
+      return self.json({"events": store.car()})
     if method == "GET" and path == "/api/archive/index":
       return self.json({"drives": store.archive(), "backups": [[p.name, p.stat().st_size] for p in store.backups()]})
     if method == "POST" and path == "/api/archive/saved":
