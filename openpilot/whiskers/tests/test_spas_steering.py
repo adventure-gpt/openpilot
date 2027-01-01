@@ -1337,7 +1337,7 @@ class TestReturns(OpenpilotTestCase):
       car.run(61)
       assert car.spas.drops == 0 and car.spas.status == "ready"
 
-  def test_one_short_fault_then_only_below_28(self):
+  def test_one_short_fault_then_only_below_30(self):
     """As on 0000004a at 196.80 and 0000004c at 162.72: lamp and fault for 0.07 s"""
     for fault, lamp in ((0.05, 2), (0.07, 2), (0.07, 0)):
       car = self.drive(v=33 * MPH)
@@ -1349,13 +1349,13 @@ class TestReturns(OpenpilotTestCase):
       assert car.spas.state == "off" and car.happened().count("ask") == 1
       car.cs.vEgo = 33 * MPH
       car.run(60)
-      assert car.spas.state == "off" and car.spas.status == "ready" and car.saved["maxMph"] == 28.0
-      car.cs.vEgo = 27 * MPH
+      assert car.spas.state == "off" and car.spas.status == "ready" and car.saved["maxMph"] == 30.0
+      car.cs.vEgo = 29.5 * MPH
       assert self.until_it_steers(car, 3) is not None
-      car.cs.vEgo = 29 * MPH
+      car.cs.vEgo = 30.7 * MPH
       car.run(5)
       assert car.spas.state == "steer"
-      car.cs.vEgo = 31 * MPH
+      car.cs.vEgo = 32 * MPH
       car.run(2)
       assert car.spas.state == "off" and car.happened()[-1] == "handedOver"
 
