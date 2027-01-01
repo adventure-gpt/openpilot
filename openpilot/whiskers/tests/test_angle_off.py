@@ -5,7 +5,7 @@ from openpilot.cereal import messaging
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.selfdrived.events import AudibleAlert
 from openpilot.whiskers.angle_ended import AngleEnded
-from openpilot.whiskers.angle_off import ALERT_TYPE, WHY, AngleOff, about
+from openpilot.whiskers.angle_off import ALERT_TYPE, PAUSE_FROM, WHY, AngleOff
 
 
 class Screen:
@@ -34,14 +34,19 @@ class TestAngleOff(OpenpilotTestCase):
     screen = Screen()
     assert not any(screen.run(5, "unknown") + screen.run(60, "ready"))
 
-  def test_a_pause_is_quiet_and_says_how_long(self):
+  def test_a_pause_is_quiet_and_promises_no_time(self):
     screen = Screen()
     screen.run(5, "ready")
-    for n in (20, 40):
+    for n in (15, 30):
+      assert not any(screen.run(PAUSE_FROM - 0.1, "waits", n))
       seen = screen.run(15, "waits", n)
-      assert 3.9 < seconds(seen) < 4.1 and seen[0].audible_alert == AudibleAlert.none and f"about {n} seconds" in seen[0].alert_text_2
+      assert 3.9 < seconds(seen) < 4.1 and not any(c.isdigit() for c in seen[20].alert_text_2) and seen[20].audible_alert == AudibleAlert.none
       assert not any(screen.run(20, "ready"))
-    assert [about(n) for n in (3, 20, 40, 60, 90, 120)] == ["10 seconds", "20 seconds", "40 seconds", "a minute", "90 seconds", "2 minutes"]
+
+  def test_a_short_pause_says_nothing(self):
+    screen = Screen()
+    for _ in range(5):
+      assert not any(screen.run(1.5, "waits", 1) + screen.run(5, "ready"))
 
   def test_off_comes_with_a_chime_once(self):
     for state, text in WHY.items():
@@ -59,7 +64,7 @@ class TestAngleOff(OpenpilotTestCase):
 
   def test_a_pause_that_is_old_is_not_said(self):
     screen = Screen()
-    screen.run(12, "waits", 60, engaged=False)
+    screen.run(14, "waits", 30, engaged=False)
     assert not any(screen.run(20, "waits", 48))
 
   def test_not_for_now_when_it_is_off(self):

@@ -244,7 +244,7 @@ class SonataCar:
     self.requests: deque[float] = deque([0.0] * round(BRAKE_DELAY * 100), maxlen=round(BRAKE_DELAY * 100))
     self.accel_request = self.accel_limited = self.torque = 0.0
     self.spas_state = 1
-    # whether the power steering takes angles: "no", as on every try while driving so far, "yes" while it hears 0 km/h, or "drops" it after 3 s, twice,
+    # whether the power steering takes angles: "no", as on every try while driving so far, "yes" while it hears 0 km/h, or "drops" it after 3 s each time,
     # or "fails" in the middle of a turn, with the wheel at 30 degrees, and takes none after that. Or it "faults" after 3 s, once: no torque for 0.05 s
     # either, as on 2027-01-01 (0000004a). "failfault": as "fails", with the lamp, and with that fault 0.01 s later
     # "returns": it lets go after 3 s, once, without a fault. "stays": the same with the lamp and a fault of 1.5 s

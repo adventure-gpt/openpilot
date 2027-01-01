@@ -12,8 +12,9 @@ from openpilot.selfdrive.selfdrived.events import Alert, AlertSize, AlertStatus,
 ALERT_TYPE = "whiskersAngleOff/warning"
 PAUSE_TYPE = "whiskersAnglePaused/warning"
 PAUSE_SECONDS = 4.0
+PAUSE_FROM = 3.0         # s: a shorter pause is over before anybody has read it. The driving screen shows it all the same, and why
 OFF_SECONDS = 6.0        # on the screen
-STARTS_WITHIN = 10.0     # s: a pause that wasn't shown by then isn't news any more
+STARTS_WITHIN = 13.0     # s: a pause that wasn't shown by then isn't news any more
 
 WHY = {
   "offFault": "Power steering fault: angle steering is off for this drive",
@@ -23,18 +24,15 @@ WHY = {
 }
 
 
-def about(seconds: int) -> str:
-  return f"{max(10, round(seconds / 10) * 10)} seconds" if seconds < 55 else "a minute" if seconds < 75 else "2 minutes" if seconds > 105 else "90 seconds"
-
-
 def off_alert(why: str) -> Alert:
   alert = Alert("Steer Tight Turns", WHY[why], AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, VisualAlert.none, AudibleAlert.prompt, .2)
   alert.alert_type = ALERT_TYPE
   return alert
 
 
-def pause_alert(seconds: int) -> Alert:
-  alert = Alert("Steer Tight Turns for Now", f"Angle steering tries again in about {about(seconds)}", AlertStatus.normal, AlertSize.small, Priority.LOWER,
+def pause_alert() -> Alert:
+  """How long it takes nobody knows: after the wait it also depends on the road. So no time is promised"""
+  alert = Alert("Steer Tight Turns for Now", "Angle steering keeps trying", AlertStatus.normal, AlertSize.small, Priority.LOWER,
                 VisualAlert.none, AudibleAlert.none, .2)
   alert.alert_type = PAUSE_TYPE
   return alert
@@ -43,7 +41,7 @@ def pause_alert(seconds: int) -> Alert:
 class AngleOff:
   def __init__(self):
     self.was = "unknown"
-    self.pause: Alert | None = None
+    self.pause = pause_alert()
     self.since_pause = 0.0   # s
     self.pause_shown = self.off_shown = 0.0  # s
 
@@ -53,13 +51,13 @@ class AngleOff:
       return None
     now = str(car.angleSteering)
     if now == "waits" and self.was != "waits":
-      self.pause, self.since_pause, self.pause_shown = pause_alert(car.angleSteeringAgainIn), 0.0, 0.0
+      self.since_pause = self.pause_shown = 0.0
     self.was = now
     self.since_pause += DT_CTRL
     if now in WHY:
       self.off_shown += DT_CTRL * (shown == ALERT_TYPE)
       return off_alert(now) if engaged and self.off_shown < OFF_SECONDS else None
     self.pause_shown += DT_CTRL * (shown == PAUSE_TYPE)
-    if now != "waits" or not engaged or self.pause_shown >= PAUSE_SECONDS or self.since_pause > STARTS_WITHIN:
+    if now != "waits" or not engaged or self.pause_shown >= PAUSE_SECONDS or not PAUSE_FROM <= self.since_pause <= STARTS_WITHIN:
       return None
     return self.pause

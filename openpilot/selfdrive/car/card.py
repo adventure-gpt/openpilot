@@ -274,6 +274,7 @@ class Car:
       if self.spas is not None:
         whiskers_send.whiskersCarState.angleSteering = self.spas.status
         whiskers_send.whiskersCarState.angleSteeringAgainIn = self.spas.again_in_seconds
+        whiskers_send.whiskersCarState.angleSteeringWhy = self.spas.why
       whiskers_send.whiskersCarState.wheelStraightens = self.straighten is not None and self.straighten.turns
       whiskers_send.whiskersCarState.steersByTorque, self.torque_taken = self.torque_taken, False
       self.pm.send('whiskersCarState', whiskers_send)

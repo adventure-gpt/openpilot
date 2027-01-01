@@ -80,7 +80,7 @@ def messages(data: dict):
   state.dashSpeedLimit = data["limit"] * MPH
   state.setSpeedOffer = data.get("offer", 0) * 1.6
   state.setSpeedByLimit = data.get("by_limit", False)
-  state.angleSteering = data.get("angle", "ready")
+  state.angleSteering, state.angleSteeringWhy, state.angleSteeringAgainIn = data.get("angle", "ready"), data.get("why", "none"), data.get("again_in", 0)
   yield 'whiskersCarState', m
 
   m = messaging.new_message('whiskersMapInfo', valid=True)
@@ -94,13 +94,14 @@ def check_car_info(params, view, shot, selfdrive) -> None:
   from msgq.visionipc import VisionIpcServer
   from openpilot.cereal.visionipc import VisionStreamType
   from openpilot.selfdrive.navigation import destinations
-  from openpilot.selfdrive.ui.whiskers.overlays import Overlays, Zones
+  from openpilot.selfdrive.ui.whiskers.overlays import Overlays, Zones, angle_steering
 
   camera = VisionIpcServer("camerad")
   camera.create_buffers(VisionStreamType.VISION_STREAM_NARROW_ROAD, 4, WIDTH, HEIGHT)
   camera.start_listener()
   pm = messaging.PubMaster(SERVICES)
   frame = 0
+  angle_steering.LASTS = 0  # a picture takes only a few frames
 
   def picture(name: str, data: dict, image: bytes = BRIGHT, alert: str = "") -> np.ndarray:
     state = messaging.new_message('selfdriveState', valid=True)
@@ -148,7 +149,11 @@ def check_car_info(params, view, shot, selfdrive) -> None:
   picture("car_info_long", long, DARK)
   picture("car_info_rain", EVERYTHING, DARK, "Rain: Leave More Room")
   picture("car_info_ice", EVERYTHING, BRIGHT, "Ice Possible")
-  picture("car_info_angle_paused", EVERYTHING | {"angle": "waits"}, BRIGHT, "Steer Tight Turns for Now")
+  picture("car_info_angle_paused", EVERYTHING | {"angle": "waits", "why": "retries", "again_in": 12}, BRIGHT, "Steer Tight Turns for Now")
+  picture("car_info_angle_retries", EVERYTHING | {"angle": "waits", "why": "retries"})
+  picture("car_info_angle_bend", EVERYTHING | {"angle": "waits", "why": "bend"}, DARK)
+  picture("car_info_angle_hand", EVERYTHING | {"why": "hand"}, DARK)
+  picture("car_info_angle_speed", EVERYTHING | {"why": "speed"})
   picture("car_info_angle_off", EVERYTHING | {"angle": "offFault"}, DARK)
   units(True)
   picture("car_info_metric", EVERYTHING)

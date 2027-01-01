@@ -149,9 +149,11 @@ SCENARIOS = {
   "tight_bend": {"road": [(220, 0), (70, 50), (900, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 45.},
   # the driver speeds up from walking pace with the gas: angle steering begins while the foot is on it (0.1 s after engaging), and has the bend later on
   "gas_start": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 4., "lead": None, "lead_gap": 0., "seconds": 45., "gas": (0.0, 5.0)},
-  # and one at 35 mph
-  "fast_bend": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 15.6, "lead": None, "lead_gap": 0., "seconds": 45.},
-  # straight and two easy bends at 39 mph, the fastest at which angle steering begins: does the car weave, and does the wheel wobble?
+  # and one at 29 mph, just below where the power steering no longer holds an angle
+  "fast_bend": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 13.1, "lead": None, "lead_gap": 0., "seconds": 45.},
+  # straight and two easy bends at 29 mph, about the fastest at which angle steering begins: does the car weave, and does the wheel wobble?
+  "thirty": {"road": [(300, 0), (130, 230), (170, 0), (130, -230), (900, 0)], "speed": 13.1, "lead": None, "lead_gap": 0., "seconds": 60.},
+  # the same at 39 mph, where torque steers since home35
   "forty": {"road": [(350, 0), (150, 400), (200, 0), (150, -400), (900, 0)], "speed": 17.4, "lead": None, "lead_gap": 0., "seconds": 60.},
   # the driver brakes to a stop, turns the wheel, shifts to Park and lets go of it and of the brake: the wheel turns to the middle by itself
   "park": {"road": STRAIGHT, "speed": 8., "lead": None, "lead_gap": 0., "seconds": 32., "brake": [(6., 14.5)], "park": (14., 200.)},
@@ -479,7 +481,7 @@ def main() -> int:
   p.add_argument("--radar-points", choices=("on", "off", "both"),
                  help="whether the radar reports the objects it sees. If not given: both in turn for the emergencies, and off for the others")
   p.add_argument("--angles", choices=("no", "yes", "drops", "fails", "faults", "failfault", "returns", "stays"), default="no",
-                 help="whether the power steering takes steering by angle, or drops it after 3 s, or in the middle of a turn, or with a short fault, " +
+                 help="whether the power steering takes steering by angle, or drops it after 3 s each time, or in the middle of a turn, or with a short fault, " +
                  "or both, or lets go after 3 s once, or then with a fault that stays")
   p.add_argument("--rate", type=float, default=1.0, help="slow motion for a busy PC, such as 0.4: see model_hz, which should be 20")
   args = p.parse_args()
@@ -574,14 +576,15 @@ def main() -> int:
   if args.angles == "faults":  # angle_ended.py: torque takes over at once, and nobody is frightened
     texts = [text for _, text in result["alerts"]]
     told = told and "Usual Steering Took Over" in texts and not any("TAKE CONTROL" in text.upper() for text in texts)
-  if args.angles in ("returns", "stays"):  # angle_off.py, and steering by angle again after 20 s or not at all
-    told = told and {"returns": "Steer Tight Turns for Now", "stays": "Steer Tight Turns"}[args.angles] in [text for _, text in result["alerts"]]
+  if args.angles in ("returns", "stays"):  # angle_off.py: steering by angle again before there is anything to say, or not at all
+    texts = [text for _, text in result["alerts"]]
+    told = told and ("Steer Tight Turns" in texts if args.angles == "stays" else "Steer Tight Turns for Now" not in texts)
   by_angle = panda.get("steered_by_angle_s", 0.0)
-  as_expected = {"no": by_angle == 0.0, "drops": 2.0 < by_angle < 10.0, "fails": by_angle > 3.0, "failfault": by_angle > 3.0, "faults": 2.0 < by_angle < 10.0,
+  as_expected = {"no": by_angle == 0.0, "drops": by_angle > 0.5 * end.get("seconds", 0.0), "fails": by_angle > 3.0, "failfault": by_angle > 3.0, "faults": by_angle > 12.0,
                  "returns": by_angle > 12.0, "stays": 2.0 < by_angle < 5.0,
                  "yes": by_angle > 0.6 * end.get("seconds", 0.0)}[args.angles]
-  if args.angles == "yes" and name == "ramp":  # onto a highway: by angle up to 43 mph, by torque after that
-    as_expected = 5.0 < by_angle < end.get("seconds", 0.0) - 8.0
+  if args.angles == "yes" and name == "ramp":  # onto a highway: by angle up to 31 mph, by torque after that
+    as_expected = 3.0 < by_angle < end.get("seconds", 0.0) - 8.0
   if name == "park" and args.angles == "yes":  # before the brake, and the wheel after it
     as_expected = by_angle > 5.0
   if name == "gas_start" and args.angles == "yes":  # 5 s of it with the gas

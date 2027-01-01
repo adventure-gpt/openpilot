@@ -103,7 +103,16 @@ struct WhiskersCarState @0xda96579883444c35 {
   wheelStraightens @15 :Bool;    # the parked car turns its wheel to the middle by itself, straighten_wheel.py
   steersByTorque @16 :Bool;      # the power steering says that it takes the usual torque, or did since the last message. Only with angle steering
   angleSteering @17 :AngleSteering;  # whether the driver can count on it in a tight turn, spas_steering.py
-  angleSteeringAgainIn @18 :UInt16;  # s, while it waits
+  angleSteeringAgainIn @18 :UInt16;  # s until it is asked again, while it waits. 0: as soon as the road allows it
+  angleSteeringWhy @19 :NoAngle;  # why it doesn't steer by angle now, for the driving screen
+
+  enum NoAngle {
+    none @0;                     # it does, or openpilot doesn't steer at all, or it is off for the drive
+    retries @1;                  # the power steering has let go, and is asked again at once or after angleSteeringAgainIn
+    bend @2;                     # it begins on a straight road only
+    hand @3;                     # the driver's hand is on the wheel, or was a moment ago
+    speed @4;                    # faster than the power steering holds an angle
+  }
 
   enum AngleSteering {
     unknown @0;                  # switched off, or a car without it
