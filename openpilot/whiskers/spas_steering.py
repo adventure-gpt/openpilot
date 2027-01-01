@@ -89,12 +89,12 @@ If there is one all the same it waits for 10 s, and above 25 mph it isn't asked 
 for a second while the car moves: in 78 recorded drives none did. If a hand comes with the letting go, it was the hand, which pauses it as always.
 WhiskersSpasReturns (on by default): without it the second time ends it for the drive. The driving screen shows why it doesn't steer by angle: see_why().
 
-WhiskersSpasSpeedOne (off by default) is a question to the power steering: does its check look for exactly 0 km/h? An older Hyundai fork said 1, and steered
-by angle at up to 41 mph. So on straight road at 28 to 34 mph it is steered by angle for 7 s, with 1 km/h in panda's answers once it steers. It begins at 0 as
-always: nobody has seen it begin at more, but it went on for 15 s at a true 1 to 6 km/h (00000036). If it says no, that is its usual fault after 5.01 s,
-here where nothing has to be steered. After one fault it is never tried again, and after three times without one the question is answered: speedOne in
-WhiskersSpasResult. Nothing else uses 1 km/h. The clock has to be far from where the real speed is read, as that might begin the 5 s anew: on 0000004a there was
-no fault in 39 s at 29 mph, for most of them with the clock there. Why isn't known, so one time without a fault proves nothing.
+WhiskersSpasSpeedOne (off by default) is a question to the power steering: does 1 km/h instead of 0 keep its fault after 5 s away, or the real speed every 9th
+or 19th time? speed_steps.py has the steps. An older Hyundai fork said 1, and steered by angle at up to 41 mph. So on straight road at 28 to 34 mph it is
+steered by angle for 12 s, with 1 km/h in panda's answers once it steers. It begins at 0 as always: nobody has seen it begin at more, but it went on for 15 s at
+a true 1 to 6 km/h (00000036). If it says no, that is its usual fault after 5.01 s, here where nothing has to be steered. After one fault it is never tried
+again. Nothing else uses 1 km/h or leaves answers out. The result is speedOne in WhiskersSpasResult. The clock has to be far from where the real speed is read
+anyway: on 0000004a there was no fault in 39 s at 29 mph, for most of them with the clock there. Why isn't known, so one time without a fault proves nothing.
 
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
@@ -113,6 +113,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers.answer_wait import AnswerWait
 from openpilot.whiskers.path_load import path_load
 from openpilot.whiskers.speed_clock import SpeedClock
+from openpilot.whiskers.speed_steps import SpeedSteps
 from openpilot.whiskers.wobble import Wobble
 
 ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "WhiskersSpasResult"
@@ -188,9 +189,11 @@ SHORT_LOAD = 0.8                     # of what torque can do: above CHECKED_FROM
 SHORT_BEGINS, SHORT_ENDS = 1.2, 3.8  # s until the path bends, and until it is easy again. The handshake and the 0 before it take 0.3 s
 TRIAL_FROM, TRIAL_BELOW = 28 * CV.MPH_TO_MS, 34 * CV.MPH_TO_MS  # on the dash: the trial with 1 km/h begins
 TRIAL_SLOWEST = 26.5 * CV.MPH_TO_MS  # and goes on. Below 25.5 there is no check, and no fault would say nothing
-TRIAL_ZEROS = round(7.0 / DT_CTRL)   # its fault comes after 5.01
+TRIAL_ZEROS = round(12.0 / DT_CTRL)  # its fault comes after 5.01
 TRIAL_CLOCK = (3.2, 6.5)             # ms, speed_clock.py: not between these
-TRIALS, TRIALS_HELD = 6, 3           # in a drive, and how often without a fault until the question is answered
+TRIALS = 6                           # in a drive
+GAP_WHEEL, GAP_SLOWEST = 9.0, 25.5 * CV.MPH_TO_MS  # degrees and the wheels' speed. panda leaves no answer out beyond 10 degrees, or below 25 mph
+GAPS_SEEN = 0.8                      # of those expected. With less the trial says nothing
 BETWEEN_TRIALS = round(30.0 / DT_CTRL)
 MOVES = 1.0                          # m/s. At a stop, with the engine switched off and on, the lamp may be on for other reasons
 JUDGE = round(0.15 / DT_CTRL)        # after it has let go: its fault came up to 0.02 s later, a hand on the torque sensor up to 0.08
@@ -206,6 +209,7 @@ STRAIGHT = 0.5                       # m/s^2 sideways
 STRAIGHT_FOR = round(0.5 / DT_CTRL)  # an S-bend is straight for a moment, too
 STRAIGHT_AGAIN = round(0.1 / DT_CTRL)  # the same when it comes back, unless it is careful
 ZERO_MISSING = round(0.03 / DT_CTRL)  # without a 0 from panda: it has to be begun
+GAP_MISSING = round(0.05 / DT_CTRL)  # the same while panda leaves some out on purpose: 0.02 s, and a late step. It would refuse one in between
 FALSE_FIRST = round(0.1 / DT_CTRL)   # it hears 0 km/h for that long before it is asked. Torque still steers. panda: 0.5 s for this and the handshake
 HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doesn't take it
@@ -272,15 +276,15 @@ def create(CP, params):
   last = params.get(RESULT) or {}
   return SpasSteering(CP, lambda result: params.put(RESULT, result), bool(params.get(ONLY_TIGHT, return_default=True)),
                       bool(last.get("againWorks")), last.get("motorRate"), last.get("quickFailed") or 0, bool(params.get(TORQUE_BEGINS, return_default=True)),
-                      bool(params.get(RETURNS, return_default=True)), bool(params.get(SPEED_ONE, return_default=True)), last.get("speedOne"))
+                      bool(params.get(RETURNS, return_default=True)), SpeedSteps(bool(params.get(SPEED_ONE, return_default=True)), last.get("speedOne")))
 
 
 class SpasSteering:
   def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False, motor=None, quick_failed=0, torque_begins=True,
-               returns=True, speed_one=False, one_result=None):
+               returns=True, speeds: SpeedSteps | None = None):
     self.save = save
-    self.speed_one = speed_one
-    self.one_result = {k: int((one_result or {}).get(k) or 0) for k in ("held", "faults", "left")}  # trials with 1 km/h, kept between drives
+    self.one = speeds or SpeedSteps()  # the trials with 1 km/h, kept between drives
+    self.trial_gaps = 0              # the real speeds of this trial that had no answer
     self.trial = False               # this time by angle, or the one that is about to begin, is one
     self.trials, self.trial_wait = 0, 0  # in this drive, and steps until the next one
     self.begins = torque_begins
@@ -349,7 +353,7 @@ class SpasSteering:
     self.fault = 0                   # steps for which the power steering has had a fault, while the car moves
     self.judge = 0                   # steps until it counts that it has let go
     self.judged = (False, False, False)  # a dropout, with a fault, with a hand
-    self.judges_trial = False
+    self.judges_trial: tuple[float, bool] | None = None  # a trial: s, and whether it had its gaps
     self.off_why = ""                # fault, dropouts or refused: off for the rest of the drive
     self.straight = 0                # steps
     self.told_zero = 0               # steps for which it has heard 0 km/h before it is asked
@@ -383,10 +387,12 @@ class SpasSteering:
         self.blocked += src == BLOCKED
       elif address == EMS_366 and src == 0 and len(dat) == 7:
         self.real_speed = bytes(dat)
+        self.trial_gaps += 1
       elif address == EMS_366 and src in (SENT, BLOCKED):
         self.counts["falseSpeeds" if src == SENT else "falseSpeedsBlocked"] += 1
         if src == SENT:
           self.since_zero = self.since_any_zero = 0
+          self.trial_gaps -= 1
       elif address == LKAS11 and src == BLOCKED:
         self.torque_refused = True
         self.counts["torqueRefused"] += 1
@@ -431,7 +437,7 @@ class SpasSteering:
                "wobble": self.wobble.result() if self.wobble else None, "zeroWaits": self.zeros.result() if self.zeros else None,
                "state": self.state, "stat": self.stat, "refused": self.refused, "counts": self.counts, "speeds": speeds, "events": self.events,
                "angleSteering": self.status, "againIn": self.again_in_seconds, "offWhy": self.off_why, "drops": self.drops, "faults": self.faults,
-               "speedOne": self.one_result, "inARow": self.in_a_row, "why": self.why, "without": {why: round(s, 1) for why, s in self.without.items()},
+               "speedOne": self.one.result(), "inARow": self.in_a_row, "why": self.why, "without": {why: round(s, 1) for why, s in self.without.items()},
                "maxMph": 0.0 if self.off_why else round(min(self.take_below, WALKING if self.again_in else math.inf) * CV.MS_TO_MPH, 1)})
 
   def by_speed(self, CS) -> None:
@@ -469,8 +475,8 @@ class SpasSteering:
     if self.state == "steer" and self.quick and self.since_quick < AFTER_QUICK:
       self.quick = False
       self.quick_failed += 1
-    self.note(what, CS, **({"trial": round(self.zeros_heard * DT_CTRL, 2)} if self.trial else {}))
-    self.returning, self.judges_trial = True, self.trial
+    self.note(what, CS, **(self.about_trial if self.trial else {}))
+    self.returning, self.judges_trial = True, (self.zeros_heard * DT_CTRL, self.gaps_seen) if self.trial else None
     if what in ("epsLeft", "epsFault"):  # perhaps a hand or a fault comes with it
       self.judge, self.judged = JUDGE, (what == "epsFault", False)
     else:
@@ -492,8 +498,8 @@ class SpasSteering:
     if self.judge:
       return
     with_fault, hand = self.judged
-    if self.judges_trial and (with_fault or not hand):
-      self.one_result["faults" if with_fault else "left"] += 1
+    if self.judges_trial is not None and (with_fault or not hand):
+      self.one.add("faults" if with_fault else "left", *self.judges_trial)
     if with_fault:
       self.faults += 1
       self.only_slow |= self.checked
@@ -562,10 +568,21 @@ class SpasSteering:
     """Every step: whether the next time by angle is a trial with 1 km/h"""
     self.trial_wait = max(0, self.trial_wait - 1)
     if self.state == "off":
-      answered = self.one_result["faults"] or self.one_result["held"] >= TRIALS_HELD
-      self.trial = self.speed_one and not answered and self.trials < TRIALS and \
+      self.trial = self.one.runs and self.trials < TRIALS and \
                    not self.trial_wait and not self.only_slow and self.clock_clear and TRIAL_FROM < self.shown(CS) < TRIAL_BELOW and \
-                   self.calm_for(AHEAD, STRAIGHT, CS)
+                   self.calm_for(AHEAD, STRAIGHT, CS) and not self.no_gaps(CS)
+
+  def no_gaps(self, CS) -> bool:
+    """This trial needs them, and panda wouldn't leave any out"""
+    return self.one.every > 0 and (abs(CS.steeringAngleDeg) > GAP_WHEEL or CS.vEgoRaw < GAP_SLOWEST)
+
+  @property
+  def about_trial(self) -> dict:
+    return {"trial": round(self.zeros_heard * DT_CTRL, 2), "step": self.one.begun, "every": self.one.every, "gaps": self.trial_gaps}
+
+  @property
+  def gaps_seen(self) -> bool:
+    return self.one.every == 0 or self.trial_gaps >= GAPS_SEEN * self.since / self.one.every
 
   @property
   def clock_clear(self) -> bool:
@@ -575,7 +592,7 @@ class SpasSteering:
   def trial_over(self, CS) -> bool:
     """Also long before a bend: torque has to hold that one"""
     return self.zeros_heard >= TRIAL_ZEROS or self.shown(CS) < TRIAL_SLOWEST or not self.clock_clear or self.wheel_accel > EASY or \
-           not self.calm_for(AHEAD, EASY, CS)
+           not self.calm_for(AHEAD, EASY, CS) or self.no_gaps(CS)
 
   @property
   def take_below(self) -> float:
@@ -697,6 +714,7 @@ class SpasSteering:
           self.soft, self.gap = 0, None
           self.resume = self.returning = False
           self.go("steer")
+          self.trial_gaps = 0
           self.note("steers", CS)
       elif self.asked > ASK_MAX:
         self.said_no(f"refusedAfter{self.answers[self.step][0]}", CS)
@@ -984,8 +1002,9 @@ class SpasSteering:
     used_up = self.heard_enough or (self.zeros_heard > SOON_OVER and self.wheel_accel < EASY and abs(CC.actuators.curvature) * CS.vEgo ** 2 < EASY)
     if self.trial and self.state in ("ask", "steer") and want and self.trial_over(CS):
       held = self.state == "steer" and self.zeros_heard >= TRIAL_ZEROS
-      self.one_result["held"] += held
-      self.note("oneHeld" if held else "trialEnds", CS, trial=round(self.zeros_heard * DT_CTRL, 2))
+      if held and self.gaps_seen:
+        self.one.add("held", self.zeros_heard * DT_CTRL)
+      self.note("trialEnds" if not held else "oneHeld" if self.gaps_seen else "noGaps", CS, **self.about_trial)
       self.go("cancel")
       want = False
     elif self.state in ("ask", "steer") and want and self.checked and not self.trial and used_up:
@@ -1037,7 +1056,7 @@ class SpasSteering:
       self.told_zero = 0
     self.see_why(CS, CC, paused, not no_hand)
     if self.real_speed is not None and self.real_speed[5] and (self.told_zero or self.state in ("ask", "steer")) and \
-       min(self.since_zero, self.since_begun) > ZERO_MISSING:
+       min(self.since_zero, self.since_begun) > (GAP_MISSING if self.trial and self.one.every and self.state == "steer" else ZERO_MISSING):
       self.since_begun = 0
       sends = [false_speed(self.real_speed, self.trial), *sends]
     self.see_wobble(CS)

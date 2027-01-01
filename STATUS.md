@@ -7,14 +7,16 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
-## A test: 1 instead of 0 km/h for the power steering (home40-speed-1), never driven, off by default
+## A test: 1 instead of 0 km/h for the power steering, and the real speed every 9th time (home40-speed-1), never driven, off by default
 
-**Panda change** (opendbc): its answers may say 1 km/h instead of 0, if openpilot's first one does, and only while the power steering steers by angle.
+**Panda change** (opendbc): its answers may say 1 km/h instead of 0, if openpilot's first one does, and only while the power steering steers by angle. With a flag of
+its own, which it only gets for this test, it also leaves out every 9th or 19th of those answers: wheel within 10 degrees of the middle, 25 mph and more.
 
-- The question: does the power steering's check of 5.01 s above 25.5 mph look for exactly 0? An older Hyundai fork said 1 and steered by angle up to 41 mph. Recorded drives can't say.
-- "Test Angle Steering Above 25 mph" (`WhiskersSpasSpeedOne`): on straight road at 28 to 34 mph, by angle for 7 s with 1 km/h. One fault, or three times without one, and it never
-  does it again. `speedOne` in `WhiskersSpasResult` has the answer. All other angle steering goes on with 0, and no limit has changed.
-- It won't help against letting go without a fault: that comes from reading the real speed.
+- The question: does either keep away the power steering's fault after 5.01 s above 25.5 mph? An older Hyundai fork said 1 and steered by angle up to 41 mph. Recorded drives can't say.
+- "Test Angle Steering Above 25 mph" (`WhiskersSpasSpeedOne`): on straight road at 28 to 34 mph, by angle for 12 s. Step 1 is 1 km/h and every 9th one real. If it lets go twice, step 2
+  is 1 km/h and every 19th. If it holds three times, step 3 is 1 km/h alone. The first fault ends all of it for good. The next step begins with the next start of the car.
+- `speedOne` in `WhiskersSpasResult` has the step, N (`every`), what happened and the answer. All other angle steering goes on with 0 and without gaps, and no limit has changed.
+- The flag is in `alternativeExperience`, as Hyundai's safety parameter has no free bit.
 
 ## After drive 00000051 (home38), never driven
 

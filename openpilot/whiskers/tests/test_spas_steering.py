@@ -20,6 +20,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
 from openpilot.whiskers import spas_steering
 from openpilot.whiskers.spas_steering import ON, ONLY_TIGHT, RESULT, SPEED_ONE, TORQUE_BEGINS, SpasSteering, create
+from openpilot.whiskers.speed_steps import SpeedSteps
 
 SONATA = 44036
 OF_PANDA = ("safety_rx_hook", "take_own_sent", "set_timer", "safety_a", "safety_b", "set_controls_allowed")
@@ -41,8 +42,9 @@ class Eps:
   """Takes an angle only while the last speed it heard is 0 km/h, and goes on up to 6, as on 00000036.
   again: whether 3 makes it ready after a cancel, 0 never does. most: m/s above which it takes
   no angle all the same. torque: whether it takes torque after a cancel. strict: one true speed between the false ones ends the handshake ("ask"), or the
-  steering after 0.3 s ("steer")"""
-  def __init__(self, again=True, most=1000.0, never=False, torque=True, strict=""):
+  steering after 0.3 s ("steer"). gaps: whether it goes on when it hears the real speed once, from panda's gaps"""
+  def __init__(self, again=True, most=1000.0, never=False, torque=True, strict="", gaps=True):
+    self.gaps = gaps
     self.stat, self.again, self.most, self.never, self.torque, self.strict = 1, again, most, never, torque, strict
     self.kph = self.steered = 0
 
@@ -85,6 +87,7 @@ class Car:
     self.angle, self.t, self.echo, self.hand, self.torque = 0.0, 0, [], 0.0, 0
     self.false_speeds: list[int] = []  # when
     self.false_kph = 0                 # the last one
+    self.gaps: list[int] = []          # when panda left its answer out while it steers by angle
     self.swing, self.hz, self.over = 0.0, 10.0, 0  # of the wheel on the torque sensor while it steers by angle
     self.motor = math.inf              # degrees per second, the most that the power steering's motor does
     self.without = 0                   # steps in which nothing steered although openpilot wanted to
@@ -100,6 +103,8 @@ class Car:
     self.panda.set_safety_hooks(CarParams.SafetyModel.hyundai, SONATA | HyundaiSafetyFlags.SPAS_TEST | SPAS_CAPS[45])
     self.panda.init_tests()
     self.panda.take_own_sent(libsafety_py.make_CANPacket(0, 0, bytes(8)))
+    for side in (self.panda.safety_a.state, self.panda.safety_b.state):
+      side.hyundai_real_speed_count = 0
     self.spas = SpasSteering(params_of_car(), lambda result: setattr(self, "saved", json.loads(json.dumps(result))), only_tight)
     self.road = None                   # curvature at so many m, for the driving model's path
     self.at = 0.0
@@ -151,6 +156,9 @@ class Car:
       self.false_speeds.append(self.t)
       self.eps.hears_speed(self.false_kph, False)
       can.append((0x366, bytes(own[0].data[0:7]), 128))
+    elif self.eps.stat == 5 and self.spas.trial and self.panda.safety_a.state.hyundai_ems366_answered:
+      self.gaps.append(self.t)
+      self.eps.hears_speed(0 if self.eps.gaps else kph, False)
     self.rx(0x251, ((round(sensor) + 1024) & 0x7FF).to_bytes(2, "little") + bytes(6))
     for side in (self.panda.safety_a.state, self.panda.safety_b.state):
       side.brake_pressed = self.cs.brakePressed
@@ -1612,6 +1620,7 @@ class CheckedCar(Car):
   fault for 0.06 s. 1.2 s without a 0 begin that anew. clock: ms from the real speed to its own message. From 4 to 5.3 ms it lets go after 0.1 s"""
   def __init__(self, eps=None, v=0.0, clock=None):
     super().__init__(eps, v=v, only_tight=True)
+    self.gaps_help = False             # whether one real speed begins the check anew
     self.clock, self.checks, self.since, self.faults, self.fault, self.by_angle = clock, 0, 1000, 0, 0, 0
     self.longest = self.five = 0
     self.only_zero = False             # whether the check looks for exactly 0 km/h, and 1 begins it anew
@@ -1621,7 +1630,7 @@ class CheckedCar(Car):
       self.spas.clock.phase = self.clock
     super().step()
     self.since = 0 if self.false_speeds and self.false_speeds[-1] == self.t else self.since + 1
-    if self.since > 120 or (self.only_zero and self.false_kph):
+    if self.since > 120 or (self.only_zero and self.false_kph) or (self.gaps_help and self.gaps and self.gaps[-1] == self.t):
       self.checks = 0
     elif self.cs.vEgo > 25.5 * MPH:
       self.checks += 1
@@ -1783,67 +1792,182 @@ class TestFiveSeconds(OpenpilotTestCase):
     assert car.run(3).spas.state == "steer"
 
 
+class TestSpeedSteps(OpenpilotTestCase):
+  """The order of the questions: at most one fault"""
+  def after(self, *ends):
+    """ends: (end, times). Each step is another start of the car"""
+    steps = SpeedSteps(True)
+    for end, times in ends:
+      steps = SpeedSteps(True, json.loads(json.dumps(steps.result())))
+      for _ in range(times):
+        assert steps.runs
+        steps.add(end, 5.0)
+      assert not steps.runs or times < (2 if end == "left" else 3)
+    return SpeedSteps(True, steps.result())
+
+  def test_every_way(self):
+    for ends, step, flag, answer in (((), 1, 4096, ""), ((("held", 2),), 1, 4096, ""), ((("left", 1),), 1, 4096, ""),
+                                     ((("faults", 1),), 1, 0, "no: 1 km/h doesn't help, nor does the real speed every 9th"),
+                                     ((("held", 3),), 3, 0, ""), ((("left", 2),), 2, 8192, ""),
+                                     ((("left", 2), ("faults", 1)), 2, 0, "no: 1 km/h doesn't help, nor does the real speed every 19th"),
+                                     ((("left", 2), ("held", 3)), 3, 0, ""), ((("left", 2), ("left", 2)), 3, 0, ""),
+                                     ((("held", 3), ("held", 3)), 3, 0, "yes"), ((("held", 3), ("left", 2)), 3, 0, "open"),
+                                     ((("held", 3), ("faults", 1)), 3, 0, "1 km/h alone doesn't help, the real speed every 9th time does"),
+                                     ((("left", 2), ("held", 3), ("faults", 1)), 3, 0, "1 km/h alone doesn't help, the real speed every 19th time does"),
+                                     ((("left", 2), ("left", 2), ("faults", 1)), 3, 0, "no: 1 km/h doesn't help. The real")):
+      steps = self.after(*ends)
+      assert (steps.step, steps.alternative_experience) == (step, flag) and steps.answer.startswith(answer) and bool(steps.answer) == bool(answer), ends
+      assert steps.runs == (not answer) and not SpeedSteps(False, steps.result()).runs
+      assert SpeedSteps(False, steps.result()).alternative_experience == 0
+    assert self.after(("left", 2), ("held", 1)).result()["steps"][1] == {"every": 19, "held": 1, "left": 0, "faults": 0, "noGaps": False, "seconds": [5.0]}
+
+  def test_panda_gets_its_flag_at_the_start(self):
+    steps = SpeedSteps(True)
+    for _ in range(3):
+      steps.add("held", 12.0)
+    assert steps.step == 3 and steps.every == 9 and not steps.runs  # only with the next start of the car
+
+  def test_old_or_broken_results(self):
+    for last in (None, {}, {"held": 2, "faults": 1}, {"steps": None}, {"steps": [{"every": 7, "faults": 1}]}):
+      assert SpeedSteps(True, last).runs and SpeedSteps(True, last).step == 1, last
+
+
 class TestSpeedOne(OpenpilotTestCase):
-  """The trial with 1 km/h: whether the power steering's 5 s look for exactly 0"""
+  """The trials with 1 km/h, and with the real speed in between: whether they keep the power steering's fault after 5 s away"""
   def tearDown(self):
+    libsafety_py.libsafety.set_alternative_experience(0)
     libsafety_py.libsafety.set_timer(0)
     super().tearDown()
 
-  def car(self, mph=30, clock=1.5, only_zero=False, **before):
-    car = CheckedCar(v=mph * MPH, clock=clock).on_a_straight_road()
-    car.only_zero = only_zero
-    car.spas.speed_one = True
-    car.spas.one_result.update(before)
+  def car(self, mph=30, clock=1.5, only_zero=False, gaps_help=False, step=1, last=None, **eps):
+    last = last or {"steps": [{"every": 9, "held": 3 * (step == 3), "left": 2 * (step == 2)}]}
+    car = CheckedCar(Eps(**eps), v=mph * MPH, clock=clock).on_a_straight_road()
+    car.only_zero, car.gaps_help = only_zero, gaps_help
+    car.spas.one = SpeedSteps(True, last)
+    car.panda.set_alternative_experience(car.spas.one.alternative_experience)
     return car
 
   def test_off_by_default(self):
     params = Params()
-    assert not create(params_of_car(), params).speed_one
-    params.put(SPEED_ONE, True, block=True)
-    params.put(RESULT, {"speedOne": {"held": 2, "faults": 1}}, block=True)
     spas = create(params_of_car(), params)
-    assert spas.speed_one and spas.one_result == {"held": 2, "faults": 1, "left": 0}
+    assert not spas.one.on and not spas.one.runs and spas.one.alternative_experience == 0
+    params.put(SPEED_ONE, True, block=True)
+    params.put(RESULT, {"speedOne": {"steps": [{"every": 9, "left": 2, "seconds": [1.0, 2.0]}]}}, block=True)
+    spas = create(params_of_car(), params)
+    assert spas.one.runs and spas.one.step == 2 and spas.one.every == 19 and spas.one.alternative_experience == 8192
     car = self.car()
-    car.spas.speed_one = False
+    car.spas.one.on = False
     assert not car.engage().run(60).sent and not car.false_speeds
 
-  def test_it_looks_for_exactly_0(self):
-    car = self.car(only_zero=True).engage().run(200)
-    assert car.saved["speedOne"] == {"held": 3, "faults": 0, "left": 0} and car.faults == 0 and not car.refused
-    assert car.happened() == ["ask", "steers", "oneHeld"] * 3 and 660 < car.longest < 710, car.longest
-    assert car.by_angle < 3 * 710 and car.torque > 5000
+  def test_card_tells_panda(self):
+    from openpilot.selfdrive.car.card import Car as Card
+    for on, flag in ((False, 0), (True, 4096)):
+      Params().put(SPEED_ONE, on, block=True)
+      CP = params_of_car()
+      interface = interfaces[CP.carFingerprint]
+      assert Card(CI=interface(CP), RI=interface.RadarInterface(CP)).CP.alternativeExperience == flag
 
-  def test_it_does_not(self):
+  def test_all_steps(self):
+    """What the answer is for each kind of power steering, and that it takes one fault at most"""
+    for name, kind, steps, faults, answer in (
+        ("nothing helps", {}, [1], 1, "no: 1 km/h doesn't help, nor does the real speed every 9th"),
+        ("1 helps", {"only_zero": True}, [1, 3], 0, "yes"),
+        ("gaps help", {"gaps_help": True}, [1, 3], 1, "1 km/h alone doesn't help, the real speed every 9th time does"),
+        ("lets go at a gap", {"gaps": False}, [1, 2, 3], 1, "no: 1 km/h doesn't help. The real"),
+        ("lets go at a gap, and 1 helps", {"gaps": False, "only_zero": True}, [1, 2, 3], 0, "yes")):
+      last, seen, happened = {"steps": []}, [], 0
+      for _ in range(5):                                  # drives
+        car = self.car(last=last, **kind)
+        if not car.spas.one.runs:
+          break
+        seen.append(car.spas.one.step)
+        car.engage().run(170)
+        happened += car.faults
+        last = car.saved["speedOne"]
+        assert not car.refused and car.torque > 2000, (name, car.refused)
+      assert seen == steps and happened == faults and last["answer"].startswith(answer), (name, seen, happened, last)
+
+  def test_it_holds_with_gaps(self):
+    for step, every in ((1, 9), (2, 19), (3, 0)):
+      car = self.car(only_zero=True, step=step).engage().run(150)
+      result = car.saved["speedOne"]["steps"][step - 1]
+      assert result["held"] == 3 and result["every"] == every and car.faults == 0 and not car.refused and min(result["seconds"]) >= 12.0
+      assert car.happened() == ["ask", "steers", "oneHeld"] * 3 and 1160 < car.longest < 1210, car.longest
+      for event in (e for e in car.saved["events"] if e["what"] == "oneHeld"):
+        assert event["step"] == step and event["every"] == every and abs(event["gaps"] - (1180 / every if every else 0)) < 4, event
+      between = {b - a for a, b in pairwise(car.gaps) if b - a < 1e6}
+      assert between == ({every * 10000} if every else set()), between
+
+  def test_the_fault(self):
     car = self.car().engage()
     told = 0
     for _ in range(20000):
       car.step()
       told += car.spas.dropped
-    assert car.faults == 1 and car.saved["speedOne"] == {"held": 0, "faults": 1, "left": 0} and car.happened().count("ask") == 1
+    first = car.saved["speedOne"]["steps"][0]
+    assert car.faults == 1 and (first["held"], first["faults"], first["left"]) == (0, 1, 0) and car.happened().count("ask") == 1
     fault = next(e for e in car.saved["events"] if e["what"] in ("epsFault", "epsLeft"))
-    assert 4.9 < fault["trial"] < 5.1 and not told and not car.spas.off_why and car.torque > 10000 and not car.refused
-    car.cs.vEgo = 10.0                                    # the usual angle steering goes on, with 0
-    assert car.run(3).spas.state == "steer" and not car.spas.trial and car.false_kph == 0
-    assert not self.car(faults=1).engage().run(60).sent   # nor on the next drives
+    assert 4.9 < fault["trial"] < 5.1 and fault["step"] == 1 and fault["every"] == 9 and 50 <= fault["gaps"] <= 56, fault
+    assert first["seconds"] == [fault["trial"]] and not told and not car.spas.off_why and car.torque > 10000 and not car.refused
+    gaps = len(car.gaps)
+    car.cs.vEgo = 10.0                                    # the usual angle steering goes on, with 0 and without gaps
+    assert car.run(3).spas.state == "steer" and not car.spas.trial and car.false_kph == 0 and len(car.gaps) == gaps
+    assert not self.car(last=car.saved["speedOne"]).engage().run(60).sent  # nor on the next drives
+
+  def test_usual_steering_has_no_gaps(self):
+    """In the same drive, with panda's flag on: 0, and every real one answered"""
+    car = self.car(mph=22).engage().run(20)
+    assert car.spas.state == "steer" and car.panda.safety_a.state.hyundai_mdps_state == 5 and not car.spas.trial and car.false_kph == 0
+    times = car.false_speeds[20:]
+    assert {b - a for a, b in pairwise(times)} == {10000}
+
+  def test_a_late_step_in_a_gap(self):
+    """openpilot doesn't send a 0 of its own into it, and still begins anew when panda has really stopped"""
+    car = self.car(only_zero=True).engage().run(3)
+    for late in range(1, 4):                              # steps later than it was
+      while not car.gaps or car.gaps[-1] != car.t:
+        car.step()
+      car.spas.since_zero = car.spas.since_begun = 1 + late
+      car.step()
+      assert not any(address == 0x366 for address, _, _ in car.echo) and not car.refused, late
+    for side in (car.panda.safety_a.state, car.panda.safety_b.state):
+      side.hyundai_false_speed_goes_on = False
+    sent = len(car.false_speeds)
+    car.eps.kph, car.eps.hears_speed = 0, lambda kph, real: None  # it would have let go before
+    for _ in range(9):
+      car.step()
+    assert len(car.false_speeds) > sent and car.spas.counts["falseSpeedsBlocked"] == 0
+
+  def test_without_gaps_it_says_nothing(self):
+    """panda doesn't leave any out, though it should"""
+    car = self.car(only_zero=True)
+    car.panda.set_alternative_experience(0)
+    car.engage().run(40)
+    assert car.happened()[:3] == ["ask", "steers", "noGaps"] and car.saved["speedOne"]["steps"][0]["held"] == 0
+    car = self.car()
+    car.panda.set_alternative_experience(0)
+    car.engage().run(40)
+    assert car.faults == 1 and car.saved["speedOne"]["answer"].startswith("no: 1 km/h doesn't help. panda didn't")
 
   def test_only_where_it_says_something(self):
     for mph, clock in ((26, 1.5), (27.5, 1.5), (34.5, 1.5), (40, 1.5), (30, None), (30, 3.5), (30, 5.0), (30, 6.2)):
       assert not self.car(mph, clock).engage().run(60).sent, (mph, clock)
-    for before in ({"held": 3}, {"faults": 1}):
-      assert not self.car(**before).engage().run(60).sent, before
-    for change in ("clock", "slower"):
+    for change in ("clock", "slower", "wheel"):
       car = self.car(only_zero=True).engage().run(3)
       assert car.spas.state == "steer" and car.false_kph == 1
       if change == "clock":
         car.clock = 3.4
-      else:
+      elif change == "slower":
         car.cs.vEgo = 26 * MPH
+      else:                                               # panda would leave none out
+        car.angle = 9.5
+        car.step()
       car.run(2)
-      assert car.happened()[-1] == "trialEnds" and car.saved["speedOne"]["held"] == 0 and not car.faults, change
+      assert "trialEnds" in car.happened() and car.saved["speedOne"]["steps"][0]["held"] == 0 and not car.faults, change
 
   def test_torque_has_the_bend(self):
     for side in (-1, 1):
-      for begins in range(60, 200, 20):
+      for begins in range(60, 260, 25):
         car = self.car(only_zero=True)
         car.road = bends((begins, begins + 200, side * 2.0 / (30 * MPH) ** 2))
         car.engage()
@@ -1860,7 +1984,8 @@ class TestSpeedOne(OpenpilotTestCase):
       else:
         car.cs.brakePressed = True
       car.run(2)
-      assert car.spas.state == "off" and car.faults == 0 and car.saved["speedOne"] == {"held": 0, "faults": 0, "left": 0}, change
+      first = car.saved["speedOne"]["steps"][0]
+      assert car.spas.state == "off" and car.faults == 0 and not (first["held"] or first["faults"] or first["left"]), change
 
   def test_not_too_often(self):
     car = self.car(only_zero=True).engage()

@@ -141,7 +141,7 @@ class Car:
     self.last_meters = last_meters.LastMeters(self.params.get_bool(last_meters.PARAM))  # WhiskersPilot
     self.torque_taken = False  # WhiskersPilot: since the last whiskersCarState
 
-    self.CP.alternativeExperience = 0
+    self.CP.alternativeExperience = self.spas.one.alternative_experience if self.spas is not None else 0  # WhiskersPilot: 0 but for a test, speed_steps.py
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
     controller_available = self.CI.CC is not None and openpilot_enabled_toggle and not self.CP.dashcamOnly
     self.CP.passive = not controller_available or self.CP.dashcamOnly
