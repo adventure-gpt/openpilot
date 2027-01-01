@@ -295,6 +295,11 @@ class SpasSteering:
       return [spas11(7, CS.steeringAngleDeg, self.alive)]
     if self.state == "ask":
       return [spas11(self.answers[self.step][0], self.command, self.alive)]
+    self.command = self.next_command(target, may_be_behind, CS)
+    return [spas11(5, self.command, self.alive)]
+
+  def next_command(self, target: float, may_be_behind: float, CS) -> float:
+    """degrees at the wheel, for the next message in state 5"""
     if self.soft < SOFT_FOR and self.wheel_accel < RESUME_ACCEL:
       # only what the hand or torque left between the wheel and the path goes away softly. The path itself is followed as always: with all of it slowed down,
       # the wheel
@@ -305,10 +310,9 @@ class SpasSteering:
       target += self.gap
     else:
       self.gap = None
-    self.command = apply_steer_angle_limits_vm(target, self.command, CS.vEgoRaw, CS.steeringAngleDeg, True, LIMITS, self.VM_limits)
+    command = apply_steer_angle_limits_vm(target, self.command, CS.vEgoRaw, CS.steeringAngleDeg, True, LIMITS, self.VM_limits)
     ahead = may_be_behind + MAX_AHEAD
-    self.command = max(CS.steeringAngleDeg - ahead, min(CS.steeringAngleDeg + ahead, self.command))
-    return [spas11(5, self.command, self.alive)]
+    return max(CS.steeringAngleDeg - ahead, min(CS.steeringAngleDeg + ahead, command))
 
   @property
   def wanted(self) -> bool:

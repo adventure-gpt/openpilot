@@ -22,7 +22,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import brake_pause, camera_objects, radar_setting, spas_steering, steering_torque
+from openpilot.whiskers import brake_pause, camera_objects, radar_setting, spas_steering, spas_sweep_test, steering_torque
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.limit_press import LimitPress
@@ -134,7 +134,8 @@ class Car:
     steering_torque.allow(self.CP, self.params)  # WhiskersPilot
     brake_pause.allow(self.CP)  # WhiskersPilot: only in the simulator
     self.can_now: list = []
-    self.spas = spas_steering.create(self.CP, self.params)  # WhiskersPilot
+    self.sweep = spas_sweep_test.create(self.CP, self.params)  # WhiskersPilot, TEST VERSION ONLY: None unless it is switched on
+    self.spas = self.sweep or spas_steering.create(self.CP, self.params)  # WhiskersPilot
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
@@ -224,6 +225,11 @@ class Car:
       # Use CarState w/ buttons from the step selfdrived enables on
       self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
 
+    if self.sweep is not None and self.v_cruise_helper.v_cruise_initialized:  # WhiskersPilot: 5 mph at most when engaged slowly
+      kph = self.sweep.set_speed(self.v_cruise_helper.v_cruise_kph, CS, self.sm['carControl'].enabled)
+      if kph != self.v_cruise_helper.v_cruise_kph:
+        self.v_cruise_helper.v_cruise_kph = self.v_cruise_helper.v_cruise_cluster_kph = kph
+
     # TODO: mirror the carState.cruiseState struct?
     CS.vCruise = float(self.v_cruise_helper.v_cruise_kph)
     CS.vCruiseCluster = float(self.v_cruise_helper.v_cruise_cluster_kph)
@@ -263,6 +269,8 @@ class Car:
       whiskers_send.whiskersCarState.setSpeedByLimit = self.v_cruise_helper.limit_press.by_itself
       whiskers_send.whiskersCarState.angleSteeringDropped = self.spas is not None and self.spas.dropped
       whiskers_send.whiskersCarState.steersByAngle = self.spas is not None and self.spas.by_angle
+      if self.sweep is not None:
+        whiskers_send.whiskersCarState.sweepTitle, whiskers_send.whiskersCarState.sweepText = self.sweep.text
       self.pm.send('whiskersCarState', whiskers_send)
 
     if RD is not None:
