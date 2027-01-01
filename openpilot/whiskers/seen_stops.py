@@ -75,6 +75,8 @@ QUEUE_STANDS = 1.0   # m/s, slower than that it stands
 QUEUE_GONE = 3.0     # s after that car has gone: a light that is still red by then holds ours. It is seen to turn green a little later than the car goes
 SURELY_RED = 1.5     # s that the camera has to have told of a red light that isn't on the map, before a tap leaves that stop as it is, too
 AFTER_TAP = 0.5      # s until openpilot has the speed again after a tap of the gas. Longer than that, and it was turned off
+LINE_NEAR = 10.0     # m before a stop sign: from here on, where the camera shows room, approach.py's place counts if it is farther than the sign's...
+LINE_FARTHER = 1.2   # ...by this much at most. At 0000003d 6:21 this rule had begun first, and the car stood 0.9 m before the model's place
 MOVE_UP = 0.6        # m/s^2, at most, from there to a stop sign's line, until stopping there takes LAST
 
 
@@ -105,6 +107,7 @@ class SeenStops:
     self.dt = dt
     self.v = 0.0
     self.level = int(features.value(params if params is not None else Params(), "WhiskersSeenStops"))
+    self.stands: float | None = None  # m to where approach.py stands with the room that the camera shows: Slowdowns.update
     self.odometer = 0.0
     self.age = math.inf
     self.reasons: dict[int, Reason] = {}
@@ -293,6 +296,8 @@ class SeenStops:
       return self.accel
 
     ahead = self.active.place - self.odometer
+    if self.stands is not None and self.active.sign and self.active.target == 0.0 and ahead < LINE_NEAR:
+      ahead = max(ahead, min(self.stands, ahead + LINE_FARTHER))
     if v < STANDING and self._in_a_queue(sm, ahead):
       self.queued = QUEUE_GONE
       self.moving_up = self.active.sign and ahead > AT_IT

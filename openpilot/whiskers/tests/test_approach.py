@@ -744,6 +744,43 @@ class TestStopSign(unittest.TestCase):
     assert now[0] < before[0] - 0.3 and now[0] > -1.6, (now, before)
     assert now[1] == before[1] < 0.0, "from more than 16 mph as before"
 
+  def roll_on(self, more: float, kind: str = "stopSign", line: float = 91.0, on: bool = True, **kwargs) -> Car:
+    """The model stops at 90 m, and the camera shows room for that much more"""
+    car = Car(9.0, Settings(line=on))
+    while car.t < 40.0 and not (car.v == 0.0 and car.rule.hold):
+      left = max(90.0 - car.x, 0.0)
+      x, speeds = plan_to_stop(car.v, left) if left < 60.0 else (car.v * T, np.full(len(T), car.v))
+      model = -min(car.v ** 2 / (2 * max(left, 0.5)), 1.5) if left < 25.0 else 0.0
+      w = world(car.v, x=x, speeds=speeds, a_model=model, lines=(Line(line - car.x, kind, False),), reach=400.0, farther=lambda stop: more, **kwargs)
+      least = car.rule.wait(w)
+      car.step(w, model if least is None else max(model, least))
+    assert car.v == 0.0 and car.rule.hold, "it has to stand, not creep"
+    return car
+
+  def test_stands_closer_where_the_camera_shows_room(self):
+    before = self.roll_on(0.0)
+    for more in (0.5, 1.0, 1.5):
+      for line in (84.0, 91.0, 97.0):
+        after = self.roll_on(more, line=line)
+        assert self.roll_on(0.0, line=line).x - 0.1 < after.x < 90.0 + more + 0.1, (more, line, before.x, after.x)
+        assert line < 90.0 or after.x > self.roll_on(0.0, line=line).x + 1.0, "this model stops 1.4 m short of its own place otherwise"
+        assert min(after.asked) > min(before.asked) - 0.1, "not harder for it"
+
+  def test_as_before_without_room_or_setting(self):
+    assert self.roll_on(0.0).asked == self.roll_on(0.2).asked == self.roll_on(1.5, on=False).asked
+    assert self.roll_on(1.5, "signal").asked == self.roll_on(0.0, "signal").asked
+    rule = Approach(Settings(), DT_MDL)
+    for lines, leads in (((Line(5.0, "stopSign", False), Line(6.0, "signal", False)), ()), ((Line(5.0, "stopSign", False),), ((8.0, 0.0),)), ((), ())):
+      rule.stop_at, rule.known_from = 1.0, 30.0
+      assert rule._roll_on(world(1.5, lines=lines, leads=leads, farther=lambda stop: 1.0)) is None
+    rule.stands_at, rule.stop_at, line = None, 3.0, (Line(5.0, "stopSign", False),)
+    assert rule._roll_on(world(1.5, lines=line, farther=lambda stop: 0.0)) is None
+    assert rule._roll_on(world(1.5, lines=line, farther=lambda stop: 1.0)) is not None, "the road there came into sight only now"
+    rule.stands_at, rule.stop_at, there = None, 1.0, world(1.5, lines=(Line(5.0, "stopSign", False),), farther=lambda stop: 1.0)
+    assert abs(rule._roll_on(there) - 2.0) < 0.01
+    rule.stands_at, rule.known_from = None, 3.6
+    assert rule._roll_on(there) is None, "0c 2:21, a stop that it settled on just before"
+
   def test_a_light_is_no_reason_to_creep(self):
     """0e 17:40: 6.4 s below 10 mph up to a red light on the map, where the driver takes 2.7"""
     before, after = self.stop("signal", as_before=True), self.stop("signal")

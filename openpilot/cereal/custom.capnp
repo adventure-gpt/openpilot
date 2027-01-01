@@ -485,6 +485,10 @@ struct WhiskersRoadSigns @0xa30662f84033036c {
   executionTime @4 :Float32;     # s for one picture, all pieces of the network together
   slowestPart @6 :Float32;       # s for the slowest of them. More than the driving model leaves free is too long
   why @5 :Text;                  # why it isn't looking
+  line @7 :Float32;              # m from the camera to the painted line ahead, 0 for none. Only looked for close to a stop
+  band @8 :Float32;              # m to what this one picture shows as a line, also if it may be a seam or a shadow, 0 for none
+  roadFrom @9 :Float32;          # m, from here...
+  roadTo @10 :Float32;           # ...to here this one picture shows the road so well that a line would be seen. 0 if it doesn't
 
   struct Stop {
     id @0 :UInt32;               # the same for the same place

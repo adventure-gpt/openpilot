@@ -11,6 +11,7 @@ comma's servers have rows of their own there.
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
 | Complete Stop, Then Wait for You | When WhiskersPilot plans to stop and no car ahead is the reason, it stops completely and stays until you press the gas, also when a light turns green. Behind other cars it goes on by itself. Also slows down for stop signs that the map on this device knows and the camera may miss; the gas pedal waves one through. It can still miss a sign or a light: be ready to brake. | On | Yes | `WhiskersFullStop` |
+| Stop Closer to the Line | Stops up to 3 feet farther ahead at a stop sign when the camera shows that there is room: up to a painted stop line that it sees, or 3 feet farther where it sees the road and no line. Otherwise it stops where the driving model wants to. Needs Look for Signs and Lights. | On | No | `WhiskersStopAtLine` |
 | Brake Earlier and Evenly | Starts to slow down as soon as the driving model plans to, at an even pace, instead of late and hard. | On | Yes | `WhiskersEarlyBraking` |
 | Slow Down for Curves | Slows down gently before curves that the camera sees, with or without a route. The map on this device helps to tell how sharp they are, and never brakes for a curve alone. | On | Yes | `WhiskersCurveSpeed` |
 | More Room Behind Cars | Keeps about a third of a second more to the car ahead in every personality, and starts to slow down earlier for a slower or stopped one. | On | Yes | `WhiskersLeadRoom` |
