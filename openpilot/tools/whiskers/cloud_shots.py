@@ -713,8 +713,8 @@ class Desktop(Part):
         page.size(width, height)
         page.show_as_is(f"{SITE}/")
         self.look(page, f"desktop_drives_{width}", "9 drives")
-        across = page.run("(() => { const all = [...document.querySelectorAll('.drive')].map((d) => d.getBoundingClientRect()); " +
-                          "return all.filter((r) => r.top === all[0].top).length; })()")
+        # the columns, not the cards in them: each month begins a new row, and in its first days there are only one or two drives in it
+        across = page.run("getComputedStyle(document.querySelector('.drives')).gridTemplateColumns.split(' ').length")
         self.expect(across >= cards, f"only {across} cards next to each other at {width}")
         page.run("document.querySelector('[data-view=list]').click()")
         self.look(page, f"desktop_list_{width}", "9 drives")
