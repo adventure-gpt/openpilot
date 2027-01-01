@@ -26,6 +26,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import driving_mode, features
+from openpilot.whiskers.bend_speed import WIDER
 from openpilot.whiskers.lead_braking import NOTHING, Seen, SourcesBraking
 from openpilot.whiskers.map_curves import MOST_LATERAL, Slippery
 from openpilot.whiskers.seen_line import SeenLine
@@ -849,7 +850,8 @@ class Approach:
       known = w.x < w.reach
       both = size + BEND_FROM * (np.maximum(both, 0.8 * size) - size)
       curvature = np.where(known & (bend > 0.0), np.sign(curvature) * both, curvature)
-      lateral = np.where(known, np.where(bend > 0.0, LATERAL_MAP, LATERAL_NO_BEND), LATERAL)
+      wider = 0.0 if w.slippery else np.interp(1.0 / np.maximum(np.abs(curvature), 1e-5), *WIDER)
+      lateral = np.where(known, np.where(bend > 0.0, LATERAL_MAP + wider, LATERAL_NO_BEND), LATERAL)
     if not w.slippery:
       lateral = lateral + np.interp(1.0 / np.maximum(np.abs(curvature), 1e-5), *WIDE) * (1.0 - BANK_FROM)
     lateral = lateral - less
