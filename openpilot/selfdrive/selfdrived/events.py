@@ -423,9 +423,10 @@ def brake_test_alert(sm: messaging.SubMaster, metric: bool, priority: Priority) 
 
 
 def sweep_test_alert(sm: messaging.SubMaster, priority: Priority) -> Alert:
-  """WhiskersPilot, TEST VERSION ONLY: whiskers/spas_sweep_test.py"""
+  """WhiskersPilot, TEST VERSION ONLY: whiskers/spas_sweep_test.py and spas_parked_test.py. Urgent: the wheel of the parked car turns, or is about to"""
   state = sm['whiskersCarState']
-  return Alert(state.sweepTitle, state.sweepText, AlertStatus.normal, AlertSize.mid, priority, VisualAlert.none, AudibleAlert.none, 0.2)
+  return Alert(state.sweepTitle, state.sweepText, AlertStatus.userPrompt if state.sweepUrgent else AlertStatus.normal, AlertSize.mid, priority,
+               VisualAlert.none, AudibleAlert.prompt if state.sweepUrgent else AudibleAlert.none, 0.2)
 
 
 def personality_changed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:

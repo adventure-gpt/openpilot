@@ -125,6 +125,7 @@ struct WhiskersCarState @0xda96579883444c35 {
   }
   sweepTitle @20 :Text;          # what the screen says during the lock sweep test, spas_sweep_test.py. Empty without it
   sweepText @21 :Text;
+  sweepUrgent @22 :Bool;         # the parked car's wheel turns by itself, or is about to, spas_parked_test.py
 
   enum LightSwitch {
     unknown @0;
