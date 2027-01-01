@@ -4,7 +4,7 @@ from enum import IntEnum
 from openpilot.common.params import Params
 from openpilot.whiskers import theme
 from openpilot.whiskers.drives import apply_time_zone
-from openpilot.whiskers.policy import COMMA_ACCOUNT, FORK_NAME, FORK_VERSION, comma_allowed
+from openpilot.whiskers.policy import COMMA_ACCOUNT, FORK_NAME, HOME_BUILD, comma_allowed
 from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAlert
 from openpilot.selfdrive.ui.widgets.prime import PrimeWidget
 from openpilot.selfdrive.ui.widgets.setup import SetupWidget
@@ -269,4 +269,4 @@ class HomeLayout(Widget):
     self._notification_image = notifications[0]["image"] if notifications and comma_allowed(COMMA_ACCOUNT) else None  # WhiskersPilot
 
   def _get_version_text(self) -> str:
-    return self.params.get("UpdaterCurrentDescription") or FORK_VERSION  # WhiskersPilot: the name is next to the logo
+    return HOME_BUILD  # WhiskersPilot: which build is in the car. Version, branch and commit are on the Software page
