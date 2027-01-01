@@ -105,7 +105,7 @@ A laptop also gets the minutes of recordings that it lacks, from the archive int
 an error, never a short result, and is tried once more. A connection that breaks doesn't end a trial: the job goes on there and is picked up again.
 Only one turn or trial runs at a time; the nightly one waits up to 6 hours for the other.
 
-Only the files in which a version differs from the built checkout are sent. Every replay is kept, so the same version is never driven twice on the same road.
+Only the files in which a version differs from the built checkout are sent. An opendbc version that this computer doesn't have yet is fetched by itself. Every replay is kept, so the same version is never driven twice on the same road.
 
 ## Comfort profile
 

@@ -219,6 +219,14 @@ def differs(base: str, commit: str) -> tuple[list[str], list[str]]:
   return send, compiled
 
 
+def have(folder: Path, commit: str) -> None:
+  """A submodule's commit that a version points to. The nightly fetch brings only openpilot's own, so one that is missing is fetched by its name."""
+  try:
+    git("cat-file", "-e", f"{commit}^{{commit}}", cwd=folder)
+  except subprocess.CalledProcessError:
+    subprocess.run(["git", "fetch", "-q", "origin", commit], cwd=folder, capture_output=True, check=True, timeout=300, creationflags=hosts.NO_WINDOW)
+
+
 def bundle(base: str, commit: str) -> tuple[bytes, list[str], list[str]]:
   """(a tar of the version's files, their names, what would have to be built)."""
   send, compiled = differs(base, commit)
@@ -245,12 +253,14 @@ def bundle(base: str, commit: str) -> tuple[bytes, list[str], list[str]]:
     if was != now:
       folder = hosts.REPO / SUBMODULE
       try:
+        have(folder, was)
+        have(folder, now)
         inner = [n for n in git("diff", "--name-only", "--no-renames", "--diff-filter=d", was, now, cwd=folder).splitlines() if n]
         compiled += [f"{SUBMODULE}/{n}" for n in inner if n.endswith(COMPILED) and "/safety/" not in n]
         inner = [n for n in inner if not n.endswith(COMPILED) and "/tests/" not in n]
         take(inner, now, folder, f"{SUBMODULE}/")
         send += [f"{SUBMODULE}/{n}" for n in inner]
-      except (RuntimeError, subprocess.CalledProcessError, OSError, SystemExit):
+      except (RuntimeError, subprocess.SubprocessError, OSError, SystemExit):
         compiled.append(f"{SUBMODULE} (its version {now[:9]} isn't here)")
   return buffer.getvalue(), send, compiled
 

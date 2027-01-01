@@ -465,6 +465,24 @@ class TestRunner(unittest.TestCase):
     keys = {runner.key_of({"drive": "d", "windows": [], "params": {}} | m, "c" * 40, True) for m in ({}, {"map": "/media/map"})}
     self.assertEqual(len(keys), 2)
 
+  def test_a_submodule_version_that_is_not_here_is_fetched(self):
+    folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+    there, here = folder / "there", folder / "here"
+
+    def run(where, *arguments):
+      return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *arguments], cwd=where, capture_output=True, text=True, check=True).stdout
+
+    there.mkdir()
+    run(there, "init", "-q")
+    run(there, "commit", "-q", "--allow-empty", "-m", "one")
+    run(folder, "clone", "-q", str(there), "here")
+    run(there, "commit", "-q", "--allow-empty", "-m", "two")
+    newer = run(there, "rev-parse", "HEAD").strip()
+    self.assertRaises(subprocess.CalledProcessError, run, here, "cat-file", "-e", newer)
+    runner.have(here, newer)
+    run(here, "cat-file", "-e", newer)
+    self.assertRaises(subprocess.CalledProcessError, runner.have, here, "1" * 40)
+
   def test_compiled_changes_are_refused(self):
     names = ("M\topenpilot/whiskers/a.py", "M\topenpilot/common/params_keys.h", "M\tpanda/x.h", "M\tdocs/x.md", "D\topenpilot/gone.py", "A\topenpilot/b.cc")
     with mock.patch.object(gate, "git", return_value="\n".join(names)):
