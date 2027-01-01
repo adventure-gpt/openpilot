@@ -122,6 +122,9 @@ class VCruiseHelper:
 
     v_cruise_delta = v_cruise_delta * (5 if long_press else 1)
     offered = self.limit_press.take(button_type == ButtonType.accelCruise, held) if self.limit_press is not None and not long_press else None
+    if long_press and self.limit_press is not None:  # WhiskersPilot: a held press takes a raise after Set back, too, where that is more than its 5
+      back = self.limit_press.take_back(button_type == ButtonType.accelCruise, held=self.button_timers[button_type] * DT_CTRL)
+      offered = back if back is not None and back <= self.v_cruise_kph - v_cruise_delta else None
     if offered is not None:  # WhiskersPilot: the new speed limit
       self.v_cruise_kph = offered
     elif long_press and self.v_cruise_kph % v_cruise_delta != 0:  # partial interval

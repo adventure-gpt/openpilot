@@ -44,6 +44,10 @@ FLICKER = 0.7           # s
 HALT = 3.0              # s from the first time it is to stop. Later it is the plan that starts to drive off
 GOES = 0.25             # m/s^2. The flickers ask for up to 0.18
 LEAD_GOES = 0.15        # m/s
+# Standing, it still flickers after HALT and close behind a car: 0.05 to 0.1 s, 15 times in 206 s on drives 0000000d and 0000000e. Each time the brakes went
+# from up to 2 m/s^2 to nothing at once, and took up to 2 s to come back
+STANDS_FLICKER = 0.12   # s
+STANDS_GOES = 0.3       # m/s^2. The car doesn't roll for less than about 0.5, so a real start loses next to nothing
 HARD = 2.0              # m/s^2 of braking from which on nothing is changed...
 # ...and from here on for the rest of the stop, too. It was HARD: a firm stop at a sign asks for 2.0 to 2.5 at 10 to 5 mph, and so the end of just those stops
 # was never made soft, and never a limo stop. 0000003d 1:21, 2026-12-31: 2.4 at the most, and it still braked with 1.4 at 1 mph
@@ -121,7 +125,8 @@ class SmoothStops:
     if self.halting or stopping:
       self.halt_time += self.dt
     goes = lead_goes or planned > GOES or self.not_stopping > FLICKER or self.halt_time > HALT or v_ego > FLICKER_SPEED or self.urgent
-    return stopping or (self.halting and not goes)
+    brief = self.held and v_ego < STOPPED and planned < STANDS_GOES and self.not_stopping < STANDS_FLICKER
+    return stopping or (self.halting and (brief or not goes))
 
   def _roll_in(self, v_ego: float, stopping: bool, uphill: bool) -> bool:
     if v_ego > ROLL_FROM:
@@ -179,8 +184,10 @@ class SmoothStops:
     if self.limo:
       self.halting = self._halts(v_ego, stopping, planned, lead_goes)
       self.rolls_in = self._roll_in(v_ego, self.halting, pitch > UPHILL)
-      if self.halting and not stopping:
-        wanted = min(wanted, last)  # what it braked with goes on: the only place where this asks for more than the plan
+      if self.halting and (not stopping or (self.held and v_ego < STOPPED)):
+        # what it braked with goes on: the only place where this asks for more than the plan.
+        # Standing, also after the flicker, for LongControl begins at 0 again
+        wanted = min(wanted, last)
 
     if wanted > 0.0 and v_ego < START_SPEED:
       out = min(wanted, max(last, 0.0) + start_jerk * self.dt)

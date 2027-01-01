@@ -21,7 +21,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPl
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.system.manager.process_config import managed_processes
 from openpilot.tools.longitudinal_maneuvers.maneuversd import MANEUVERS, STRONG_BRAKING_MANEUVERS
-from openpilot.tools.whiskers.lead_scenarios import BRAKE_JERK, BRAKE_LAG, GAS_JERK, MPH, SUBSTEPS, sonata
+from openpilot.tools.whiskers.lead_scenarios import BRAKE_JERK, BRAKE_LAG, GAS_JERK, MPH, SUBSTEPS, Messages, sonata
 from openpilot.whiskers import brake_test
 from openpilot.whiskers.brake_test import ACCEL, RUNNING, BrakeTest
 from openpilot.whiskers.brake_test_text import ENDED, NOT_NOW, UNAVAILABLE, VERDICTS, brake_test_text, verdict
@@ -87,11 +87,13 @@ class Drive:
       radar.leadOne = log.RadarState.LeadData(present=True, dRel=self.lead, vLead=self.v, vLeadK=self.v, modelProb=0.99)
     empty_road(model)
     model.action.desiredAcceleration, model.action.shouldStop = self.model_accel, self.model_stop
-    sm = {
-      'radarState': radar, 'modelV2': model, 'carState': states[-1], 'carControl': car.CarControl(enabled=self.engaged, longActive=long_active),
-      'controlsState': log.ControlsState(longControlState=self.control.long_control_state, curvature=self.curvature, forceDecel=self.soft_disabling),
-      'selfdriveState': log.SelfdriveState(enabled=self.engaged), 'vehicleParameters': log.VehicleParameters()}
+    sm = Messages()
+    sm.receive(radarState=radar, modelV2=model, carState=states[-1], carControl=car.CarControl(enabled=self.engaged, longActive=long_active),
+               controlsState=log.ControlsState(longControlState=self.control.long_control_state, curvature=self.curvature, forceDecel=self.soft_disabling),
+               selfdriveState=log.SelfdriveState(enabled=self.engaged), vehicleParameters=log.VehicleParameters())
+    slowdowns = set(self.planner.slowdowns.sources)
     self.planner.update(sm)
+    assert set(self.planner.slowdowns.sources) == slowdowns, "a slowdown failed, and is off without a word"
     if self.other is not None:
       self.planner.output_a_target = self.other
     asked = None

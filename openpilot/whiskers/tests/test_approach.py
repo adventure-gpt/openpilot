@@ -270,6 +270,22 @@ class TestStop(unittest.TestCase):
                    1.0 if goes else -car.v ** 2 / (2 * max(30.0 - car.x, 0.5)))
         assert car.rule.hold == held and (car.v > 1.0) != held, (car.v, car.x)
 
+  def test_no_stop_of_its_own_far_behind_a_queue_at_a_light(self):
+    """0e 24:30, simulated: it stopped 34 m behind a car that stood at a red light, and still stood there when that one was 280 m away"""
+    for light, own in ((75.0, False), (46.0, True)):  # past the car ahead, or before it
+      with self.subTest(light=light):
+        car = Car(8.0, ONLY["stop"])
+        while car.t < 30.0:
+          goes = car.t > 24.0  # the car ahead sets off at 22 s
+          gap = 64.0 - car.x + max(car.t - 22.0, 0.0) ** 2
+          x, speeds = (car.v * T + T ** 2 / 2, car.v + T) if goes else plan_to_stop(car.v, 30.0 - car.x)
+          car.step(world(car.v, x=x, speeds=speeds, leads=((gap, 2 * max(car.t - 22.0, 0.0)),), lead_accels=(0.0,),
+                         lines=(Line(light - car.x, "signal"),), reach=1000.0),
+                   1.0 if goes else -car.v ** 2 / (2 * max(30.0 - car.x, 0.5)))
+          if gap < 42.0 and not own:  # while ours still rolls, the model alone decides how far it goes
+            assert car.rule.stop_at is None, (car.v, car.x)
+        assert car.rule.hold == own and (car.v > 1.0) != own, (car.v, car.x)
+
   def test_moving_up_ends_with_the_gas_pedal(self):
     rule = Approach(ONLY["stop"], DT_MDL)
     rule.cap(world(3.0), 0.0)
@@ -480,6 +496,20 @@ class TestSlower(unittest.TestCase):
       assert math.isfinite(out) and out <= planned and out >= min(planned, -approach.HARDEST) - 1e-6
       least = rule.floor(w)
       assert least is None or 0.0 <= least <= approach.FLOOR_PUSH
+
+  def test_a_car_that_stands_far_ahead_in_town(self):
+    """Drive 00000035, 1:49: at 20 mph it braked from 84 m on for a car at a stop sign, and the driver pressed the gas five times"""
+    def begins(v: float, speed: float = 0.0, **kwargs) -> float:
+      rule = Approach(ONLY["lead"], DT_MDL)
+      for distance in np.arange(150.0, 5.0, -v * DT_MDL):
+        if rule.cap(world(v, leads=((distance, speed),), lead_accels=(0.0,), **kwargs), 0.0) < -0.3:
+          return distance / v
+      return 0.0
+    town = begins(9.0)
+    assert 4.0 < town < 6.0, town
+    assert begins(9.0, slippery=True) > town + 2.0
+    assert begins(9.0, speed=2.5) > town                     # one that still rolls: as before
+    assert begins(17.0) > 7.5, "and on fast roads: there the camera takes it for a car that drives"
 
 
 class TestMap(unittest.TestCase):
@@ -1328,6 +1358,7 @@ class TestFixedPlace(unittest.TestCase):
     car = self.drive(tap=(4.0, 0.4))
     assert car.rule.hold and car.x < 121.0, car.x
     assert not self.drive(tap=(12.0, 1.3)).rule.hold, "a real press is the driver's word"
+    assert not self.drive(tap=(4.0, 1.6)).rule.hold, "slow and near as well"
 
   def tapped(self, v: float, at: float, seconds: float, lines: tuple = (), by_sign: bool = False) -> Approach:
     rule = Approach(ONLY["stop"], DT_MDL)
@@ -1340,13 +1371,25 @@ class TestFixedPlace(unittest.TestCase):
     for v, at in ((17.9, 60.0), (8.0, 20.0), (3.5, 5.0), (2.5, 12.0)):
       assert self.tapped(v, at, 0.1).stop_at is None, (v, at)
     assert self.tapped(2.0, 5.0, 0.4).stop_at is not None
+    # 0000003a, 2:58: 1.2 s of gas from 5 mph to creep, 8 m before the place where he stood then
+    assert self.tapped(2.3, 9.0, 1.2).stop_at is not None
+    assert self.tapped(2.3, 9.0, 1.6).stop_at is None, "he drives on"
+    assert self.tapped(4.2, 9.0, 1.2, (Line(9.0),), by_sign=True).stop_at is None, "faster, a second is a real press"
+
+  def test_no_gas_toward_the_stop_after_a_tap(self):
+    """0000003a, 2:59: the model wanted 0.5 m/s^2 at 5 mph with 7 m left"""
+    rule = self.tapped(2.2, 8.0, 1.2)
+    assert rule.cap(known(2.2), 0.5) <= 0.0 and rule.stop_at is not None
+    assert self.tapped(0.8, 8.0, 1.2).cap(known(0.8), 0.5) == 0.5, "slow and far from it, it may roll up"
+    rule = self.tapped(2.2, 8.0, 1.6)
+    assert rule.cap(known(2.2), 0.5) == 0.5, "he drives on"
 
   def test_a_sign_on_the_map_stays_after_a_tap(self):
     for v, at in ((15.0, 60.0), (8.0, 20.0), (2.0, 5.0)):
       sign = (Line(at + 2.0),)
       rule = self.tapped(v, at, 0.4, sign, by_sign=True)
       assert rule.stop_at is not None and rule.dismissed <= 0.0, (v, at)
-      assert self.tapped(v, at, 1.2, sign, by_sign=True).stop_at is None, "a real press"
+      assert self.tapped(v, at, 1.6 if v < approach.TAP_SPEED else 1.2, sign, by_sign=True).stop_at is None, "a real press"
     learned = (replace(Line(22.0), learned=True),)
     assert self.tapped(8.0, 20.0, 0.1, learned, by_sign=True).stop_at is None
 

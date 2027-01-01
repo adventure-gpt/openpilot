@@ -15,7 +15,8 @@ from openpilot.tools.whiskers.lead_scenarios import MPH, Messages, Scenario, sim
 from openpilot.whiskers.long_extras import LongExtras
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
 from openpilot.whiskers import smooth_stops
-from openpilot.whiskers.smooth_stops import HARD, HARD_TO_THE_END, ROLL_ROOM, ROLL_TIME, START_JERK, SmoothStops, lead_is_close
+from openpilot.whiskers.smooth_stops import (HALT, HARD, HARD_TO_THE_END, ROLL_ROOM, ROLL_TIME, STANDS_FLICKER, STANDS_GOES, START_JERK, SmoothStops,
+                                             lead_is_close)
 
 MAX_LONGER = 0.5  # m, what the softening may add to a stop, lag and all. The count inside SmoothStops is 0.25
 
@@ -262,6 +263,37 @@ class TestLimoStop(unittest.TestCase):
     self.assertFalse(s.halting, "not for longer than a flicker")
     self.assertGreater(out, run_in[-1])
 
+  def stand(self, close: bool) -> tuple[SmoothStops, LongControl]:
+    """Longer than HALT, with the brakes clamped"""
+    s, control = SmoothStops(limo=True), LongControl(sonata())
+    for _ in range(int((HALT + 2.0) / DT_CTRL)):
+      self.hold(s, control, True, 0.0, close)
+    self.assertLess(s.out, -1.9)
+    return s, control
+
+  def hold(self, s: SmoothStops, control: LongControl, stop: bool, planned: float, close: bool = False, lead_goes: bool = False) -> float:
+    CS = car.CarState(vEgo=0.0, aEgo=0.0, standstill=True)
+    wanted = control.update(True, CS, planned, stop, (-3.5, 2.0))
+    return s.update(0.0, wanted, planned, False, close, stopping=control.long_control_state == LongCtrlState.stopping, lead_goes=lead_goes)
+
+  def test_a_flicker_while_it_stands_lets_nothing_go(self):
+    """0000000d, 15:52 to 16:16: six times in 25 s behind a standing car the brakes let go and came back within 2 s"""
+    for close, lead_goes in itertools.product((False, True), repeat=2):
+      s, control = self.stand(close)
+      for _ in range(3):
+        outs = [self.hold(s, control, False, 0.1, close, lead_goes) for _ in range(10)]
+        outs += [self.hold(s, control, True, 0.0, close, lead_goes) for _ in range(300)]
+        self.assertLess(max(outs), -1.9, (close, lead_goes))
+        self.assertTrue(s.halting)
+
+  def test_a_start_from_a_stand_is_not_held(self):
+    for close in (False, True):
+      s, control = self.stand(close)
+      self.assertGreaterEqual(self.hold(s, control, False, STANDS_GOES + 0.05, close, True), 0.0, "a plan that means it goes at once")
+      s, control = self.stand(close)
+      outs = [self.hold(s, control, False, 0.1, close, True) for _ in range(30)]
+      self.assertLessEqual(sum(out < 0.0 for out in outs) * DT_CTRL, STANDS_FLICKER + 0.01)
+
   def test_driving_off_is_never_held(self):
     for goes in ({"planned": 0.3}, {"lead_goes": True}):
       s = SmoothStops(limo=True)
@@ -272,7 +304,8 @@ class TestLimoStop(unittest.TestCase):
     s = SmoothStops(limo=True)
     for _ in range(500):
       s.update(0.0, -0.45, -0.45, False, False, stopping=True)
-    s.update(0.0, 0.05, 0.05, False, False)
+    for _ in range(round(STANDS_FLICKER / DT_CTRL) + 1):  # no longer than a flicker
+      s.update(0.0, 0.05, 0.05, False, False)
     self.assertFalse(s.halting, "it has stood for long: this is the start")
 
   def test_gaining_speed_on_a_slope(self):
