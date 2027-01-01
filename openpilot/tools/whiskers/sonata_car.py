@@ -319,7 +319,7 @@ class SonataCar:
       self.pressed_at, self.button = now, {CruiseButtons.CANCEL: Buttons.CANCEL, CruiseButtons.RES_ACCEL: Buttons.RES_ACCEL}.get(state.cruise_button,
                                                                                                                               Buttons.SET_DECEL)
     button = self.button if now - self.pressed_at < 0.2 else Buttons.NONE
-    out = [("TCS11", 0, {}), ("SAS11", 0, {"SAS_Angle": state.steering_angle}), ("LVR12", 0, {"CF_Lvr_Gear": 5}),
+    out = [("TCS11", 0, {}), ("SAS11", 0, {"SAS_Angle": state.steering_angle}), ("LVR12", 0, {"CF_Lvr_Gear": 0 if self.world.parked else 5}),
            ("MDPS12", 0, {"CR_Mdps_StrColTq": state.user_torque / 100, "CR_Mdps_OutTq": self.torque * 38, "CF_Mdps_ToiActive": self.torque != 0}),
            ("EMS16", 0, {"CF_Ems_AclAct": state.user_gas > 0 or self.world.gas_pressed, "AliveCounter": f % 4}), ("LKAS11", 2, {"CF_Lkas_MsgCount": f % 16})]
     if f % 2 == 0:

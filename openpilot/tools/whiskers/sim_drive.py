@@ -153,6 +153,8 @@ SCENARIOS = {
   "fast_bend": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 15.6, "lead": None, "lead_gap": 0., "seconds": 45.},
   # straight and two easy bends at 39 mph, the fastest at which angle steering begins: does the car weave, and does the wheel wobble?
   "forty": {"road": [(350, 0), (150, 400), (200, 0), (150, -400), (900, 0)], "speed": 17.4, "lead": None, "lead_gap": 0., "seconds": 60.},
+  # the driver brakes to a stop, turns the wheel, shifts to Park and lets go of it and of the brake: the wheel turns to the middle by itself
+  "park": {"road": STRAIGHT, "speed": 8., "lead": None, "lead_gap": 0., "seconds": 32., "brake": [(6., 14.5)], "park": (14., 200.)},
   # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
   "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
@@ -562,11 +564,19 @@ def main() -> int:
     braked = ([m[1] for m in changes] == ["knav"] * (name == "new_route") and all(m[3] and m[4] < 0.3 and m[0] < 15.0 for m in changes) and
               all(on for t, on, *_ in result["control"] if t > 0.5) and end["speed_end"] > 5.0)
     blocked, share = {} if sum(blocked.values()) < 40 else blocked, 0.8
+  if name == "park":
+    straightens = args.angles == "yes" and "WhiskersSpasStraighten=0" not in (*chosen, *args.settings)
+    told = told and ("Straightening Wheel" in [text for _, text in result["alerts"]]) == straightens
+    braked = (end.get("steer_parked_deg") or 0.0) > 190 and (abs(end["steer_end_deg"]) < 5 if straightens else end["steer_end_deg"] > 190) and \
+             result["speed_end"] == 0.0
+    blocked, share = {} if sum(blocked.values()) < 40 and "0x390" not in blocked else blocked, 0.1  # as for "brake"
   by_angle = panda.get("steered_by_angle_s", 0.0)
   as_expected = {"no": by_angle == 0.0, "drops": 2.0 < by_angle < 10.0, "fails": by_angle > 3.0,
                  "yes": by_angle > 0.6 * end.get("seconds", 0.0)}[args.angles]
   if args.angles == "yes" and name == "ramp":  # onto a highway: by angle up to 43 mph, by torque after that
     as_expected = 5.0 < by_angle < end.get("seconds", 0.0) - 8.0
+  if name == "park" and args.angles == "yes":  # before the brake, and the wheel after it
+    as_expected = by_angle > 5.0
   if name == "gas_start" and args.angles == "yes":  # 5 s of it with the gas
     as_expected = by_angle > end.get("seconds", 0.0) - 3.5
   false_speeds = panda.get("false_speeds") or {}  # for the power steering, spas_steering.py

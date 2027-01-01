@@ -87,6 +87,8 @@ class Road:
     return i + float(d @ (math.cos(h), math.sin(h))), float(d @ (-math.sin(h), math.cos(h)))
 
 
+TIRE_TWIST = 32.0  # degrees at the wheel, and how soon the parked car's wheel follows an angle: recorded on 2026-12-31
+PARKED_LAG = 0.06  # s
 NUDGE = 30000.0  # as the simulated Sonata has it: 300 at the wheel, where 150 counts as steering
 
 
@@ -95,7 +97,8 @@ class SimpleWorld(World):
                trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
                reveal: float | None = None, sonata: bool = False, gas: tuple[float, float] | None = None, map_info: dict | None = None,
                brake: list[tuple[float, float]] | None = None, presses: list[tuple[float, str]] | None = None,
-               lane: float = LANE, lines: bool = True, place: float = 0.0, clutter: list[tuple[float, float, float]] | None = None):
+               lane: float = LANE, lines: bool = True, place: float = 0.0, clutter: list[tuple[float, float, float]] | None = None,
+               park: tuple[float, float] | None = None):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
     signals when asked to, and with "nudge" turns the wheel a little that way after it. With "from" it is set that many seconds after engaging.
@@ -106,6 +109,7 @@ class SimpleWorld(World):
     "limits": [(m after engaging, mph)], "highway": (where a ramp begins and where it becomes a highway, m after engaging, and the limit there, mph),
     "reach": m of road ahead that the map answers for. Without it the car takes it that there is no map.
     clutter: standing things that only the radar reports: (m after engaging, m to the left, from how far the radar has it). Nothing is there to hit.
+    park: (seconds after engaging, degrees): the lever goes to Park, and in the two seconds before the driver turns the standing car's wheel that far.
     lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace, self.lane = status_q, road, seconds, trace, lane
@@ -117,7 +121,8 @@ class SimpleWorld(World):
     self.steer_lag = STEER_LAG
     self.lead_v = 0.0
     self.lead, self.lead_s = lead, 20.0 + FRONT + lead_gap
-    self.lines, self.place, self.clutter = lines, place, clutter or []
+    self.lines, self.place, self.clutter, self.park = lines, place, clutter or [], park
+    self.tires = 0.0  # degrees at the wheel, of the parked car
     self.s, self.offset = 20.0, place
     self.xy, self.yaw = road.at(self.s, place), float(road.heading[20])
     self.v, self.a, self.steer = speed, 0.0, 0.0
@@ -175,7 +180,14 @@ class SimpleWorld(World):
     if self.brake_pressed:
       wanted_accel = -DRIVER_BRAKES
     self.a += (wanted_accel - self.a) * min(dt / self.accel_lag, 1.0)
-    self.steer += (wanted_steer - self.steer) * min(dt / self.steer_lag, 1.0)
+    steer_lag = self.steer_lag
+    if self.turns_by_hand:
+      wanted_steer = self.tires = self.park[1]
+    elif self.parked:  # nothing turns the wheel but angles. The standing tires twist, and turn it back when it is let go
+      steer_lag = PARKED_LAG
+      wanted_steer = self.car.spas_angle if self.car is not None and self.car.spas_state == 5 else self.tires
+    self.steer += (wanted_steer - self.steer) * min(dt / steer_lag, 1.0)
+    self.tires = max(self.steer - TIRE_TWIST, min(self.steer + TIRE_TWIST, self.tires))
     self.v = max(0.0, self.v + self.a * dt)
     self.yaw_rate = float(-self.VM.calc_curvature(math.radians(self.steer), self.v, 0.0) * self.v)  # clockwise; steering left is positive
     self.yaw += self.yaw_rate * dt
@@ -228,6 +240,7 @@ class SimpleWorld(World):
                                                 "last_10_s": round(float((self.lane - CAR_WIDTH) / 2 - np.median(h[h[:, 0] > t - 10, 2])), 2)},
         "line_gap_min_m": None if self.may_change_lanes or not self.lines else round(float((self.lane - CAR_WIDTH) / 2 - np.abs(h[:, 2]).max()), 2),
         "gap_min_m": round(float(h[:, 3].min()), 1) if self.lead is not None else None,
+        "steer_parked_deg": round(float(np.interp(self.park[0], h[:, 0], h[:, 5])), 1) if self.park is not None else None, "steer_end_deg": round(self.steer, 1),
         "hardest_brake": round(float(h[:, 4].min()), 1), "impact_mph": round(max(self.v - self.lead_v, 0.0) * 2.237, 1) if reason == "collision" else None,
         "car": self.car.report() if self.car is not None else None}))
       self.exit_event.set()
@@ -235,6 +248,14 @@ class SimpleWorld(World):
   @property
   def gas_pressed(self) -> bool:
     return self.gas is not None and self.engaged_at is not None and self.gas[0] <= time.monotonic() - self.engaged_at < self.gas[1]
+
+  @property
+  def parked(self) -> bool:
+    return self.park is not None and self.engaged_at is not None and time.monotonic() - self.engaged_at >= self.park[0]
+
+  @property
+  def turns_by_hand(self) -> bool:
+    return self.park is not None and self.engaged_at is not None and 0.0 <= self.park[0] - (time.monotonic() - self.engaged_at) < 2.0
 
   @property
   def brake_pressed(self) -> bool:
@@ -248,6 +269,8 @@ class SimpleWorld(World):
       state.user_gas = 0.3
     if self.route is not None and self.route.get("nudge") and self.asked_at is not None and 2.5 < time.monotonic() - self.asked_at < 3.1:
       state.user_torque = NUDGE if self.asked_side == "left" else -NUDGE
+    if self.turns_by_hand:
+      state.user_torque = math.copysign(NUDGE, self.park[1])
     if self.brake_pressed:
       state.user_brake = 0.3
     for at, button in self.presses:

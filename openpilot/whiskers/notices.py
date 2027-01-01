@@ -23,6 +23,7 @@ from openpilot.whiskers.road_notices import RoadNotices
 from openpilot.whiskers.sign_camera_off import SignCameraOff
 from openpilot.whiskers.speed_chime import SpeedChime
 from openpilot.whiskers.stop_ahead import StopAhead
+from openpilot.whiskers.straightening import Straightening
 from openpilot.whiskers.tight_turn import TightTurnWarning, YourTurn
 from openpilot.whiskers.too_tight import TooTight
 from openpilot.whiskers.trip_goes_on import TripGoesOn
@@ -41,6 +42,7 @@ class Source(Protocol):
 
 # the most urgent first. Without a setting here, the source has its own
 SOURCES: tuple[tuple[str, type[Source]], ...] = (
+  ("WhiskersSpasStraighten", Straightening),  # only in Park, and while the wheel moves
   ("WhiskersStopAhead", StopAhead),
   ("WhiskersTooTight", TooTight),  # a second or two before the turn
   ("WhiskersFinishTurn", TurnTaken),  # two seconds, and it says who steers

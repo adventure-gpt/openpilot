@@ -7,6 +7,21 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## The wheel straightens by itself after parking (home27), never tried in the car
+
+Asked for by Bryan, 2026-12-31. Lever in Park, hands off: after 1.5 seconds the wheel turns to the middle by itself, without a foot on the brake. On by default
+(`WhiskersSpasStraighten`, Driving, "Straighten Wheel After Parking"), needs `WhiskersSpasSteering`. `openpilot/whiskers/straighten_wheel.py`, once for each time in Park, only if
+the wheel is more than 15 degrees off, 90 degrees per second, 8 seconds at most, from full lock. A hand, a door, Cancel, shifting, the engine off, a fault or a curb ends it at once.
+
+**It changes panda** (the firmware is flashed anew): `HyundaiSafetyFlags.SPAS_STRAIGHTEN` lets a parked SPAS11 through without a foot on the brake, but only in Park, standing, with the
+engine running, controls off, no hand, and only toward the middle or within 45 degrees of it. Without the bit panda is as before. All 16 bits of the
+parameter are in use, so it shares 4096 with the set speed buttons, which need the car's own cruise and so never go with SPAS11.
+
+On the three recorded parked runs the wheel sprang back to 32 degrees when it was let go in the middle, because standing tires twist. So it goes 32 degrees past the
+middle and back. **That this leaves it straight is a model, not a measurement**: `rests` in `WhiskersSpasStraightenResult` says where it ended up.
+**Not known:** whether the power steering takes the handshake in Park without the brake. It did with the brake, and nothing says that it reads the brake.
+Wheels turned to the curb on a hill get straightened, too: hold the wheel for 20 seconds, or turn it off.
+
 ## Always by angle below 40 mph, and does it wobble (home26), never driven
 
 Asked for by Bryan, 2026-12-31: angle steering all the time, on straight road too, and faster than before. It begins below 40 mph, goes on up to 43, and is taken again below

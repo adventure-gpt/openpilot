@@ -245,6 +245,12 @@ FEATURES: tuple[Feature, ...] = (
     "Once it steers that way it goes on up to 43 mph. That way it may turn the wheel much farther. Your hand on the wheel pauses it, braking ends it. " +
     "Wherever the power steering doesn't take an angle, the usual steering goes on. If the car ever shows a steering fault, turn it off."),
     default=True, next_drive=True, parked=True),
+  Feature("WhiskersSpasStraighten", Place.DRIVING, tr_noop("Straighten Wheel After Parking"), tr_noop(
+    "Shift to Park and let go of the wheel: after a second and a half it turns to the middle by itself, a little past it and back. Your foot doesn't have to " +
+    "be on the brake. It stops at once when you hold the wheel, open a door, press Cancel, shift or turn the car off, and doesn't try again until you park " +
+    "the next time. Keep hands and arms out of the wheel. If you turn your wheels to the curb on a hill, hold the wheel or turn this off. " +
+    "Needs Steer by Angle at Low Speed."),
+    default=True, next_drive=True, parked=True),
 
   # *** Alerts ***
   Feature("WhiskersRunsWide", Place.ALERTS, tr_noop("Take Control Only When Needed"), tr_noop(

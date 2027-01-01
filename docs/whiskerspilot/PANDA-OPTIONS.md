@@ -8,6 +8,7 @@ Decided on 2026-12-24, the last one on 2026-12-29, and steering after braking on
 | Keep Steering After Braking | **Withdrawn** on 2026-12-31 after driving with it: "I think I will never want that". The brake has to switch everything off | No switch, only the simulator can turn it on. With it on, the engine pushed against the brake, up to full throttle |
 | More Steering Power Below 40 mph | **Approved**: "fix these turn limits, including the car's limit" | Yes, off by default, slow speeds only |
 | Quicker Steering Below 34 mph | **Not decided**, built 2026-12-30 on `whiskerspilot-panda-deep` | On that branch only, off by default |
+| Straighten Wheel After Parking | **Approved** on 2026-12-31: "Editing the safety code is allowed" | Yes, on by default, only in Park |
 
 Only Keep Steering After Braking has been driven with. More Steering Power was tried once in a driveway. The others haven't been tried in a car.
 
@@ -111,6 +112,18 @@ one of the bends where it ran wide. Claude reads the torque and any fault from t
 - Upstream would use bit 1024 next. After every upstream sync check that it is still free.
 
 **First in an empty lot:** 5 to 25 mph, gentle and then tight curves both ways, with the switch off and then on. No swinging, no warning on the dash.
+
+## 5. Straighten wheel after parking
+
+Lever in Park, hands off, and the wheel turns to the middle by itself, without a foot on the brake. Only the 2020 Sonata, only with Steer by Angle at Low Speed.
+
+- **What changes in panda** (`safety/modes/hyundai.h`): parked, parking steering messages needed a foot on the brake. With `SPAS_STRAIGHTEN` (bit 4096, which means the set-speed buttons only with the car's
+  own cruise) they pass without it, if the lever is in Park, no wheel turns, the engine runs, controls are off and no hand is on the wheel. And then only toward the middle: never further out than
+  the wheel already is, or than 45 degrees.
+- **What stays:** 125 degrees per second, 30 degrees from the wheel at most, 450 in all, the handshake, and that letting go is always allowed.
+- **What could go wrong:** the wheel turns while somebody has an arm in it, or holds on to it to get out. A hand or an open door ends it, but a light touch isn't felt. Wheels that were
+  turned to the curb on a hill get straightened: hold the wheel for 20 seconds after parking, or turn it off.
+- **Tested:** opendbc's safety tests, openpilot's tests against panda's real code, and a simulated drive that ends in Park. Not in the car.
 
 ## How far the set-speed option is tested
 
