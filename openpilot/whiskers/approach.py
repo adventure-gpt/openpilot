@@ -225,10 +225,14 @@ WAIT_GIVES = ((0.35, 0.6), (0.0, 0.8))
 WAIT_JERK = 1.0          # m/s^3, to let go of what it was braking with
 SIGN_BEFORE = 1.5        # m that it plans to stand before the model's place at such a sign, because the brakes answer late...
 SIGN_BEFORE_SHARE = 0.25  # ...and no more than this share of what is left, so that the last meters don't get harder
-# Where the camera shows that there is room (seen_line.py), the last meters are let go of sooner and the car stands up to 1 m farther. Not at lights
+# Where the camera shows that there is room (seen_line.py), the last meters are let go of sooner and the car stands up to 1 m farther.
+# At a light only up to a painted line, by up to 2.5 m, and so it begins sooner
 ROLL_ON_ROOM = 0.3       # m, less isn't worth it
 ROLL_ON_BELOW = 3.0      # m/s. Begun sooner, it only braked later and then harder
+ROLL_ON_LIGHT = 6.0      # m/s, the same at a light
 ROLL_ON_MODEL = (-2.4, -1.8)  # m/s^2, over this the model gets its way
+ROLL_ON_PLACE = (1.5, 3.5)  # at a light: times what stopping at the model's own place takes, and m/s^2 at most. The car passes that place at a walk, and there
+                         # the model asks for ever more: 1.9 m/s^2 at 3 mph at 0000004a 8:54. What it asks for beyond this is for something else
 ROLL_ON_LEAST = 0.45     # m/s^2
 ROLL_ON_ASKS = 2.0       # m before it, until then it looks again whether there is room
 ROLL_ON_KNOWN = 8.0      # m before it, at least, the car has to have settled on this stop. At 0c 2:21 he had pressed the gas, and the model's next place,
@@ -433,6 +437,7 @@ class World:
   slippery: bool = False            # wipers on and near freezing
   spare: float = 1.0                # s that are kept behind a car that is stopping: driving_mode.py
   farther: Callable[[float], float] = lambda stop: 0.0  # m that the car may stand after the model's place at a stop sign, m ahead: seen_line.py
+  to_light: Callable[[float], float | None] = lambda stop: None  # m to where it may stand at a red light whose painted line is surely seen, or None
   green: Callable[[float], bool] = lambda distance: False  # whether the camera sees a green light there, m ahead, and no red one: seen_lights.py
   red: Callable[[float], bool] = lambda distance: False    # or a red one that is for us
 
@@ -510,6 +515,7 @@ class Approach:
     self.short = 0.0                   # m/s^2 that the brakes gave less
     self.last = 0.0                    # what was asked for in the frame before
     self.stands_at: float | None = None  # by the odometer, see _roll_on. -1: not at this one
+    self.to_paint = False              # and that is before the painted line of a light
     self.known_from = 0.0              # m to this stop when the car settled on it
     self.waits: float | None = None    # m/s^2, the least that the model may ask for on the way there
     self.marks: deque[tuple[float, float]] = deque()  # (m driven, m from the start to the plan's slowest place), while that looks like a line
@@ -609,9 +615,22 @@ class Approach:
   def _roll_on(self, w: World) -> float | None:
     """m to where the car stands at a stop sign, if that is farther than the model's place"""
     near = {line.kind for line in self._ahead(w) if abs(line.distance - (self.stop_at or 0.0)) < MAP_NEAR}
-    if not self.on.line or self.stop_at is None or self.holding or w.leads or w.v > ROLL_ON_BELOW or near != {"stopSign"}:
-      self.stands_at = None
+    # near the light the map may name something else for a moment: 00000040 2:43 had a yield sign there from 3 m before the model's place on
+    light = near == {"signal"} or (self.to_paint and "stopSign" not in near)
+    if (not self.on.line or self.stop_at is None or self.holding or w.leads or w.v > (ROLL_ON_LIGHT if light else ROLL_ON_BELOW)
+        or not (light or near == {"stopSign"})):
+      self.stands_at, self.to_paint = None, False
       return None
+    if light:
+      room = w.to_light(self.stop_at)
+      if self.to_paint and room is not None:
+        self.stands_at = min(self.stands_at, self.odometer + room)  # seen from nearer its place is known better, but never farther than at first
+      elif self.stop_at > ROLL_ON_ASKS:  # a line that is gone again was none
+        self.to_paint = room is not None and room - self.stop_at > ROLL_ON_ROOM and self.known_from >= ROLL_ON_KNOWN
+        self.stands_at = self.odometer + room if self.to_paint else -1.0
+      elif self.stands_at is None:
+        self.stands_at = -1.0
+      return max(self.stands_at - self.odometer, 0.0) if self.stands_at >= 0.0 else None
     if self.stands_at is None or (self.stands_at < 0.0 and self.stop_at > ROLL_ON_ASKS):  # the road there comes into sight only now
       more = w.farther(self.stop_at) if self.known_from >= ROLL_ON_KNOWN else 0.0
       self.stands_at = self.odometer + self.stop_at + more if more > ROLL_ON_ROOM else -1.0
@@ -1112,6 +1131,8 @@ class Approach:
     self.asked["stop"] = max(-up, 0.0) if up is not None and not self.holding else self._stop(w, planned) if self.on.stop else 0.0
     if self.stop_at is not None and self.by_sign:
       self.asked["sign"] = 0.0  # the stop has it now, and may know the line better
+    if self.to_paint and self.stands_at is not None and self.stop_at is not None:
+      self.asked["even"] = 0.0  # that is for the model's place, before the line
 
     reason = max(self.asked, key=lambda name: self.asked[name])
     wanted = -self.asked[reason] if self.asked[reason] > 0.0 else None
@@ -1157,13 +1178,15 @@ class Approach:
   def wait(self, w: World) -> float | None:
     """The least that the model may ask for on the way to a stop sign, on the map or not, or None. Runs after cap() of the frame before, which settled where"""
     at = self.stop_at
-    if (not self.on.stop or at is None or self.holding or w.leads or w.a_model >= 0.0 or not (self.unmapped or self._at_line(w, at))
+    if (not self.on.stop or at is None or self.holding or w.leads or w.a_model >= 0.0 or not (self.unmapped or self.to_paint or self._at_line(w, at))
         or (float(self._curve_speeds(w).min()) < w.v + CURVE_MARGIN and at > 10.0)):
       self.waits = None
       return None
-    if self.stands_at is not None and self.stands_at >= 0.0 and w.v <= ROLL_ON_BELOW:
-      least = -max(self.last, ROLL_ON_LEAST)
-      least = float(least + np.interp(w.a_model, ROLL_ON_MODEL, (1.0, 0.0)) * min(w.a_model - least, 0.0))
+    if self.stands_at is not None and self.stands_at >= 0.0:
+      # at a light from what the stop takes: what was asked for last holds the model's own braking, which is for a place up to 2.5 m nearer
+      least = -max(self.asked["stop"] if self.to_paint else self.last, ROLL_ON_LEAST)
+      own = max(min(ROLL_ON_PLACE[0] * w.v ** 2 / (2 * max(at, 0.3)), ROLL_ON_PLACE[1]) + ROLL_ON_MODEL[1], 0.0) if self.to_paint and w.hint < FLOOR_HINT else 0.0
+      least = float(least + np.interp(w.a_model + own, ROLL_ON_MODEL, (1.0, 0.0)) * min(w.a_model - least, 0.0))
       self.waits = min(least, (w.a_model if self.waits is None else self.waits) + WAIT_JERK * self.dt)
       return self.waits
     even = w.v ** 2 / (2 * max(at - max(SIGN_LAG * w.v, min(SIGN_BEFORE, SIGN_BEFORE_SHARE * at)), 0.5))
@@ -1348,7 +1371,7 @@ class PlannerApproach:
       hint=model.leadsV3[0].prob if len(model.leadsV3) else 0.0, follow=follow,
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
       turn=turn, lines=lines, bends=bends, reach=reach, limit=limit, firm=min(stopping.firm, gentle), spare=stopping.spare,
-      slippery=slippery, green=self.lights.clear, red=self.lights.stops, farther=self.line.farther)
+      slippery=slippery, green=self.lights.clear, red=self.lights.stops, farther=self.line.farther, to_light=self.line.to_light)
 
   def floor(self, sm, v_set: float, follow: float, a_model: float, eased: bool) -> float:
     """The model's request, raised on clear road. Comes first in a frame.

@@ -821,7 +821,8 @@ class TestStopSign(unittest.TestCase):
 
   def test_as_before_without_room_or_setting(self):
     assert self.roll_on(0.0).asked == self.roll_on(0.2).asked == self.roll_on(1.5, on=False).asked
-    assert self.roll_on(1.5, "signal").asked == self.roll_on(0.0, "signal").asked
+    assert self.roll_on(1.5, "signal").asked == self.roll_on(0.0, "signal").asked, "a road without a line is no reason at a light"
+    assert self.to_light(2.5, on=False).asked == self.to_light(None).asked
     rule = Approach(Settings(), DT_MDL)
     for lines, leads in (((Line(5.0, "stopSign", False), Line(6.0, "signal", False)), ()), ((Line(5.0, "stopSign", False),), ((8.0, 0.0),)), ((), ())):
       rule.stop_at, rule.known_from = 1.0, 30.0
@@ -833,6 +834,50 @@ class TestStopSign(unittest.TestCase):
     assert abs(rule._roll_on(there) - 2.0) < 0.01
     rule.stands_at, rule.known_from = None, 3.6
     assert rule._roll_on(there) is None, "0c 2:21, a stop that it settled on just before"
+
+  def to_light(self, more: float | None, sees: float = 8.0, flicker: float = -1.0, gone: float = -1.0, on: bool = True) -> Car:
+    """A red light. The model stops at 90 m, and from that far before it on the camera sees a line with room for that much more.
+    flicker: m before it, from where the map has a yield sign instead. gone: and from where the line isn't seen any more"""
+    car = Car(9.0, Settings(line=on))
+    while car.t < 40.0 and not (car.v == 0.0 and car.rule.hold):
+      left = max(90.0 - car.x, 0.0)
+      x, speeds = plan_to_stop(car.v, left) if left < 60.0 else (car.v * T, np.full(len(T), car.v))
+      model = -min(car.v ** 2 / (2 * max(left, 0.5)), 1.5) if left < 25.0 else 0.0
+      seen = more is not None and gone < left < sees
+      w = world(car.v, x=x, speeds=speeds, a_model=model, lines=(Line(95.0 - car.x, "yield" if left < flicker else "signal", False),), reach=400.0,
+                to_light=lambda stop, room=90.0 + (more or 0.0) - car.x, seen=seen: max(room, stop) if seen else None)
+      least = car.rule.wait(w)
+      car.step(w, model if least is None else max(model, least))
+    assert car.v == 0.0 and car.rule.hold, "it has to stand, not creep"
+    return car
+
+  def test_up_to_the_line_of_a_light(self):
+    """00000040 2:43 and 0000004a 8:54: openpilot stood 5.6 and 5.1 m before the line of a red light, camera to paint, the driver does at 2 to 4.4"""
+    before = self.to_light(None)
+    for more in (0.8, 1.5, 2.5):
+      for sees in (5.0, 8.0, 12.0):
+        after = self.to_light(more, sees)
+        assert before.x + 0.5 * more < after.x < 90.0 + more + 0.1, (more, sees, before.x, after.x)
+        assert min(after.asked) > min(before.asked) - 0.15, "not harder for it"
+
+  def test_a_light_that_the_map_loses(self):
+    assert abs(self.to_light(2.0, flicker=3.3).x - self.to_light(2.0).x) < 0.1
+
+  def test_a_line_that_was_none(self):
+    assert self.to_light(2.5, gone=4.0).x < 90.2, "back to the model's place"
+
+  def test_the_model_overrules_the_line(self):
+    """What it asks for at a light beyond what its own place takes is for something else. And none of it is held back where it may see a car"""
+    def least(v: float, at: float, model: float, hint: float = 0.0) -> float:
+      rule = Approach(ONLY["stop"], DT_MDL)
+      rule.stop_at, rule.stands_at, rule.to_paint, rule.waits = at, at + 2.5, True, model
+      rule.asked["stop"] = 0.6
+      for _ in range(60):
+        least = rule.wait(world(v, a_model=model, hint=hint, lines=(Line(at + 4.0, "signal", False),)))
+      return least
+    assert least(3.0, 4.0, -3.5) == -3.5, "its place takes 1.1"
+    assert least(1.5, 0.5, -3.0) > -1.0, "0000004a 8:54: its place is right ahead, the line isn't"
+    assert least(1.5, 0.5, -3.0, hint=0.5) == -3.0
 
   def test_a_light_is_no_reason_to_creep(self):
     """0e 17:40: 6.4 s below 10 mph up to a red light on the map, where the driver takes 2.7"""

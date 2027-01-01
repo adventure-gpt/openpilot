@@ -58,7 +58,8 @@ FEATURES: tuple[Feature, ...] = (
     "pedal waves one through. It can still miss a sign or a light: be ready to brake."), default=True, next_drive=True, untried=False),
   Feature("WhiskersStopAtLine", Place.DRIVING, tr_noop("Stop Closer to the Line"), tr_noop(
     "Stops up to 3 feet farther ahead at a stop sign when the camera shows that there is room: up to a painted stop line that it sees, or 3 feet " +
-    "farther where it sees the road and no line. Otherwise it stops where the driving model wants to. Needs Look for Signs and Lights."),
+    "farther where it sees the road and no line. At a red light it moves up by as much as 8 feet, but only to a painted line that it surely sees. " +
+    "Otherwise it stops where the driving model wants to. Needs Look for Signs and Lights."),
     default=True, next_drive=True),
   Feature("WhiskersEarlyBraking", Place.DRIVING, tr_noop("Brake Earlier and Evenly"), tr_noop(
     "Starts to slow down as soon as the driving model plans to, at an even pace, instead of late and hard."), default=True, next_drive=True, untried=False),

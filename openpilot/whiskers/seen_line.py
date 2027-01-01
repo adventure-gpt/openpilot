@@ -15,6 +15,10 @@ from openpilot.whiskers.road_signs import BUMPER
 SERVICE = 'whiskersRoadSigns'
 NO_LINE = 1.0             # m farther where there is none. Bryan drove on by 1.3 and 3.1 m
 TO_LINE = 1.0             # m farther at the most, up to a line that is seen. With 1.5 it came over a crosswalk's edge at 00000007 2:17 in 9 of 100 tries
+# At a red light the model stands 4 to 6 m before the line, camera to paint: 5.6 and 5.1 m where openpilot stopped (00000040 2:43, 0000004a 8:54), the driver
+# at 2.0, 4.0 and 4.4. The line there is known from 11 to 16 m on. There the car goes on to it only with the paint in sight, never because there is none
+LIGHT_BEFORE = 3.0        # m from the camera to the line: about 1 m before the bumper
+LIGHT_MOST = 2.5          # m farther than the model's place, at most
 BELONGS = 8.0             # m after the model's place, up to where a line can be this stop's. Before it, too: at 0000000e 4:24 the model's place moved past one
 BEFORE = 5.0              # m, the same for what may be a line
 SHOW = (1.5, 2.0, 2.5, 3.0, 3.5, 4.0)  # m after the model's place, that the pictures have to show: where the bumper is, and what lies before it a meter on
@@ -55,3 +59,11 @@ class SeenLine:
       return 0.0
     shown = [[near <= place + part <= far for part in SHOW] for near, far in self.looks]
     return NO_LINE if sum(map(any, shown)) >= LOOKS and all(map(any, zip(*shown, strict=True))) else 0.0
+
+  def to_light(self, stop: float) -> float | None:
+    """m from here to where the car may stand at a red light: before the painted line that is surely seen. None without one"""
+    place = self.odometer + stop
+    if not math.isfinite(place) or self.line is None or self.line - place >= BELONGS:
+      return None
+    near = [band for band in self.bands if -BEFORE < band - place < BELONGS]
+    return float(stop + min(max(min([self.line, *near]) - LIGHT_BEFORE - place, 0.0), LIGHT_MOST))

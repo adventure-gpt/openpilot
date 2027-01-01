@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace as NS
 
 from openpilot.whiskers.road_signs import BUMPER
-from openpilot.whiskers.seen_line import LOOKS, NO_LINE, SERVICE, TO_LINE, SeenLine
+from openpilot.whiskers.seen_line import LIGHT_BEFORE, LIGHT_MOST, LOOKS, NO_LINE, SERVICE, TO_LINE, SeenLine
 
 DT = 0.05
 
@@ -61,3 +61,16 @@ class TestSeenLine(unittest.TestCase):
     assert seen.farther(5.5) == seen.farther(7.0) == 0.0, "only a part of the road there was seen from close enough"
     assert seen.farther(30.0) == 0.0, "another place"
     assert seen.farther(float("nan")) == 0.0
+
+  def test_at_a_light_only_up_to_a_line(self):
+    def room(line=0.0, band=0.0):
+      seen = SeenLine()
+      for _ in range(2 * LOOKS):
+        seen.update(Mail(line=line, band=band, roadFrom=5.0, roadTo=14.0), 0.0, DT)
+      return seen.to_light(6.0)
+    assert room() is None and room(band=10.0) is None, "no line, or not surely one"
+    assert abs(room(line=10.5, band=10.5) - (10.5 - LIGHT_BEFORE)) < 1e-6
+    assert room(line=10.5, band=9.8) < 7.0, "the nearest look counts"
+    assert room(line=13.0) == 6.0 + LIGHT_MOST and room(line=7.0) == 6.0, "never nearer than the model's place"
+    assert room(line=14.5) is None, "another one's"
+    assert type(room(line=10.5)) is float
