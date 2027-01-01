@@ -588,7 +588,7 @@ In the closed loop with the measured lateness, the most above the set speed: 0c 
   second), the braking that is already there now goes on until the stop takes over. It never adds any, never more than stopping evenly takes, and it ends at once when
   the light turns green, a car is ahead or the camera is no longer sure. Nothing changes with Look for Stop Signs and Lights off.
 - **5:24, a stop sign:** the brakes gave 0.5 m/s² less than the 1.0 asked for from 10 to 6 mph, and what was missing was made up for only above 1.2 (`SHORT_ASKED`).
-  Now from 0.8. At 31 other recorded stops the largest change of the braking asked for was 0.15 m/s².
+  Now from 0.8. At 30 other recorded stops the largest change of the braking asked for was 0.13 m/s².
 - **The chime at 8:44** came because the camera told one light twice, 43 and 14 m ahead. A light that turns up short of one already known no longer warns while
   WhiskersPilot itself brakes enough for the known one. The price: two real red lights less than 40 m apart, the nearer one seen last, count as one for the warning.
 - Replayed on recorded logs with a virtual car, not driven.
