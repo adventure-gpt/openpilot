@@ -586,10 +586,7 @@ def by_radius(curve: Curve, turning_at: np.ndarray, turned: np.ndarray) -> list[
   rough, tight = at[curvature >= TIGHT_SHARE / curve.radius], at[curvature >= share / curve.radius]
   if len(tight) == 0:
     return [curve]
-
-  def tight_part(start: float, end: float) -> tuple[float, float]:
-    return start if start - curve.start >= LEAD_IN else curve.start, end if curve.end - end >= LEAD_IN else curve.end
-  start, end = usual = max(float(rough[0]) - STEP, curve.start), min(float(rough[-1]) + PAST, curve.end)
+  start, end = max(float(rough[0]) - STEP, curve.start), min(float(rough[-1]) + PAST, curve.end)
   # The higher share only where the other finds nothing to part, or the easement into the tight bend would count as the gentle one's. And only for enough
   # of a bend beside the tight part: what bends too little for a curve of its own is left out, and here that isn't gentle
   if turn(curve.start, start) * side < CURVE_HEADING:
@@ -600,11 +597,9 @@ def by_radius(curve: Curve, turning_at: np.ndarray, turned: np.ndarray) -> list[
     sooner = float(tight[-1]) + max(PAST, into)
     if turn(min(sooner, curve.end), curve.end) * side >= PART_HEADING + PART_MARGIN:
       end = sooner
-  if (start, end) != usual and abs(turn(*tight_part(start, end))) < PART_HEADING + PART_MARGIN:
-    start, end = usual  # too little is left for the tight part
-  start, end = tight_part(start, end)
-  before, behind = start > curve.start, end < curve.end
-  if not (before or behind) or abs(turn(start, end)) < PART_HEADING:
+  before, behind = start - curve.start >= LEAD_IN, curve.end - end >= LEAD_IN
+  start, end = start if before else curve.start, end if behind else curve.end
+  if not (before or behind) or abs(turn(start, end)) < PART_HEADING + (PART_MARGIN if share > TIGHT_SHARE else 0.0):
     return [curve]
   parts, corner = [], curve.heading
   for low, high, here in ((curve.start, start, before), (end, curve.end, behind)):

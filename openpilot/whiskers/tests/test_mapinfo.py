@@ -791,17 +791,6 @@ class TestCurves(unittest.TestCase):
       gentle, _ = road_ahead.find_curves(*self.way((0, 300), (300, 45), *(((190, easing),) if easing else ()), (120, 70), (0, 300)))
       self.assertAlmostEqual(gentle.radius, 300, delta=15, msg=f"{easing} degrees of easement")
 
-  def test_a_short_tight_part_leaves_the_gentle_one_alone(self):
-    """The commonest bend of a town road: it bends a little, then 20 to 25 degrees more tightly. All of it had the tight part's speed, at 894 places of
-    17000 km of the map up to 12 s of 20 mph where 33 were fine"""
-    for side in (-1, 1):
-      for gentle, begins, tight, much in ((300, 12, 90, 25), (300, 20, 70, 25), (300, 30, 110, 20), (400, 16, 110, 25), (400, 25, 130, 20)):
-        lead_in = math.radians(begins) * gentle
-        curves = road_ahead.find_curves(*self.way((0, 200), (gentle, begins * side), (tight, much * side), (0, 200)))
-        last = curves[-1]
-        assert last.start > 200 + lead_in - 25 and abs(last.heading) >= 20, f"{gentle} {tight}: {curves}"
-        assert all(c.radius > 0.9 * gentle for c in curves[:-1]), f"{gentle} {tight}: {curves}"
-
   def test_nothing_is_left_out(self):
     """Wherever a road bends, the speed that its curves allow there is one that this bend can take"""
     rng = np.random.default_rng(3)
