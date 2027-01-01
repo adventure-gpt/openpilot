@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from openpilot.cereal import car, messaging
+from opendbc.car.structs import car
+from openpilot.cereal import messaging
 from openpilot.common.basedir import BASEDIR
 from openpilot.whiskers import drive_guard
 from openpilot.whiskers.gear_file import GearFile
