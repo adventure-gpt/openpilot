@@ -10,9 +10,13 @@ Settings, Whiskers, Driving, **Smoother Stops**. On by default since 2026-12-24.
 openpilot holds about the same braking until the car stands, so the body dips and settles. In public logs of this car, openpilot's stops end at
 a median of 0.6 m/s² of braking, and one in ten at 0.8 or more.
 
-With the setting on, three things change in the request that goes to the car (`openpilot/whiskers/smooth_stops.py`, run by controlsd):
+With the setting on, these things change in the request that goes to the car (`openpilot/whiskers/smooth_stops.py`, run by controlsd):
 
 - **Below 2 m/s (4.5 mph)** the braking is let off toward 0.4 m/s² as the car comes to a stop.
+  Since 2026-12-31 it goes by the speed the car will have 0.35 s later, because the brakes follow that late: 0.15 s of delay and a lag of 0.35 s, fitted to 17 stops of seven
+  recorded drives (rms 0.17 m/s²; 0.29 without lateness). At 0000003d 6:24 it asked for 0.5 at 1 mph and the car still slowed down with 1.1.
+- **No crawl at the end.** At walking pace the engine pushes at idle, by 0 to 0.5 m/s², more at one stop than at another. So the last half meter took up to 2.8 s at under 1 mph (drives
+  21, 3f, 40, 42). While the car slows by less than 0.2 m/s² there, it gets more braking, by 1 m/s³, 0.5 at most and never more than openpilot asks for. Never driven.
 - **Braking builds gradually** in those last meters, so letting off isn't followed by a second lurch. Once standing, the brakes build up to what
   holds the car.
 - **Starting off** behind a car, the push builds at 2.5 m/s³ at most in Normal and 3.5 in Aggressive mode (1.5 before 2026-12-29, and with Pulling Off on Calm). This never brakes less, it only accelerates a little later.
@@ -20,7 +24,7 @@ With the setting on, three things change in the request that goes to the car (`o
 - **The limo stop** (setting Limo Stop, on, since 2026-12-30, never driven): the car is told to stop and hold (`StopReq`) once it stands, no longer at 0.28 m/s. Bryan: "when the motion fully ceases it's
   kinda a hard jolt". In 8 of 9 stops of that day the body went from 0.3 to 0.9 m/s² to 1.0 to 1.2 within 0.45 s of that message, with 0.45 asked before and after: the car's own brake
   controller grabs. Without the message the same 0.45 slows a car that rolls at 0.2 to 0.45 m/s by 0.22 m/s² (95 moments). It then rolls in for about 0.15 m more. It is told anyway after
-  2 s or 0.35 m, when it gains 0.03 m/s downhill, at once uphill of more than 4 % (or it could roll back), and at once in every case below. The plan's stop also flickered in 4 of 5 stops while the car came to rest, for up to 0.6 s, and the brakes let go: the braking now goes on
+  2.5 s or 0.45 m, when it gains 0.03 m/s downhill, at once uphill of more than 4 % (or it could roll back), and at once in every case below. The plan's stop also flickered in 4 of 5 stops while the car came to rest, for up to 0.6 s, and the brakes let go: the braking now goes on
   over that, for 0.7 s at most, unless the car ahead moves or the plan asks for more than 0.25 m/s².
   In the tests' model of the measured brakes, the hardest braking of the last 0.4 m/s goes from 0.80 to 0.25 m/s² on the level, 0.08 m further, and from 0.97 to 0.69 on 1 % downhill;
   up to 0.38 m further where the light braking just holds the car's speed.
@@ -40,8 +44,9 @@ as before. Never driven.
 
 ## What it costs
 
-Letting off lengthens the stop. The shaper counts what it adds, including what is still to come at the current speed, and stops softening at
-0.25 m. The test (`test_smooth_stops.py`) runs the real planner and control loop against the simulated car in 14 kinds of stop, with and without
+Letting off lengthens the stop. The shaper counts what it adds, including what is still to come at the current speed. At 0.25 m it lets off no further and holds the braking
+it has; at 0.5 m by its own count, or after 3 s, it goes back to the request, by 1 m/s³. Until 2026-12-31 it went back at 0.25 m, by 3 m/s³: the brakes came back just as the car
+stopped. Ten recorded stops replayed with the measured brakes: see the branch's report. The test (`test_smooth_stops.py`) runs the real planner and control loop against the simulated car in 14 kinds of stop, with and without
 radar reports, and requires under 0.5 m extra and no new or harder hit.
 
 The simulated car's brakes (0.1 s delay, 0.4 s lag) are close to the fit to public Sonata drives made on branch `whiskerspilot-simcar`
@@ -51,4 +56,4 @@ The simulated car's brakes (0.1 s delay, 0.4 s lag) are close to the fit to publ
 
 - Whether it feels better. That is taste: compare it with Settings, Blind Comparison, once that offers stops.
 - Whether it comes to rest gently without the stop message, and whether that message is still felt once it stands.
-- Stops on a slope. The softening ends by itself after 3 s or 0.25 m, so a car that doesn't stop downhill gets the full request again.
+- Stops on a slope. The softening ends by itself after 3 s or 0.5 m, so a car that doesn't stop downhill gets the full request again.

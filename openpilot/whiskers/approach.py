@@ -182,12 +182,12 @@ FIRMLY_FROM = 0.4        # m/s^2 before World.firm
 # ended with a jolt (0f 4:05). There the driver takes 1.4. So a stop that begins below 16 mph begins with less, and sooner
 FIRM_SLOWLY = ((5.0, 7.0), (1.5, 2.0))  # m/s, m/s^2
 FIRMLY = 1.05            # times what it takes
-# above 1.2 m/s^2 the Sonata's brakes give up to 0.5 less than asked. Left alone that is made up for in the last meters: 2.5 m/s^2 at 5 mph. So what was
-# missing is asked for on top while the car is still fast
+# above 1.2 m/s^2 the Sonata's brakes give up to 0.5 less than asked, and at some stops with less, too, mostly downhill. Left alone that is made up for in
+# the last meters: 2.5 m/s^2 at 5 mph. So what was missing is asked for on top while the car is still fast
 SHORT_LAG = 8            # frames that the brakes take
 SHORT_TIME = 0.5         # s
 SHORT_MOST = 0.5         # m/s^2
-SHORT_ASKED = 1.2        # m/s^2, from here on
+SHORT_ASKED = 0.8        # m/s^2, from here on. With 1.2, 0.5 was missing unseen from 10 to 6 mph at 0000004a 5:24, and the braking grew up to the end
 SHORT_SPEEDS = ((3.0, 5.0), (0.0, 1.0))  # m/s, and the share of it
 FIRMLY_UNTIL = 0.25      # of World.firm: the line turned out to be farther away
 # and not evenly to the end. In 18 stops of the driver's own without a car ahead the median is 1.9 to 2.0 m/s^2 from 13 down to 4 mph, 1.75 at 2 mph and 1.0
@@ -412,6 +412,7 @@ class World:
   slippery: bool = False            # wipers on and near freezing
   spare: float = 1.0                # s that are kept behind a car that is stopping: driving_mode.py
   green: Callable[[float], bool] = lambda distance: False  # whether the camera sees a green light there, m ahead, and no red one: seen_lights.py
+  red: Callable[[float], bool] = lambda distance: False    # or a red one that is for us
 
 
 @dataclass
@@ -486,6 +487,7 @@ class Approach:
     self.level = 0.0                   # and where it is now, without the jumps
     self.full = 0                      # frames in a row with a plan that stands
     self.firmly = False                # it has begun to brake with World.firm for the line
+    self.kept = 0.0                    # m/s^2 that it braked evenly with when that became a stop at a line
     self.stop_seen = self.roll_seen = self.go_seen = self.bent = 0  # frames in a row. roll_seen: those of stop_seen that only slow down there
     self.holding = False
     self.stood = self.clear_for = 0.0
@@ -589,6 +591,13 @@ class Approach:
     """What to brake with at a stop sign, where braking evenly from here takes this much"""
     return even * FIRMLY if self.firmly else max(even - SIGN_LATER * max(self._firm(w) - even, 0.0), 0.0)
 
+  def _go_on(self, w: World, even: float, where: float) -> float:
+    """The same where the car already brakes evenly, as for a bend before the light: in front of a red light it doesn't let go of that to brake later.
+    At 0000004a 8:40 it let go at 25 mph, 80 m before one that it had seen red for 3 s, rolled for 2 s, and then took 1.6 m/s^2"""
+    if even < EVEN_KEEP or w.leads or not w.red(where):
+      self.kept = 0.0
+    return max(self._later(w, even), min(even, self.kept))
+
   @staticmethod
   def _straight(w: World, where: float) -> bool:
     """Whether the plan goes straight on to its slowest place and past it, and no turn of the route is there"""
@@ -667,7 +676,9 @@ class Approach:
     if self._waved(w, where):
       need = 0.0
     if self.on.stop and planned < STOP_PLANNED_MAP and (self._at_line(w, where) or (self.unmapped and self.stop_at is not None)):
-      need = self._later(w, need)
+      need = self._go_on(w, need, where)
+    else:
+      self.kept = self.asked["even"]
     self.doubted = min(self.doubted + self.dt, SURE_AFTER) if need > EVEN_KEEP else max(self.doubted - self.dt, 0.0)
     if w.leads and where >= w.leads[0][0] - LEAD_NEAR_STOP:
       need = self._behind_later(w, need) * self._not_leaving(w, where)
@@ -1265,7 +1276,7 @@ class PlannerApproach:
       hint=model.leadsV3[0].prob if len(model.leadsV3) else 0.0, follow=follow,
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
       turn=turn, lines=lines, bends=bends, reach=reach, limit=limit, firm=min(stopping.firm, gentle), spare=stopping.spare,
-      slippery=slippery, green=self.lights.clear)
+      slippery=slippery, green=self.lights.clear, red=self.lights.stops)
 
   def floor(self, sm, v_set: float, follow: float, a_model: float, eased: bool) -> float:
     """The model's request, raised on clear road. Comes first in a frame.

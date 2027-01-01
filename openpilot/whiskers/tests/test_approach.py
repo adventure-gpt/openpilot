@@ -309,6 +309,59 @@ class TestStop(unittest.TestCase):
       with self.subTest(**other):
         self.assertAlmostEqual(drive(green=lambda distance: True, **other), drive(**other))
 
+  def from_a_bend_to_a_light(self, **kwargs) -> Car:
+    """0000004a 8:36: 30 mph, 130 m before a light. The model plans 17 mph for a bend on the way, and as the car comes closer less and less, and to stand"""
+    car = Car(13.4, Settings(floor=False, calm=False, coast=False))
+    while car.t < 40.0 and not car.rule.hold:
+      left = 130.0 - car.x
+      if left > 40.0:
+        slowest = float(np.interp(left, (60.0, 85.0), (1.5, 6.0)))
+        x = np.linspace(0.0, left, len(T))
+        speeds = np.sqrt(np.interp(x, [0.0, left], [car.v ** 2, min(slowest, car.v) ** 2]))
+      else:
+        x, speeds = plan_to_stop(car.v, max(left, 0.1))
+      car.step(known(car.v, x=x, speeds=speeds, lines=(Line(left + 15.0, "signal", sure=False),), **kwargs),
+               -0.3 if left > 40.0 else -car.v ** 2 / (2 * max(left, 0.5)))
+    return car
+
+  @staticmethod
+  def let_go(car: Car) -> float:
+    """m/s^2 that the braking becomes less and then more again"""
+    asked = -np.array(car.asked[:np.argmax(np.array(car.asked) < -1.2) + 1])
+    return float((np.minimum(np.maximum.accumulate(asked), np.maximum.accumulate(asked[::-1])[::-1]) - asked).max())
+
+  def test_no_letting_go_before_a_red_light(self):
+    red, without = self.from_a_bend_to_a_light(red=lambda distance: True), self.from_a_bend_to_a_light()
+    self.assertGreater(self.let_go(without), 0.2)
+    self.assertLess(self.let_go(red), 0.1)
+    self.assertLessEqual(-min(red.asked), -min(without.asked) + 0.05)
+    for car in (red, without):
+      self.assertTrue(car.rule.hold)
+      self.assertAlmostEqual(car.x, 130.0, delta=3.0)
+
+  def test_a_red_light_alone_starts_no_early_braking(self):
+    """Only braking that is already there goes on. A light that it comes to without a bend is braked for later and firmly, as before"""
+    def asked(**kwargs) -> list[float]:
+      car = Car(13.0, ONLY["stop"])
+      while car.t < 30.0 and not car.rule.hold:
+        left = 90.0 - car.x
+        x, speeds = plan_to_stop(car.v, max(left, 0.1))
+        car.step(known(car.v, x=x, speeds=speeds, lines=(Line(left, "signal", sure=False),), **kwargs), 0.0)
+      return car.asked
+    self.assertEqual(asked(red=lambda distance: True), asked())
+
+  def test_what_goes_on_ends_with_the_red_light(self):
+    rule = Approach(Settings(), DT_MDL)
+    w = known(11.0, lines=(Line(80.0, "signal", sure=False),), red=lambda distance: True)
+    for change, goes_on in (({}, True), ({"red": lambda distance: False}, False), ({"leads": ((60.0, 5.0),)}, False)):
+      rule.kept = 0.6
+      self.assertEqual(rule._go_on(replace(w, **change), 0.75, 80.0) == 0.6, goes_on, change)
+      self.assertEqual(rule.kept > 0.0, goes_on, change)
+    rule.kept = 0.6
+    self.assertEqual(rule._go_on(w, 0.5, 80.0), 0.5, "never more than it takes")
+    rule._go_on(w, 0.2, 80.0)
+    self.assertEqual(rule.kept, 0.0, "the slowdown is over")
+
   def test_one_frame_starts_no_stop(self):
     rule = Approach(Settings(), DT_MDL)
     x, speeds = plan_to_stop(12.0, 30.0)
@@ -1058,7 +1111,7 @@ class TestMissingSign(unittest.TestCase):
     x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
     w = replace(known(8.0, x=x, speeds=speeds), a_model=-1.1)
     for _ in range(approach.STRAIGHT_FRAMES + 4):
-      rule.cap(w, -1.1)
+      rule.cap(replace(w, a=-rule.last), -1.1)
       rule.wait(w)
     assert rule.unmapped
     w = replace(known(8.0, speeds=8.0 + T), a_model=1.0)
@@ -1112,6 +1165,13 @@ class TestMissingSign(unittest.TestCase):
         rule.last = 1.5
         rule._feel(world(9.0, a=-has))
       assert abs(rule.short - short) < 0.05, (has, rule.short)
+    for asked, has, short in ((1.0, 0.55, 0.45), (1.0, 1.0, 0.0), (0.7, 0.2, 0.0)):  # 0000004a 5:24, at 9 mph
+      rule.asks.clear()
+      rule.short = 0.0
+      for _ in range(60):
+        rule.last = asked
+        rule._feel(world(4.0, a=-has))
+      assert abs(rule.short - short) < 0.05, (asked, has, rule.short)
 
   def test_firm_begins_later_than_gentle(self):
     speeds = [next(v for left, v in self.drive(lines=(Line(0.0),), firm=firm)[1] if left < 20.0) for firm in (1.2, 1.5, 1.9)]

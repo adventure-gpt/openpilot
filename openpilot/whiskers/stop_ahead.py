@@ -10,6 +10,8 @@ the speaker; it never brakes, and nothing about the driving depends on it. It wo
 * At the last moment from which stopping is still comfortable (COMFORT), with time to react (REACTION).
 * Quiet while the driver brakes or speeds up on purpose, while the car already slows enough, while WhiskersPilot's plan stops, below walking-fast
   speeds, and while a sharp turn comes first. Not while WhiskersPilot brakes too little to stop at the line: the driver may think that it will.
+* The camera may tell one red light twice, and the nearer place may be wrong: at 0000004a 8:44 it jumped from 43 m to 14 m ahead, while the car braked as it
+  should for the one at 43 m, and the warning came. So a light that turns up short of one that is known already is part of that one's stop.
 * One warning for each sign. A sign that was warned about and then driven through without slowing is taken to be a mistake of the map, and is not
   warned about again this drive.
 """
@@ -40,6 +42,7 @@ ON_PURPOSE = 0.6           # m/s^2 with the gas pedal down
 STALE_SECONDS = 3.0        # mapinfod sends once a second
 CAMERA_STALE = 1.0         # signsd four times
 SAME_STOP = 40.0           # m, reports this close together are one sign
+KNOWN = 1.0                # s that a light has been told for, for another one short of it to be the same
 FORGET = 100.0             # m behind the car
 TURN_HEADING = 60.0        # degrees, and...
 TURN_RADIUS = 40.0         # m: a turn the car slows for anyway
@@ -56,6 +59,7 @@ class Sign:
     self.reported = math.inf          # m, the last distance from the map
     self.listed = False               # in the map's last message
     self.learned = False              # not on the map: the car has always stopped there, see road_memory.py
+    self.age = 0.0                    # s since it was first told
     self.confirm = 0.0
     self.shown: float | None = None   # seconds since the warning began
     self.heard = 0.0
@@ -63,6 +67,7 @@ class Sign:
     self.warned = False
     self.slowest = math.inf           # m/s, near the line
     self.judged = False
+    self.same_as: Sign | None = None  # the light that was known before, if this one turned up short of it
 
 
 class StopAhead:
@@ -136,8 +141,13 @@ class StopAhead:
       if learned and any(s.listed and abs(s.position - position) < SAME_STOP for s in self.signs):
         continue  # the map or the camera has it too
       near = [s for s in self.signs if not s.listed and s.light == light and abs(s.position - position) < SAME_STOP]
+      if light:  # the one that stayed where it was keeps its place, in whatever order they are told
+        others = [self.odometer + d for d, is_light, _ in stops if is_light and math.isfinite(d) and d != distance]
+        near = [s for s in near if not any(abs(s.position - other) < abs(s.position - position) for other in others)]
       sign = min(near, key=lambda s: abs(s.position - position)) if near else Sign(position, light)
       if not near:
+        if light:
+          sign.same_as = next((s for s in self.signs if s.light and s.age > KNOWN and not s.done and 0.0 < s.position - position < SAME_STOP), None)
         self.signs.append(sign)
       sign.position, sign.reported, sign.listed = position, distance, True
       sign.learned = learned
@@ -185,6 +195,7 @@ class StopAhead:
     self._track(sm, CS)
     v = max(CS.vEgo, 0.0)
     for sign in self.signs:
+      sign.age += DT_CTRL
       self._judge(sign, v)
     self.signs = [s for s in self.signs if s.position > self.odometer - FORGET]
 
@@ -192,13 +203,16 @@ class StopAhead:
     ahead = [s for s in self.signs if s.listed and not s.done and s.position > self.odometer - (0.0 if s.shown is None else HERE)]
     if not ahead:
       return None
+    itself = sm['carControl'].longActive and sm.valid['longitudinalPlan']
+    asked = -sm['longitudinalPlan'].aTarget if itself else 0.0
     sign = min(ahead, key=lambda s: s.position)
+    if (first := sign.same_as) is not None and sign.shown is None and first in ahead and itself and not CS.brakePressed:
+      if asked >= TOO_LITTLE * v ** 2 / (2 * max(first.position - self.odometer, 1.0)):
+        sign = first
     distance = sign.position - self.odometer
     window = v * (REACTION + CONFIRM_SECONDS) + v ** 2 / (2 * COMFORT)
 
     need = v ** 2 / (2 * max(distance, 1.0))
-    itself = sm['carControl'].longActive and sm.valid['longitudinalPlan']
-    asked = -sm['longitudinalPlan'].aTarget if itself else 0.0
     too_little = itself and not CS.brakePressed and need > FIRM and asked < TOO_LITTLE * need
     slowing = (CS.aEgo <= -max(min(BRAKING, BRAKING_SHARE * need), 0.5) and not too_little) or (CS.brakePressed and CS.aEgo < -0.5)
     stops_itself = itself and not too_little and (sm['longitudinalPlan'].shouldStop or asked >= BRAKING)
