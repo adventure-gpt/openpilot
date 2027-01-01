@@ -853,12 +853,12 @@ class TestStopSign(unittest.TestCase):
     assert min(two.asked) > min(before.asked) - 0.1, "not harder for it"
 
   def test_slow_and_still_far_from_the_sign(self):
-    """0000000c 7:19: at 4 mph with 6 m to go, room for 1 m more made it stand 1.2 m earlier"""
+    """0000000c 7:19: at 4 mph with 6 m to go and a car 39 m ahead, room for 1 m more made it stand 1.2 m earlier"""
     def asks(more: float) -> float:
       rule = Approach(ONLY["stop"] if more == 0.0 else Settings(even=False, curve=False, lead=False), DT_MDL)
       x, speeds = plan_to_stop(1.9, 6.0)
       for _ in range(3 * 8):
-        w = world(1.9, x=x, speeds=speeds, lines=(Line(7.0),), farther=lambda stop: more)
+        w = world(1.9, x=x, speeds=speeds, lines=(Line(7.0),), leads=((39.0, 0.0),), farther=lambda stop: more)
         rule.stop_at, rule.by_sign, rule.known_from = 6.0, True, 30.0
         a = rule._stop(w, 0.0)
       return a

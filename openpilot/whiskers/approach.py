@@ -1105,8 +1105,8 @@ class Approach:
     before = max(before, SIGN_LAG * w.v, float(np.interp(self.stop_at, *SIGN_PAST))) if self.unmapped else before
     self.known_from = max(self.known_from, self.stop_at)
     on = self._roll_on(w)
-    # still far from a sign and slow: ROLL_ON_LEAST would end it meters before the place (0000000c 7:19, 4 mph and 6 m to go)
-    crawls = not self.to_paint and self.stop_at > LAST_DISTANCE and w.v ** 2 / (2 * self.stop_at) < ROLL_ON_LEAST
+    # still far from a sign and slow, ROLL_ON_LEAST ends it meters before the place. At 0000000c 7:19 a car 39 m ahead had taken this back in time
+    crawls = not self.to_paint and bool(w.leads) and self.stop_at > LAST_DISTANCE and w.v ** 2 / (2 * self.stop_at) < ROLL_ON_LEAST
     if on is not None and not crawls:
       far, share = eased(w.v)
       return min(max(share * far / max(on - SIGN_LAG * w.v, 0.3), LAST_METERS if on < 0.15 else ROLL_ON_LEAST), HARDEST)
