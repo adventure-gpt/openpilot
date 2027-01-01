@@ -45,9 +45,10 @@ So a tap on the gas at a red light makes it steer along the path, too. The brake
 
 Torque can't be there already when angle steering ends in a bend by itself: panda never lets both through, and torque rises from 0 by 3 or 4 of 384 every 10 ms.
 So what would end it without need is kept away (vehicleParameters may be missing for a second), the 7 goes out in the same step, and the driver is told at once.
-When the power steering itself has let go (it says 7 then, 2026-12-31), torque goes out right behind that 7, and its first message may already hold
-most of what the bend needs (WhiskersSpasTorqueBegins, panda's hyundai_torque_begins). From there on it rises as slowly as always. If panda refuses, it begins at 0.
-How this power steering takes such a first message is not known: it has taken up to 384 at once after the pauses of two messages above 90 degrees, without a fault.
+When the power steering itself has let go (it says 7 then, 2026-12-31), torque goes out right behind our 7, and its first message may already hold most of
+what the bend needs (WhiskersSpasTorqueBegins, panda's hyundai_torque_begins). From there on it rises as slowly as always. If panda refuses, it begins at 0.
+How this power steering takes such a first message is not known: it has taken up to 384 at once after the pauses of two messages above 90 degrees,
+without a fault.
  too_tight.py warns of a bend that torque won't be able to finish, before it begins.
 
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
@@ -283,7 +284,7 @@ class SpasSteering:
     self.go("cancel")
 
   def let_torque_begin(self, CS) -> None:
-    """The power steering has let go in a turn: as much torque as held the wheel, but for a margin. For the side and the size see panda's hyundai_torque_begins"""
+    """The power steering has let go in a turn: as much torque as held the wheel, but for a margin. See panda's hyundai_torque_begins"""
     held = max(min(self.wheel), 0.0) + min(max(self.wheel), 0.0)  # the least of the last 0.1 s
     accel = self.VM_limits.calc_curvature(math.radians(held), CS.vEgoRaw, 0.0) * CS.vEgoRaw ** 2
     self.torque_begins = int(max(-BEGIN_MAX, min(BEGIN_MAX, accel * BEGIN_TORQUE))) if self.begins else 0
