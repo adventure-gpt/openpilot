@@ -580,3 +580,15 @@ More than 0.25 m/s² off the request, worked out from the recordings: 0x3a 20 �
 In the closed loop with the measured lateness, the most above the set speed: 0c 10:00 2.7 → 0.5 mph, 0x3a 8:20 1.4 → 0.4. How far it is below it on a climb changes less: there the driving model asks for little.
 
 **Not driven yet.** The closed loop takes the car's lateness from the same measurement that the rule is made for, so it can't show that this is right for a slope or a speed that wasn't recorded.
+
+## Red lights after a bend, and brakes that give less (2027-01-01, drive 0000004a)
+
+- **8:36, a red light after a bend:** braking evenly for the bend ended where the plan for the light got so slow that it counted as a stop, and the stop began 1.5 s
+  later: 0.6, 0, then up to 1.7 m/s². With a red light that the camera is sure of (`SeenLights.stops()`, within 60 m past the plan's slowest place and told in the last
+  second), the braking that is already there now goes on until the stop takes over. It never adds any, never more than stopping evenly takes, and it ends at once when
+  the light turns green, a car is ahead or the camera is no longer sure. Nothing changes with Look for Stop Signs and Lights off.
+- **5:24, a stop sign:** the brakes gave 0.5 m/s² less than the 1.0 asked for from 10 to 6 mph, and what was missing was made up for only above 1.2 (`SHORT_ASKED`).
+  Now from 0.8. At 31 other recorded stops the largest change of the braking asked for was 0.15 m/s².
+- **The chime at 8:44** came because the camera told one light twice, 43 and 14 m ahead. A light that turns up short of one already known no longer warns while
+  WhiskersPilot itself brakes enough for the known one. The price: two real red lights less than 40 m apart, the nearer one seen last, count as one for the warning.
+- Replayed on recorded logs with a virtual car, not driven.

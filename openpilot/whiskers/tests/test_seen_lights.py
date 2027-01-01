@@ -40,6 +40,20 @@ class TestSeenLights(unittest.TestCase):
       assert not told((GREEN, red), *[(GREEN,)] * (KEPT - 1)).clear(60.0) and told((GREEN, red), *[(GREEN,)] * (KEPT + 1)).clear(60.0), red
     assert told((GREEN,)).clear(60.0) and told((GREEN, RED | {"distance": 160.0, "action": "nothing"})).clear(60.0)
 
+  def test_a_red_light_to_stop_for(self):
+    assert told((RED,)).stops(60.0) and told((RED,)).stops(27.0) and told((RED,)).stops(95.0)
+    assert not told((RED,)).stops(105.0) and not told((RED | {"distance": 130.0},)).stops(60.0)
+    for other in (GREEN, RED | {"action": "nothing"}, RED | {"kind": "stopSign"}, RED | {"camera": False}):
+      assert not told((other,)).stops(60.0), other
+    assert told((RED,), (DARK,)).stops(60.0), "one look doesn't count"
+    assert not told((RED,), (GREEN,)).stops(60.0), "but green does, at once"
+    assert not told((RED,), *[(DARK,)] * 2).stops(60.0)
+    lights = told((RED,))
+    lights.update({}, 10.0, 0.5)
+    assert lights.stops(55.0)
+    lights.update({}, 10.0, 0.6)
+    assert not lights.stops(50.0), "nobody looks anymore"
+
   def test_a_stop_sign_in_sight(self):
     sign = {"id": 3, "kind": "stopSign", "distance": 48.0, "camera": True, "action": "stop"}
     assert not told((GREEN, sign)).light(50.0) and not told((GREEN, sign)).go(50.0)

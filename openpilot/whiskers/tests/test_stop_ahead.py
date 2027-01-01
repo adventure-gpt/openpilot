@@ -197,6 +197,25 @@ class TestApproach(unittest.TestCase):
       if off:
         self.assertGreater(300.0 - drive.warnings[0][0], 20.0)
 
+  def test_one_red_light_told_twice(self):
+    """0000004a 8:44: 43 m before the light its place jumped to 14 m, with a second one where it had been. The car braked as it should"""
+    light = {"kind": "signal", "action": "stop", "lamp": "red", "camera": True}
+    for share, engaged, known, warned in ((1.0, True, True, 0), (0.5, True, True, 1), (1.0, False, True, 1), (1.0, True, False, 1)):
+      for nearer_first in (True, False):
+        drive = Drive([], 13.0)
+        drive.engaged = engaged
+        drive.sm.send('carControl', longActive=engaged)
+
+        def brakes(d, share=share, known=known, nearer_first=nearer_first):
+          jumped = d.x > 257.0
+          far, near = light | {"id": 62, "distance": 300.0}, light | {"id": 60, "distance": 271.0}
+          d.camera = ([near, far] if nearer_first else [far, near]) if jumped else [far] if known else []
+          d.a = -share * d.v ** 2 / (2 * max(300.0 - d.x, 1.0)) if d.x > 215.0 else 0.0
+          d.sm.send('longitudinalPlan', aTarget=d.a, shouldStop=False)
+
+        drive.until(290.0, 40.0, driver=brakes)
+        self.assertEqual(len(drive.warnings), warned, (share, engaged, known, nearer_first, drive.warnings))
+
   def test_plan_counts_only_when_it_drives(self):
     drive = Drive([400], 15.0)
     drive.sm.send('longitudinalPlan', aTarget=-2.0, shouldStop=True)  # by hand, or with the car's own cruise control
