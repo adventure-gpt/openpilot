@@ -28,7 +28,8 @@ Any error in here ends angle steering for the drive, and torque goes on.
 
 A hand on the wheel only pauses it: state 7 at once, and it asks again by itself 0.4 s after the hand is gone, from wherever the wheel is then, slowly at
 first. In a bend only if this power steering has been ready again after a 7 before (againWorks, kept between drives): a handshake that fails costs 0.3 s of
-steering and the time that torque takes to come back. Brake and Cancel end it, and nothing is resumed after them.
+steering and the time that torque takes to come back. Not while the wheel is turned further than the path either, as on the way out of a turn: torque
+straightens it. Brake and Cancel end it, and nothing is resumed after them.
 
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
@@ -94,9 +95,10 @@ ALWAYS_BELOW, ALWAYS_UNTIL = 30 * CV.MPH_TO_MS, 33 * CV.MPH_TO_MS  # by angle wh
 PLAN_MIN = 2.0                       # m/s: slower points of the path say nothing about its curvature
 FREE = round(0.4 / DT_CTRL)          # no hand on the wheel, before it goes on where the hand paused it
 LIGHT_HAND = 100.0                   # of the 150 that count as a hand
-SOFT_RATE, SOFT_GROWS = 20.0, 60.0   # degrees per second at first, and more of them every second
+SOFT_RATE, SOFT_GROWS = 20.0, 60.0   # degrees per second at first, and more of them every second, in which the wheel comes back to the path
 SOFT_FOR = round(1.5 / DT_CTRL)
 RESUME_ACCEL = 2.5                   # m/s^2 sideways, as the wheel is. panda refuses angles a little above that
+RESUME_OVER = 10.0                   # degrees that the wheel may be turned further than the path
 CENTERED = 15.0                      # degrees at the wheel: the turn hasn't begun, or is over
 
 
@@ -136,6 +138,7 @@ class SpasSteering:
     self.resume = False              # a hand has paused it
     self.free = 0                    # steps without a hand, not even a light one
     self.soft = SOFT_FOR             # steps since it went on after a hand
+    self.gap: float | None = None    # degrees from the path to where the hand left the wheel, and less and less of them
     self.wheel_accel = 0.0           # m/s^2 sideways, as the wheel is
     self.only_tight = only_tight
     self.capacity = max(CP.lateralTuning.torque.latAccelFactor, 1.0)  # m/s^2 sideways at full torque
@@ -253,7 +256,7 @@ class SpasSteering:
         self.since, self.step = 0, self.step + 1
         if self.step == len(self.answers):
           self.again_works |= self.answers is AGAIN
-          self.soft = 0 if self.resume else SOFT_FOR
+          self.soft, self.gap = 0 if self.resume else SOFT_FOR, None
           self.resume = False
           self.go("steer")
           self.note("steers", CS)
@@ -276,11 +279,16 @@ class SpasSteering:
       return [spas11(7, CS.steeringAngleDeg, self.alive)]
     if self.state == "ask":
       return [spas11(self.answers[self.step][0], self.command, self.alive)]
-    before = self.command
-    self.command = apply_steer_angle_limits_vm(target, self.command, CS.vEgoRaw, CS.steeringAngleDeg, True, LIMITS, self.VM_limits)
     if self.soft < SOFT_FOR and self.wheel_accel < RESUME_ACCEL:
+      # only what the hand left between the wheel and the path goes away softly. The path itself is followed as always: with all of it slowed down, the wheel
+      # was still at 88 degrees on the way out of a turn where the path wanted 11
+      self.gap = self.command - target if self.gap is None else self.gap
       most = (SOFT_RATE + SOFT_GROWS * self.soft * DT_CTRL) * 2 * DT_CTRL
-      self.command = max(before - most, min(before + most, self.command))
+      self.gap -= max(-most, min(most, self.gap))
+      target += self.gap
+    else:
+      self.gap = None
+    self.command = apply_steer_angle_limits_vm(target, self.command, CS.vEgoRaw, CS.steeringAngleDeg, True, LIMITS, self.VM_limits)
     ahead = may_be_behind + MAX_AHEAD
     self.command = max(CS.steeringAngleDeg - ahead, min(CS.steeringAngleDeg + ahead, self.command))
     return [spas11(5, self.command, self.alive)]
@@ -381,18 +389,22 @@ class SpasSteering:
       self.resume = False
     if vp is not None:
       self.wheel_accel = abs(self.VM.calc_curvature(math.radians(CS.steeringAngleDeg - vp.angleOffsetDeg), CS.vEgo, 0.0)) * CS.vEgo ** 2
-    in_bend = self.resume and self.again_works and self.wheel_accel < RESUME_ACCEL
     no_hand = not CS.steeringPressed if self.state in ("ask", "steer") else self.hands_off >= HANDS_OFF or (self.resume and self.free >= FREE)
     slow = self.state == "steer" and CS.vEgo < HOLD_BELOW  # it holds the wheel while the car stands, where openpilot's steering is off
     healthy = CS.canValid and vp is not None and self.silence < SILENT and not (self.lamp or CS.steerFaultTemporary or CS.steerFaultPermanent)
     may_steer = (CC.latActive or slow) and CC.enabled and self.not_paused >= AFTER_PAUSE
     want = may_steer and healthy and no_hand and not CS.brakePressed and CS.vEgo < self.max_speed
     target = self.command
+    if slow:
+      self.gap = None                # the wheel is held where it is, and the path counts again from there
     if vp is not None and not slow:
       target = self.path(CS, CC.actuators.curvature, vp)
     is_straight = abs(CS.steeringAngleDeg - target) < min(5.0, self.may_be_behind(CS, self.VM_limits)) and \
                   abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT
     self.straight = self.straight + 1 if is_straight else 0
+    # on the way out of a turn the path runs away from the wheel, and holding the wheel there would keep the car turning: torque straightens it first
+    too_far = (CS.steeringAngleDeg - target) * math.copysign(1.0, CS.steeringAngleDeg) > RESUME_OVER
+    in_bend = self.resume and self.again_works and self.wheel_accel < RESUME_ACCEL and not too_far
     centered = vp is not None and abs(CS.steeringAngleDeg - vp.angleOffsetDeg) < CENTERED
     too_fast = CS.vEgo > GIVE_ALWAYS
     if self.state in ("ask", "steer") and want and (too_fast or (CS.vEgo > GIVE_ABOVE and self.straight >= STRAIGHT_FOR)):

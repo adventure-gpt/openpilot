@@ -699,6 +699,34 @@ class TestOnlyTight(OpenpilotTestCase):
           assert abs(car.angle - held) < 1.5 and car.happened().count("steers") == n + 1 and not car.refused and not car.spas.dropped
         assert car.spas.refused == car.spas.rolling == 0
 
+  def test_lets_go_on_the_way_out_of_a_turn(self):
+    """The wheel straightens with the path: on a recorded turn it was still at 88 degrees where the path wanted 11, toward the inside. If the path is already
+    away from the wheel, torque brings it back first"""
+    v = 16 * MPH
+    for side in (-1, 1):
+      for early, by_angle in ((1.0, True), (0.6, True), (0.3, False), (0.0, False), (-0.3, False)):  # s from letting go to where the turn begins to end
+        car = Car(v=v, only_tight=True)
+        car.spas.again_works = True
+        car.road = bends((60, 130, side / 25))
+        car.engage().run((120 - 0.2 * v) / v - early - 0.5)
+        assert car.spas.state == "steer" and abs(car.angle) > 80
+        car.hand = 200.0
+        car.run(0.5)
+        car.hand = 0.0
+        resumed = 0
+        for _ in range(250):
+          car.step()
+          if car.spas.state == "steer":
+            resumed += 1
+            off = abs(car.angle - car.spas.path(car.cs, car.cc.actuators.curvature, car.vp))
+            assert off < 7, (side, early, car.at, off)
+        assert (resumed > 150) == by_angle and not car.refused, (side, early, resumed)
+        if not by_angle:
+          assert resumed == 0 and car.torque > 200
+          car.angle = 0.0
+          car.run(0.7)
+          assert car.spas.state == "steer"
+
   def test_not_in_a_bend_before_it_is_known_to_come_back(self):
     car = self.in_a_turn(again_works=False)
     car.hand = 200.0
