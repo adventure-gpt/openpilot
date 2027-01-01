@@ -1185,7 +1185,8 @@ class Approach:
     if self.stands_at is not None and self.stands_at >= 0.0:
       # at a light from what the stop takes: what was asked for last holds the model's own braking, which is for a place up to 2.5 m nearer
       least = -max(self.asked["stop"] if self.to_paint else self.last, ROLL_ON_LEAST)
-      own = max(min(ROLL_ON_PLACE[0] * w.v ** 2 / (2 * max(at, 0.3)), ROLL_ON_PLACE[1]) + ROLL_ON_MODEL[1], 0.0) if self.to_paint and w.hint < FLOOR_HINT else 0.0
+      place = min(ROLL_ON_PLACE[0] * w.v ** 2 / (2 * max(at, 0.3)), ROLL_ON_PLACE[1]) if self.to_paint and w.hint < FLOOR_HINT else 0.0
+      own = max(place + ROLL_ON_MODEL[1], 0.0)
       least = float(least + np.interp(w.a_model + own, ROLL_ON_MODEL, (1.0, 0.0)) * min(w.a_model - least, 0.0))
       self.waits = min(least, (w.a_model if self.waits is None else self.waits) + WAIT_JERK * self.dt)
       return self.waits
