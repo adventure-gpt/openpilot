@@ -14,6 +14,9 @@ from openpilot.whiskers.road_signs import BUMPER
 
 SERVICE = 'whiskersRoadSigns'
 NO_LINE = 1.0             # m farther where there is none. Bryan drove on by 1.3 and 3.1 m
+# ...and up to this where the camera has the sign as well, but not past the place for it, 2 m before the sign. At 0000004f 1:28 that was 2.3 m after the
+# model's place, and Bryan drove on to 3.4 m after it
+NO_LINE_SIGN = 2.0
 TO_LINE = 1.0             # m farther at the most, up to a line that is seen. With 1.5 it came over a crosswalk's edge at 00000007 2:17 in 9 of 100 tries
 # At a red light the model stands 4 to 6 m before the line, camera to paint: 5.6 and 5.1 m where openpilot stopped (00000040 2:43, 0000004a 8:54), the driver
 # at 2.0, 4.0 and 4.4. The line there is known from 11 to 16 m on. There the car goes on to it only with the paint in sight, never because there is none
@@ -22,6 +25,7 @@ LIGHT_MOST = 2.5          # m farther than the model's place, at most
 BELONGS = 8.0             # m after the model's place, up to where a line can be this stop's. Before it, too: at 0000000e 4:24 the model's place moved past one
 BEFORE = 5.0              # m, the same for what may be a line
 SHOW = (1.5, 2.0, 2.5, 3.0, 3.5, 4.0)  # m after the model's place, that the pictures have to show: where the bumper is, and what lies before it a meter on
+SHOW_SIGN = (*SHOW, 4.5, 5.0)  # the same where it goes on by NO_LINE_SIGN
 LOOKS = 3                 # pictures of a part of it, from close enough (stop_line.SHOWN_TO), and each part on one of them at least
 
 
@@ -31,12 +35,14 @@ class SeenLine:
     self.line: float | None = None
     self.bands: deque[float] = deque(maxlen=20)
     self.looks: deque[tuple[float, float]] = deque(maxlen=20)
+    self.signs: list[float] = []  # where to stand for the stop signs that the camera has
 
   def update(self, sm, v: float, dt: float) -> None:
     self.odometer += max(v, 0.0) * dt
     if SERVICE not in getattr(sm, 'data', {}) or not sm.updated[SERVICE] or not sm.valid[SERVICE]:
       return
     signs = sm[SERVICE]
+    self.signs = [self.odometer + s.distance for s in signs.stops if s.kind == 'stopSign' and s.camera and s.action == 'stop' and math.isfinite(s.distance)]
     if signs.line > 0.0:
       self.line = self.odometer + signs.line
     elif self.line is not None and self.line > self.odometer:
@@ -57,8 +63,15 @@ class SeenLine:
       return min(max(min([self.line, *near]) - BUMPER - place, 0.0), TO_LINE)
     if near:
       return 0.0
-    shown = [[near <= place + part <= far for part in SHOW] for near, far in self.looks]
-    return NO_LINE if sum(map(any, shown)) >= LOOKS and all(map(any, zip(*shown, strict=True))) else 0.0
+    sign = min((sign - place for sign in self.signs if sign > place), default=0.0)
+    if NO_LINE < sign < BELONGS and self._shows(place, SHOW_SIGN):
+      return min(sign, NO_LINE_SIGN)
+    return NO_LINE if self._shows(place, SHOW) else 0.0
+
+  def _shows(self, place: float, parts: tuple[float, ...]) -> bool:
+    """Whether the pictures showed all of these parts of the road after that place"""
+    shown = [[near <= place + part <= far for part in parts] for near, far in self.looks]
+    return sum(map(any, shown)) >= LOOKS and all(map(any, zip(*shown, strict=True)))
 
   def to_light(self, stop: float) -> float | None:
     """m from here to where the car may stand at a red light: before the painted line that is surely seen. None without one"""

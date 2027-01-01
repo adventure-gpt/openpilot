@@ -15,6 +15,8 @@ is in [APPROACH.md](APPROACH.md).
 The warning ("Stop Sign Ahead", one chime) comes at the last point from which stopping is still comfortable: 1 s to react and then 2.5 m/s^2,
 about 210 ft at 35 mph. A driver who begins to brake later than that, even gently, hears it first. It works with WhiskersPilot on and while driving by hand. The warning itself never brakes: with WhiskersPilot on, Complete Stop, Then Wait for You does ([APPROACH.md](APPROACH.md)), and the warning then stays silent.
 
+* Of lights, the card shows those on the map, and any other only once the car stops for it. The camera alone also takes telephone poles, trees and yellow signs for
+  lights, and until 2027-01-01 each of them was drawn.
 * Only stop signs that the map says face you. Lights are only drawn on the screen: the map doesn't know their color. So are yields and crossings.
 * Nothing while you brake or speed up, while the car already slows enough, while WhiskersPilot itself is stopping, below 18 mph, or while a sharp
   turn on the way comes first.
@@ -36,7 +38,11 @@ The map has to reach far enough: from 65 to 35 mph at this gentleness takes some
 ## A new speed limit with one press
 
 **New Speed Limit with One Press** (Settings, Driving; `WhiskersLimitPress`; off, "The limit" or "5 over"). When the limit on the map changes, or you turn
-WhiskersPilot on, a blue plate under the limit sign shows a set speed and the button for it, for 20 seconds of driving. One short press of that button takes it.
+WhiskersPilot on, a blue plate under the limit sign says which button to press and what for, for 20 seconds of driving.
+
+**How to use it.** The plate says "RES + for 35" or "SET - for 35". Press the button that it names, once and briefly: RES + for a higher speed, SET - for a lower one. The
+set speed jumps straight to the number. Don't want it? Do nothing, it goes away. A long press still changes the set speed by 5. The other button is an ordinary press: SET -
+with 30 set gives 29 and ends the offer, which happened on 2027-01-01 when the plate only showed a + beside the number.
 
 - It comes when the limit has been the same for a second, and up to 8 s before the sign. Not if your set speed is within 3 mph of it, and once for each limit.
 - Without the press nothing changes. The other button, a long press and + from a stop do what they always did. A press that began before the plate had been
@@ -52,8 +58,9 @@ driven with it: what it changes by being there can't be told from recordings.
 
 ## The set speed follows the limit
 
-**Set Speed Follows the Limit** and **Over or Under the Limit** (Settings, Driving; `WhiskersAutoSetSpeed`, on; `WhiskersLimitOver`, -5, 0, +3, +5, +7, +10 or
-+15, +5 unless chosen). The operator's wish of 2026-12-30, on by default from the same day on, for his test drives. +5 is what he sets himself: on 42 stretches of two drives
+**Set Speed Follows the Limit** and **Over or Under the Limit** (Settings, Driving; `WhiskersAutoSetSpeed`, off; `WhiskersLimitOver`, -5, 0, +3, +5, +7, +10 or
++15, +5 unless chosen). The operator's wish of 2026-12-30, on by default until 2027-01-01. Then it had changed the speed 7 times by itself on one drive, and he wanted to press for
+it: off by default since. With it off, the offers are the limit itself or 5 over, as chosen under New Speed Limit with One Press, and `WhiskersLimitOver` doesn't count. +5 is what he sets himself: on 42 stretches of two drives
 with one limit and one set speed for 15 s or more, he was over the limit on 28, at it on 13 and under it on one, and the middle one is 5 over. The set speed becomes the limit plus that number, and the plate under the sign says "Set 50" for 6 s.
 
 - A higher limit counts from its sign on, a lower one up to 8 s before it, and the car coasts down to it (Ease Down to the Set Speed).

@@ -619,6 +619,21 @@ Replayed on the recordings with a model of the car's brakes. Never driven.
   second. One good braking clears it, whoever brakes, and it ends after 15 minutes. On snow the next stop after a slide still begins earlier.
 - **The stop sign on the hill, 6:25 to 6:49:** mostly the same mistake. Braking now begins some 60 m before the sign, not 170. On a steady slope the car holds the braking
   that is asked within about 0.1 m/s², so there is no separate rule for hills. Where the slope changes, it still slows down more or less than asked for a second.
-- **A sign that the map only expects**, as where the road ends: the camera's rule no longer brakes early for it by itself and then lets go again.
+- **A sign that the map only expects**, as where the road ends: the camera's rule no longer brakes early for it by itself and then lets go again. Changed again on the same day, see below.
 - **A red light that seemed 10 m ahead:** a car stood at 35 m, just before the map's line. Now a car that stands there shows that the line is no nearer.
 - **Last meter:** the brakes come back twice as fast when the car hardly slows down. That is little. With more, the car grabs again as it comes to rest.
+
+## Stop signs on the first drive with home34 (2027-01-01, drive 0000004f)
+
+Replayed on the recordings with a model of the car's brakes. Never driven.
+
+- **A hot stop sign, 7:26:** 32.7 mph uphill, the map expects a sign where the road ends, and the camera saw it from 109 to 79 m before a bend hid it. Home34 had the camera's rule wait for
+  1.4 m/s² at such a sign, so it began 2 s late, and let go when the camera lost the sign. Now it begins with 0.9 again, and once the car brakes for a sign that map and camera had together,
+  its place stays for as long as the map still expects one there. In the replay the car brakes evenly with 1.0 to 1.2 from 110 m on, where home34 needed 3.5.
+- **Short of a stop sign, 1:28:** the camera showed room for 1 m more, but a car on the crossing road, 19 m ahead, took that back, and the brakes clamped. Now only a car within 6 m of the place to
+  stand does (`ROLL_ON_CLEAR`). Lights are as before.
+- **Farther without a painted line:** where the camera also has the sign, up to 2 m after the model's place instead of 1 (`NO_LINE_SIGN`), never past the place for the sign, and only if the pictures
+  showed 5 m of road there without anything like a line. In the replay that is 0.8 to 1.4 m more at 1:28. Of 104 recorded stops seven end 0.2 to 1.1 m farther on, and none earlier or harder.
+- **The sign of 0000004c 6:31 again:** it now brakes for it with 1.0 to 1.25 from 30 mph on, where home34 came to 3.5, and stands 0.8 m farther on.
+- **Not better:** the last 2 mph take as long as before or up to 0.4 s longer. Where the model's place moves on by 2 to 3 m near the end, as at both of these signs, the brakes still let go at
+  3 mph until 3 m are left, and the car rolls for some seconds. A red light whose line the camera sees late (2:21) is as it was, and there a car on the crossing road still takes the longer stop back.

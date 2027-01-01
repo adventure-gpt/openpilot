@@ -2,14 +2,14 @@ import unittest
 from types import SimpleNamespace as NS
 
 from openpilot.whiskers.road_signs import BUMPER
-from openpilot.whiskers.seen_line import LIGHT_BEFORE, LIGHT_MOST, LOOKS, NO_LINE, SERVICE, TO_LINE, SeenLine
+from openpilot.whiskers.seen_line import LIGHT_BEFORE, LIGHT_MOST, LOOKS, NO_LINE, NO_LINE_SIGN, SERVICE, TO_LINE, SeenLine
 
 DT = 0.05
 
 
 class Mail:
   def __init__(self, valid=True, **signs):
-    self.data = {SERVICE: NS(**{"line": 0.0, "band": 0.0, "roadFrom": 0.0, "roadTo": 0.0, **signs})}
+    self.data = {SERVICE: NS(**{"line": 0.0, "band": 0.0, "roadFrom": 0.0, "roadTo": 0.0, "stops": (), **signs})}
     self.updated = self.valid = {SERVICE: valid}
 
   def __getitem__(self, name):
@@ -61,6 +61,21 @@ class TestSeenLine(unittest.TestCase):
     assert seen.farther(5.5) == seen.farther(7.0) == 0.0, "only a part of the road there was seen from close enough"
     assert seen.farther(30.0) == 0.0, "another place"
     assert seen.farther(float("nan")) == 0.0
+
+  def test_up_to_the_place_for_the_sign(self):
+    """0000004f 1:28: the sign's place was 2.3 m after the model's, no line, and Bryan drove on to 3.4 m after it"""
+    def room(after, road=14.0, **kwargs):
+      seen, sign = SeenLine(), NS(**{"kind": "stopSign", "camera": True, "action": "stop", "distance": 6.0 + after, **kwargs.pop("sign", {})})
+      for _ in range(LOOKS):
+        seen.update(Mail(roadFrom=7.0, roadTo=road, stops=(sign,), **kwargs), 0.0, DT)
+      return seen.farther(6.0)
+    assert room(2.3) == NO_LINE_SIGN
+    self.assertAlmostEqual(room(1.6), 1.6)
+    assert room(0.4) == room(-1.0) == room(20.0) == NO_LINE, "no farther than without the sign"
+    assert room(2.3, road=10.2) == NO_LINE, "what lies before the bumper there wasn't shown"
+    assert room(2.3, band=8.0) == 0.0, "something like a line"
+    for other in ({"kind": "signal"}, {"camera": False}, {"action": "nothing"}, {"distance": float("nan")}):
+      assert room(2.3, sign=other) == NO_LINE, other
 
   def test_at_a_light_only_up_to_a_line(self):
     def room(line=0.0, band=0.0):

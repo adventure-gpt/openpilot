@@ -39,12 +39,13 @@ def next_stop(info, age: float, v_ego: float, camera: bool = False) -> tuple[str
 
 
 def next_seen(signs, age: float, v_ego: float) -> tuple[str, float, str] | None:
-  """(kind, meters, lamp), the same from signsd's message: what the camera sees, or the map is sure of."""
+  """(kind, meters, lamp), the same from signsd's message: what the car acts on, what the map is sure of, and the lights that it has. What only the
+  camera takes for a light stays away until the car stops for it: on 2027-01-01 (0x4f) those were telephone poles, trees and yellow signs."""
   if age > CAMERA_STALE or not signs.looking:
     return None
   reach = min(max(v_ego * SHOW_SECONDS, SHOW_DISTANCE[0]), SHOW_DISTANCE[1])
   ahead = [(str(s.kind), s.distance - v_ego * age, str(s.lamp)) for s in signs.stops
-           if (s.action != 'nothing' or s.sure or s.kind == 'signal') and math.isfinite(s.distance)]
+           if (s.action != 'nothing' or s.sure or (s.kind == 'signal' and s.onMap)) and math.isfinite(s.distance)]
   return min((stop for stop in ahead if -PAST < stop[1] <= reach), key=lambda stop: stop[1], default=None)
 
 

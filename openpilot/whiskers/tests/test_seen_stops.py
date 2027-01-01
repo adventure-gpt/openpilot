@@ -338,18 +338,30 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertFalse(Drive(lights(RED), [], level=1).run(until=300).asked)
 
   def test_a_sign_that_approach_slows_down_for(self):
-    """0000004c, 6:31: where the road ends, 98 m ahead, and then the camera lost it. Later and not too late, also if approach.py does nothing"""
-    for expects, least, most in ((False, 0.8, 1.0), (True, 1.3, 1.6)):
-      told = Told(13.5)
-      for _ in range(600):
-        told.source.expected = 120.0 - told.x if expects else None
-        told.run(DT_MDL, (120.0, {"kind": "stopSign", "onMap": True}))
-        if told.v < 0.3:
+    """0000004c, 6:31, and 0000004f, 7:26: where the road ends, 109 m ahead and uphill, and 79 m before it the camera lost it in a bend"""
+    def drive(expects=True, lost=79.0, off=9.0, gone=-math.inf, **sign) -> Told:
+      """expects: the map does, off m after the place, until gone m before it. lost: from there on the map is all that is left, and it isn't sure"""
+      told = Told(14.6)
+      for _ in range(700):
+        left = 120.0 - told.x
+        told.source.expected = left + off if expects and left > gone else None
+        seen = {"onMap": True} if left > lost else {"onMap": True, "camera": False, "action": "nothing"}
+        told.run(DT_MDL, (120.0 if left > lost else 120.0 + off, {"kind": "stopSign", **seen, **sign}))
+        if told.v < 0.3 or told.x > 130.0:
           break
+      return told
+    for name, kwargs in {"lost": {}, "never lost": {"lost": -9.0}, "the map has it right": {"off": 0.0},
+                         "the map knows nothing": {"expects": False, "lost": -9.0}}.items():
+      told = drive(**kwargs)
       began = next(i for i, asked in enumerate(told.asked) if asked > 0.0)
-      assert told.x < 121.0 and told.v < 0.3, (expects, told.x, told.v)
-      assert least < 13.5 ** 2 / (2 * (120.0 - 13.5 * DT_MDL * began)) < most, expects
-      assert max(told.asked) < 2.3, max(told.asked)
+      assert 117.0 < told.x < 121.0 and told.v < 0.3, (name, told.x, told.v)
+      assert 0.8 < 14.6 ** 2 / (2 * (120.0 - 14.6 * DT_MDL * began)) < 1.1, name
+      assert max(told.asked) < 1.6, (name, max(told.asked))
+      first, last = began, next((i for i in range(began + 20, len(told.asked)) if told.asked[i] < 0.6), len(told.asked))
+      assert sum(told.asked[i] * DT_MDL for i in range(first, last)) > 11.0, f"{name}: the brakes let go on the way"
+    for name, kwargs in {"nobody expects one": {"expects": False}, "the map doesn't any more": {"gone": 60.0},
+                         "another place": {"off": 45.0}, "only the camera had it": {"onMap": False}}.items():
+      assert drive(**kwargs).x > 130.0, name
 
   def test_a_queue_at_a_light_that_seems_nearer(self):
     """0000004d, 0:49: the lamps seemed to be 10 m ahead, a car stood at 38 m, and the map has the line there, too"""

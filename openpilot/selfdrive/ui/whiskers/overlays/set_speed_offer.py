@@ -11,8 +11,8 @@ from openpilot.selfdrive.ui.whiskers.overlays.car_data import centered, current,
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.whiskers import limit_press, theme
 
-TOP, HEIGHT = 158, 70  # from the top of the sign's zone: capital letters 2.6 mm high, to be read at a glance
-BADGE = 23  # radius of the button's sign
+TOP, HEIGHT = 158, 78  # from the top of the sign's zone. The angle steering's plate begins just below
+BUTTONS = {True: "RES +", False: "SET -"}  # as on the steering wheel
 
 
 def offered() -> float:
@@ -24,6 +24,12 @@ def offered() -> float:
 def by_itself() -> bool:
   car = current('whiskersCarState')
   return car is not None and car.setSpeedByLimit
+
+
+def words(offer: float, now: float, metric: bool) -> tuple[str, str]:
+  """The button to press, and what for. km/h. Only a + or - beside the number read as a change by one: on 2027-01-01 the driver pressed SET - for 35
+  with 30 set, which gave 29 and took the offer away"""
+  return BUTTONS[offer > now], tr("for {}").format(round(offer * (1.0 if metric else CV.KPH_TO_MPH)))
 
 
 class SetSpeedOffer(Overlay):
@@ -39,16 +45,11 @@ class SetSpeedOffer(Overlay):
         box = rl.Rectangle(zone.x, zone.y + TOP, zone.width, HEIGHT)
         plate(box, theme.CYAN)
         number = round(car.vCruiseCluster * (1.0 if ui_state.is_metric else CV.KPH_TO_MPH))
-        centered(tr("Set {}").format(number), box.x + 8, box.width - 16, box.y + 7, 44, theme.ON_CYAN)
+        centered(tr("Set {}").format(number), box.x + 8, box.width - 16, box.y + 11, 44, theme.ON_CYAN)
       return
     zone = zones.speed_limit
     box = rl.Rectangle(zone.x, zone.y + TOP, zone.width, HEIGHT)
     plate(box, theme.CYAN)
-    center = rl.Vector2(box.x + 18 + BADGE, box.y + box.height / 2)
-    rl.draw_circle_v(center, BADGE, theme.ON_CYAN)
-    rl.draw_rectangle_rec(rl.Rectangle(center.x - 13, center.y - 3, 26, 6), theme.CYAN)
-    if offer > car.vCruiseCluster:
-      rl.draw_rectangle_rec(rl.Rectangle(center.x - 3, center.y - 13, 6, 26), theme.CYAN)
-    number = round(offer * (1.0 if ui_state.is_metric else CV.KPH_TO_MPH))
-    left = center.x + BADGE + 8
-    centered(str(number), left, box.x + box.width - 12 - left, box.y - 1, 58, theme.ON_CYAN)
+    button, number = words(offer, car.vCruiseCluster, ui_state.is_metric)
+    centered(button, box.x + 8, box.width - 16, box.y, 36, theme.ON_CYAN)
+    centered(number, box.x + 8, box.width - 16, box.y + 33, 36, theme.ON_CYAN)
