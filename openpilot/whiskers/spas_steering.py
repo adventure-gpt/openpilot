@@ -684,6 +684,7 @@ class SpasSteering:
       return target
     if self.held is None:
       self.held = self.command
+      self.soft, self.gap = SOFT_FOR, None  # what is left of a soft start would turn the held wheel farther out, by 40 degrees on 0000004c
       self.note("holds", CS, stop=round(stop, 1))
     held = -self.VM.calc_curvature(math.radians(self.held - vp.angleOffsetDeg), CS.vEgo, vp.roll)
     if abs(curvature - held) * stop ** 2 / 2 > HELD_OFF:  # a bend right up to the line

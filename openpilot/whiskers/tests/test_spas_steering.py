@@ -607,6 +607,20 @@ class TestSpasSteering(OpenpilotTestCase):
       car, angles = self.stopping(drifts, known=False)
       assert max(angles) - min(angles) > 30  # with a turn known, and until home28
 
+  def test_held_while_it_still_begins_softly(self):
+    """0000004c, 404.4 s: the wheel was at 215 degrees and the path at 137 when angle steering began, 5 m before a stop. It went out to 255"""
+    for side in (-1, 1):
+      car = Car(v=2.2)
+      car.angle = side * 215.0
+      car.cc.actuators.curvature = -math.tan(math.radians(side * 137.0 / 15.26)) / 2.84
+      car.engage().run(0.15)
+      left, farthest = 5.0, 0.0
+      for _ in range(150):
+        car.stop = left = left - car.cs.vEgo * 0.01
+        car.step()
+        farthest = max(farthest, side * car.angle, side * car.spas.command)
+      assert "holds" in car.happened() and farthest < 217 and car.spas.state == "steer" and not car.refused, (farthest, car.happened())
+
   def test_held_as_it_was_in_a_bend(self):
     car, angles = self.stopping(lambda left: 0.01 if left > 4 else 0.0, after=0.01)
     assert abs(angles[0]) > 20 and max(angles) - min(angles) < 3 and car.spas.state == "steer"

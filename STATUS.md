@@ -17,6 +17,7 @@ Until home32 angle steering was over above 8 mph for the whole drive after the p
   road) it waits for a minute and then steers by angle below 30 mph only.
 - **Says so:** a quiet "Steer Tight Turns for Now" for a pause, "Steer Tight Turns" with a chime when it is off for the drive, and a small "Angle steering: paused / off" on the driving
   screen for as long as it lasts. `WhiskersSpasResult` has `angleSteering`, `againIn`, `offWhy`, `drops` and `faults`.
+- **Before a stop:** a wheel that is held no longer turns farther out if angle steering has just begun (0000004c, 404 s: 215 to 255 degrees).
 
 ## Stops nearer to the line, hills and the set speed (home30), never driven
 
