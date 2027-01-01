@@ -7,6 +7,17 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Angle steering without the power steering's fault, and why it lets go (home37), never driven
+
+From 00000051, the first drive with home36: 3 faults at 26 to 30 mph ended it for the drive, and it let go 13 times. No panda change.
+
+- **The fault is a check of 5.01 s**, from the first false 0 or from 25.5 mph on the dash, whichever is later. It fits all seven on the road. Home35's "below 31 mph" was wrong.
+- **All the time below 23.5 mph, up to 24.5.** Faster, up to 36 mph, only short bends that torque can't hold, for 4.4 s at most, with 1.3 s of the true speed in between. Longer ones stay
+  with torque and "Steer This Turn". In 35 recorded minutes at these speeds no bend went over what torque can hold.
+- **Why it lets go without a fault:** its clock drifts against the engine computer's, and for up to 90 s at a time, about a third of all time, it reads the real speed before panda's 0.
+  speed_clock.py measures that, and it isn't asked then: 18 of 22 recorded tries in that time let go within a second, 2 of 32 others. That can only be avoided, not mended, in software.
+- Retries after 0.5 s, and never more than 8 s apart. One fault above 24.5 mph only ends it above that.
+
 ## "Steer This Turn" only when the bend really is too tight (home36), never driven
 
 On 0000004f it came before four bends that torque then made. No panda change, and nothing about the driving changes.
