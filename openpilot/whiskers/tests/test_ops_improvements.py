@@ -40,7 +40,7 @@ def made_up(folder: Path) -> Path:
   later = {"name": "home8", "commit": "abcdef012", "tests": None, "said": "not ready", "changes": 1}
   later["undescribed"] = [{"commit": "abcdef012", "text": "It parks"}]
   state = {
-    "at": now, "car": car | {"tests": {"state": "passed", "link": "https://x"}, "asked": now - 60, "trial": True, "road": "fedcba987"},
+    "at": now, "car": car | {"tests": {"state": "passed", "link": "https://x"}, "asked": now - 60, "trial": True, "drove": "fedcba987"},
     "next": after, "cloud": None,
     "status": {"a": "next", "c": "car", "b": "testing"},
     "builds": [after | {"name": "home7", "said": "", "changes": 1, "undescribed": []}, later], "comes": {"a": "home7"},

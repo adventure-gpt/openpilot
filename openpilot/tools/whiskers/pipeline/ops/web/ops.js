@@ -296,9 +296,9 @@ function carNow() {
   if (!v) return "";
   const read = !v.asked ? "The 3X hasn't been asked yet, this is from the release's log." : v.silent && now() - v.asked > 600 ? `The 3X last answered ${ago(v.asked)}. It is probably switched off.` : `Read from the 3X itself, ${ago(v.asked)}.`;
   return el("div", {className: `version car${v.trial ? " trial" : ""}`}, el("h3", {}, HOW.car, " ", el("code", {}, v.commit)),
-    v.trial ? el("p", {className: "not-for-road"}, "A test version, not for the road. ", v.road ? `The last one for driving was ${v.road}.` : "") : "",
+    v.trial ? el("p", {className: "not-for-road"}, "A test version: it isn't one of the builds made for driving.", v.drove ? ` The last of those with a recorded drive is ${v.drove}.` : "") : "",
     el("p", {}, `Installed ${clock(v.at)}. `, tested(v.tests)),
-    v.driven === false && !v.trial ? el("p", {}, "Not driven yet. Before its first drive: one start in Park, so that its gas and brake and the power steering can be read.") : "",
+    v.driven === false ? el("p", {}, "No drive with it is recorded yet.") : "",
     el("p", {className: "meta"}, read));
 }
 

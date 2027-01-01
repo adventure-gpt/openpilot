@@ -465,9 +465,12 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
   wrong += [f"Switched on on the 3X, though you want it off for good: {i['title']}." for i in items if i["id"] in OFF_FOR_GOOD and is_set.get(i["id"]) == "on"]
   parts = {p["id"]: p["status"] for p in read_json(hardware.FILE).get("projects", [])}
   mended = lambda commits: place(commits, steps, holds)[0]  # noqa: E731
+  # that a version was made for driving doesn't say that anybody drove it: only a recording does
+  ours = (v["commit"] for v in reversed(installed) if v["commit"] in drove and not only_for_a_test(v["commit"], git_))
+  last_driven = next(ours, "") if trial.get(car) else ""
   value = {
     "at": now,
-    "car": {"commit": car[:9], "at": when or now, "tests": runs.get(car), "trial": trial.get(car, False), "road": road[:9], "driven": car in drove,
+    "car": {"commit": car[:9], "at": when or now, "tests": runs.get(car), "trial": trial.get(car, False), "drove": last_driven[:9], "driven": car in drove,
             "asked": answer.get("at"), "silent": answer.get("silent")} if car else None,
     "next": {"commit": after[:9], "tests": runs.get(after)} if after else None,
     "builds": builds, "comes": comes, "mismatch": wrong, "undescribed": here, "overtaken": overtaken,

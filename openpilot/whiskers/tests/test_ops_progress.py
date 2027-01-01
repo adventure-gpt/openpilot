@@ -172,7 +172,7 @@ class TestProgress(unittest.TestCase):
     self.assertEqual((got["car"]["trial"], got["mismatch"], got["overtaken"]), (False, [], ["sign"]))  # it was driven, the words say it wasn't
     # a test version without a line in the log: the 3X is believed, and the next ones still follow the last version for driving
     got = self.seen(self.on_it(trial, was + 7200))
-    self.assertEqual((got["car"]["commit"], got["car"]["trial"], got["car"]["road"], got["next"]["commit"]), (trial[:9], True, self.car[:9], home[:9]))
+    self.assertEqual((got["car"]["commit"], got["car"]["trial"], got["car"]["drove"], got["next"]["commit"]), (trial[:9], True, self.car[:9], home[:9]))
     self.assertEqual((got["status"], got["comes"]), ({"sign": "back", "lot": "car", "soft": "next"}, {"soft": "home7"}))
     self.assertIn(f"The 3X has {trial[:9]}, but the last installation in the release's log is {self.car[:9]}", got["mismatch"][0])
     self.assertEqual([v["commit"] for v in got["versions"]], [trial[:9]])
@@ -235,7 +235,7 @@ class TestProgress(unittest.TestCase):
              f"- 23:58Z INSTALL ORDER, only when green: home13 {home[:9]}.")  # fmt: skip
     self.items()
     got = self.seen(self.on_it(tried, 1798600000.0))
-    self.assertEqual((got["car"]["trial"], got["car"]["road"], got["next"]["commit"]), (True, self.car[:9], home[:9]))
+    self.assertEqual((got["car"]["trial"], got["car"]["drove"], got["next"]["commit"]), (True, "", home[:9]))  # nothing says it was driven
     self.assertEqual([(b["name"], b["said"]) for b in got["builds"]], [("home13", "not ready")])
     # merged into the next version it is still only what was tried
     self.git("merge", "-q", "--no-ff", "-m", "Merge signsroute", tried)
@@ -267,8 +267,9 @@ class TestProgress(unittest.TestCase):
         put_on = self.commit(f"Build {branch}")
         self.log(f"- 2026-12-29 20:00Z INSTALLED {self.car[:9]}", f"- 21:00Z INSTALLED {put_on[:9]}")
         self.items()
+        self.recorded((self.car, 43.2))
         got = self.look()["car"]
-        self.assertEqual((got["commit"], got["trial"], got["road"]), (put_on[:9], trial, self.car[:9] if trial else put_on[:9]))
+        self.assertEqual((got["commit"], got["trial"], got["drove"]), (put_on[:9], trial, self.car[:9] if trial else ""))
 
   def test_many_tests_in_a_row(self):
     """2026-12-31: five test versions after home17, and the first of them was shown as the one for driving."""
@@ -277,7 +278,9 @@ class TestProgress(unittest.TestCase):
     self.log(f"- 2026-12-29 20:00Z INSTALLED {self.car[:9]}", *(f"- 21:{n}0Z INSTALLED {c[:9]}" for n, c in enumerate(tried)))
     self.items()
     got = self.look()
-    self.assertEqual((got["car"]["commit"], got["car"]["trial"], got["car"]["road"]), (tried[-1][:9], True, self.car[:9]))
+    self.assertEqual((got["car"]["commit"], got["car"]["trial"], got["car"]["drove"]), (tried[-1][:9], True, ""))
+    self.recorded((self.car, 43.2))
+    self.assertEqual(self.look()["car"]["drove"], self.car[:9])
     self.assertTrue(all(v["trial"] for v in got["versions"]), got["versions"])
 
   def test_the_next_ones_in_the_order_of_the_release(self):

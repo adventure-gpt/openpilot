@@ -469,7 +469,8 @@ class TestPage(PageCase):
     self.assertEqual(names(), ["In the car", "No stop for nothing", "Nothing to see"])  # what is in the car first
     self.assertEqual(parts(), ["Just landed1", "Coming next1", "Being built and tested1"])
     self.assertEqual(self.page.locator(".pill").all_text_contents(), ["In your car", "Comes with home7", "Being tested"])
-    self.assertIn("A test version, not for the road. The last one for driving was fedcba987.", self.page.locator(".version.trial").inner_text())
+    said = "A test version: it isn't one of the builds made for driving. The last of those with a recorded drive is fedcba987."
+    self.assertIn(said, self.page.locator(".version.trial").inner_text())
     self.assertEqual(self.page.locator(".version.next summary").all_text_contents(), ["1. home71 new", "2. home81 new"])
     self.page.click("#build-home7 > summary")
     self.assertIn("No stop for nothing", self.page.locator("#build-home7").inner_text())  # what the next one brings
