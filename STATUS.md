@@ -20,6 +20,14 @@ The price: in corners over 200 degrees the car runs wide if nobody steers, by 2.
 No closed loop with the driving model has such a corner: on a drawn one of 14 m it speeds up and leaves the road, home24 just the same.
 Assumed, not measured: that the power steering holds an angle while rolling, and 120 degrees per second there. Parked the wheel reached 117 when 100 was asked.
 
+## Angle steering starts with a foot on the gas, too (home25), never driven
+
+Bryan presses the gas a lot, such as when he pulls away from a stop, and until home24 that kept angle steering from starting. Now the gas doesn't matter. All the
+other conditions stay: no hand, no brake, half a second of straight road (at walking pace the wheel near the middle), 0.3 s at most in which nothing steers.
+On 12 recorded drives, open loop: 45 starts on the gas instead of 3. At 5 of 26 drive-offs it steers 0.2 to 0.9 s after the car moves, not 1.4 to 5.7 s or never.
+Not changed: a turn that has begun, a wheel already turned over 15 degrees when the car drives off, or a hand on the wheel leave it to torque.
+A tap on the gas at a red light can now start it, too, and it turns the wheel along the path. The brake ends it.
+
 ## Steering by angle up to 41 mph (home19, 2026-12-31), never driven
 
 On by default (`WhiskersSpasSteering`). The Sonata's power steering takes parking steering messages (SPAS11) only while the engine computer's 0x366 says 0 km/h, seen

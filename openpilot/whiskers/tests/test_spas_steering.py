@@ -252,14 +252,75 @@ class TestSpasSteering(OpenpilotTestCase):
       car.run(1)
       assert car.spas.state == "steer" and car.spas.max_speed == math.inf
 
-  def test_not_started_by_the_gas_pedal(self):
-    # creeping at a light: a tap of the gas is no reason to steer by angle
-    car = Car(v=1.0)
-    car.cs.gasPressed = True
-    assert not car.engage().run(5).sent
-    car.cs.gasPressed = False
-    car.run(1)
-    assert car.spas.state == "steer"
+  def test_starts_with_the_gas_as_without(self):
+    for mph in (2, 5, 8, 15, 30, 37):
+      cars = []
+      for gas in (False, True):
+        car = Car(v=mph * MPH)
+        car.cs.gasPressed = gas
+        cars.append(car.engage().run(5))
+        assert car.spas.state == "steer" and car.happened() == ["ask", "steers"] and not car.refused and car.without <= 34, (mph, gas, car.happened())
+      assert cars[0].sent == cars[1].sent, mph
+
+  def test_the_gas_comes_and_goes(self):
+    car = Car(v=3.0).engage()
+    for i in range(3000):
+      car.cs.gasPressed = i // 20 % 2 == 0
+      car.step()
+    assert car.spas.state == "steer" and car.happened() == ["ask", "steers"] and not car.refused
+
+  def test_softly_with_the_gas(self):
+    # torque has left the wheel some degrees beside the path
+    for side in (-1, 1):
+      car = Car(v=2.0, only_tight=True)
+      car.cs.gasPressed, car.angle = True, side * 12.0
+      car.engage()
+      while car.spas.state != "steer":
+        before = car.angle
+        car.step()
+        assert abs(car.angle - before) < 0.3 and car.t < 3e6
+      for i in range(150):
+        before = car.angle
+        car.cs.vEgo += 0.025
+        car.step()
+        assert abs(car.angle - before) <= 2 * 0.01 * (20 + 60 * 0.01 * (i + 2)) + 0.01, (i, before, car.angle)
+      assert abs(car.angle) < 1.0 and car.spas.state == "steer" and not car.refused
+
+  def test_hand_and_brake_win_over_the_gas(self):
+    for change in ("hand", "brake", "off"):
+      for begun in (False, True):                        # before it is asked, and while it steers
+        car = Car(v=3.0)
+        car.cs.gasPressed = True
+        car.engage()
+        if begun:
+          car.run(1.5)
+          assert car.spas.state == "steer"
+        else:
+          car.step()
+        n = len(car.sent)
+        if change == "hand":
+          car.hand = 200.0
+        elif change == "brake":                          # both feet, or a foot that slips
+          car.cs.brakePressed = True
+        else:
+          car.engage(False)
+        car.step()
+        assert car.spas.state == ("cancel" if begun else "off"), (change, begun)
+        car.run(5)
+        assert {state for _, state, _ in car.sent[n:]} <= {7} and car.spas.state == "off" and not car.spas.owns, (change, begun)
+        if change == "hand":
+          assert car.torque > 400
+          car.hand = 0.0
+          car.run(2)
+          assert car.spas.state == "steer" and car.cs.gasPressed and not car.refused
+
+  def test_refused_with_the_gas_torque_goes_on(self):
+    for mph in (4, 20):
+      car = Car(Eps(never=True), v=mph * MPH)
+      car.cs.gasPressed = True
+      car.engage().run(60)
+      assert 1 <= car.happened().count("ask") <= 3 and "steers" not in car.happened() and car.spas.state == "off", (mph, car.happened())
+      assert car.torque > 3000 and car.without <= 40 * car.happened().count("ask") and not car.spas.take_over, (mph, car.without)
 
   def test_panda_keeps_refusing(self):
     car = Car(v=3.0)
@@ -690,6 +751,37 @@ class TestOnlyTight(OpenpilotTestCase):
         car.cc.latActive = car.cs.vEgo > 0.3
         car.step()
       assert car.spas.state == "steer" and car.happened() == ["ask", "steers"] and abs(car.angle) > 80, (car.happened(), car.angle)
+
+  def test_pulling_away_from_a_stop_on_the_gas(self):
+    """As fast as a driver does it, straight on at first and then into a turn. It steers before the turn begins, and the wheel never jumps"""
+    for begins in (3.0, 6.0):
+      for accel in (1.0, 2.5):
+        for sign in (-1, 1):
+          car = Car(v=0.0, only_tight=True)
+          car.road = lambda x, s=sign, b=begins: s / 20 * max(0.0, min(1.0, (x - b) / 8))
+          car.engage()
+          car.cs.gasPressed = True
+          i = 0
+          while car.at < begins + 20:
+            i += 1
+            car.cs.vEgo = min(6.0, i * accel * 0.01)
+            car.cc.latActive = car.cs.vEgo > 0.3
+            before, state = car.angle, car.spas.state
+            car.step()
+            assert abs(car.angle - before) < 3.0, (begins, accel, i, before, car.angle)
+            if state == "ask" and car.spas.state == "steer":
+              assert car.at < begins, (begins, accel, car.at)
+          want = math.degrees(car.spas.VM.get_steer_from_curvature(-sign / 20, car.cs.vEgo, 0.0))
+          assert car.spas.state == "steer" and car.happened() == ["ask", "steers"] and not car.refused and abs(car.angle - want) < 3.0, (car.angle, want)
+
+  def test_not_in_a_turn_by_the_gas(self):
+    """Nothing steers during the handshake. A turn that is under way stays with torque, with the gas as without"""
+    for gas in (False, True):
+      car = Car(v=15 * MPH, only_tight=True)
+      car.road = lambda x: 1 / 25
+      car.angle, car.cs.gasPressed = -60.0, gas
+      car.engage().run(4)
+      assert not car.sent and car.torque == 400
 
   def test_the_driver_ends_it_at_once_in_the_middle_of_a_turn(self):
     for change in ("brake", "cancel", "hand"):

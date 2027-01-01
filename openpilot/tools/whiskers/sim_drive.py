@@ -147,6 +147,8 @@ SCENARIOS = {
            "map_info": {"curves": True, "reach": 1500., "limits": [(0., 30), (60., 0), (700., 65)], "highway": (60., 700., 65)}},
   # a bend that takes most of the steering torque: angle steering has it before it begins, and torque again after it, see spas_steering.py
   "tight_bend": {"road": [(220, 0), (70, 50), (900, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 45.},
+  # the driver speeds up from walking pace with the gas: angle steering begins while the foot is on it, and has the bend later on
+  "gas_start": {"road": [(220, 0), (70, 50), (900, 0)], "speed": 4., "lead": None, "lead_gap": 0., "seconds": 45., "gas": (0.3, 5.3)},
   # and one at 35 mph, where angle steering only comes for the bend. Below 30 it is always there
   "fast_bend": {"road": [(300, 0), (110, 100), (900, 0)], "speed": 15.6, "lead": None, "lead_gap": 0., "seconds": 45.},
   # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
@@ -229,7 +231,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   if name in ("limits", "ramp"):
     params.put_bool("WhiskersAutoSetSpeed", True, block=True)
     params.put("WhiskersLimitOver", 5, block=True)
-  if name in ("tight_bend", "fast_bend"):
+  if name in ("tight_bend", "fast_bend", "gas_start"):
     params.put_bool("WhiskersCurveSpeed", False, block=True)  # it stays that tight
   if name in SIGNALED:
     params.put_bool("WhiskersSignalTurn", True, block=True)
@@ -565,6 +567,8 @@ def main() -> int:
     as_expected = 5.0 < by_angle < end.get("seconds", 0.0) - 8.0
   if name == "fast_bend" and args.angles == "yes" and "WhiskersSpasOnlyTight=0" not in (*chosen, *args.settings):  # torque before and after it
     as_expected = 3.0 < by_angle < 0.6 * end.get("seconds", 0.0)
+  if name == "gas_start" and args.angles == "yes":  # 5 s of it with the gas
+    as_expected = by_angle > end.get("seconds", 0.0) - 3.5
   false_speeds = panda.get("false_speeds") or {}  # for the power steering, spas_steering.py
   in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
   held_right = name in HOLDS or not result["approach_s"].get("held")
