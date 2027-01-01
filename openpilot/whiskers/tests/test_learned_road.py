@@ -11,7 +11,8 @@ from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.whiskers import slowdowns
 from openpilot.whiskers.lane_guard import HALF_WIDTH, STRAIGHT_MARGIN, LaneGuard
-from openpilot.whiskers.learned_road import EXTRA_ROOM, JUNCTION_MOST, MIN_CURVE_SPEED, SERVICE, STOP_HARDEST, STOP_JERK, LearnedCurves, LearnedMargin, LearnedStops
+from openpilot.whiskers.learned_road import (EXTRA_ROOM, JUNCTION_MOST, MIN_CURVE_SPEED, SERVICE, STOP_HARDEST, STOP_JERK, LearnedCurves, LearnedMargin,
+                                             LearnedStops)
 from openpilot.whiskers.map_curves import JERK, MAX_DECEL
 from openpilot.whiskers.tests import test_lane_guard, test_map_curves
 

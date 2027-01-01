@@ -598,6 +598,12 @@ class Approach:
     return (*((sign.distance - SIGN_SHORT,) if sign is not None else ()), *((self.stop_at,) if self.stop_at is not None else ()))
 
   @property
+  def expects(self) -> float | None:
+    """m to a stop sign that the map only expects, as where the road ends, and that it slows down for in time. For seen_stops.py"""
+    sign = self.sign
+    return sign.distance - SIGN_SHORT if self.on.stop and sign is not None and not sign.sure and sign.kind == "stopSign" else None
+
+  @property
   def stands(self) -> float | None:
     """m to where it stands with the room that the camera shows, None where that isn't farther than the model's place. For seen_stops.py"""
     return max(self.stands_at - self.odometer, 0.0) if self.stands_at is not None and self.stands_at >= 0.0 else None
@@ -1320,6 +1326,10 @@ class PlannerApproach:
   @property
   def stops(self) -> tuple[float, ...]:
     return self.rule.stops if self.rule is not None else ()
+
+  @property
+  def expects(self) -> float | None:
+    return self.rule.expects if self.rule is not None else None
 
   @property
   def stands(self) -> float | None:

@@ -337,6 +337,20 @@ class TestSeenStops(OpenpilotTestCase):
       self.assertTrue(drive.source.hold)
     self.assertFalse(Drive(lights(RED), [], level=1).run(until=300).asked)
 
+  def test_a_sign_that_approach_slows_down_for(self):
+    """0000004c, 6:31: where the road ends, 98 m ahead, and then the camera lost it. Later and not too late, also if approach.py does nothing"""
+    for expects, least, most in ((False, 0.8, 1.0), (True, 1.3, 1.6)):
+      told = Told(13.5)
+      for _ in range(600):
+        told.source.expected = 120.0 - told.x if expects else None
+        told.run(DT_MDL, (120.0, {"kind": "stopSign", "onMap": True}))
+        if told.v < 0.3:
+          break
+      began = next(i for i, asked in enumerate(told.asked) if asked > 0.0)
+      assert told.x < 121.0 and told.v < 0.3, (expects, told.x, told.v)
+      assert least < 13.5 ** 2 / (2 * (120.0 - 13.5 * DT_MDL * began)) < most, expects
+      assert max(told.asked) < 2.3, max(told.asked)
+
   def test_a_queue_at_a_light_that_seems_nearer(self):
     """0000004d, 0:49: the lamps seemed to be 10 m ahead, a car stood at 38 m, and the map has the line there, too"""
     def drive(car=None, light=150.0, moving=0.0, on_map=True) -> Told:

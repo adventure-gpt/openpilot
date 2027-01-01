@@ -197,7 +197,8 @@ class LongitudinalPlanner:
 
     # WhiskersPilot: reasons to go slower, each with its own setting. Without any the plan stays as it is
     if self.slowdowns.sources and not reset_state:
-      self.output_a_target = self.slowdowns.update(sm, v_ego, sm['carState'].aEgo, self.output_a_target, self.approach.stops, self.approach.stands)
+      self.output_a_target = self.slowdowns.update(sm, v_ego, sm['carState'].aEgo, self.output_a_target,
+                                                    self.approach.stops, self.approach.stands, self.approach.expects)
       self.output_should_stop = self.output_should_stop or self.slowdowns.hold
 
     # WhiskersPilot: one rule for stops, curves and the car ahead. It only ever makes the plan slower

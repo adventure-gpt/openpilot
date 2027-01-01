@@ -35,6 +35,8 @@ from openpilot.whiskers.approach import TAP_NEAR, TAP_SPEED, tap_time
 START = 0.9          # m/s^2, begin when stopping in time takes this much...
 START_ALONE = 0.8    # ...a little earlier when only one of the two says so, because it may ask for less
 START_PLANNED = 2.05  # ...and where approach.py makes the stop: that takes up to 1.8 on the way when all is well
+START_EXPECTED = 1.4  # ...and for a sign that the map only expects and that approach.py slows down for, which begins with 1.45 itself. On 2027-01-01 (0x4c,
+# 6:31) this rule would have braked with 1.0 from 98 m on, for 2 s, until the camera lost the sign, and then once more with approach.py
 SAME_STOP = (12.0, 0.35)  # m between its place and this one's, or this share of the way there: from 110 m the camera had a sign 20 m too near
 HARDEST = 2.2
 ALONE = 1.7
@@ -137,6 +139,7 @@ class SeenStops:
     self.queue_end: float | None = None     # on the odometer, the back of a car that stands ahead
     self.queue_for = self.queue_gone = 0.0  # s
     self.behind_car = False             # the car stands, or stood last, behind another one before the line: that wasn't our turn yet
+    self.expected: float | None = None  # m to a sign that approach.py slows down for, though the map isn't sure of it: Slowdowns.update
     self.planned_stops: tuple[float, ...] = ()  # m to where approach.py means to stand: Slowdowns.update
 
   def watch(self, sm, v_ego: float) -> None:
@@ -253,9 +256,11 @@ class SeenStops:
       planned = len(same) > 0
       if planned:
         ahead = max(ahead, *same)
+      expected = reason.sign and self.expected is not None and abs(self.expected - ahead) < max(SAME_STOP[0], SAME_STOP[1] * self.expected)
+      start = START_PLANNED if planned else START_EXPECTED if expected else reason.start
       need = self._need(reason, v, ahead)
       # asked again each time: from afar the place may be told too near, or the car slows anyway
-      if need >= (START_PLANNED if planned else reason.start) and v > reason.target + 0.5:
+      if need >= start and v > reason.target + 0.5:
         if reason.yellow:
           ahead = ahead + YELLOW_MAP if reason.both else ahead * (1.0 - YELLOW_ALONE)
         limit = TOO_LATE_YELLOW if reason.yellow else TOO_LATE_BOTH if reason.both or reason.latest else TOO_LATE
