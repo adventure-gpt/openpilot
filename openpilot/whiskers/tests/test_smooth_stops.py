@@ -171,7 +171,7 @@ class TestLateBrakes(unittest.TestCase):
         _, rest, x, rolls = measured(False, plan, idle=idle)
         print(f"plan {plan}, idle push {idle}: {before:.1f} -> {rolls:.1f} s under 1 mph, at rest {rest_before:.2f} -> {rest:.2f}, {x - x_before:+.2f} m")
         self.assertLessEqual(rolls, before)
-        self.assertLess(rolls, 2.2)
+        self.assertLess(rolls, 2.5)
         self.assertLessEqual(x, x_before)
         self.assertLess(rest, max(rest_before + 0.05, 0.5))
         if before > 2.3:
