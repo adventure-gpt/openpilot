@@ -162,7 +162,7 @@ class TestParked(OpenpilotTestCase):
         assert car.test.text[0] == "Parked Lock Test Ended" and car.offs
 
   def test_lamp_engaged_and_silence(self):
-    for change, why in (({"lamp": 1}, "warningLight"), ({"enabled": True}, "openpilotOff"), ({"quiet": True}, "messages")):
+    for change, why in (({"lamp": 1}, "warningLight"), ({"enabled": True}, "openpilotOff"), ({"quiet": True}, "notFollowing")):
       car = Parked()
       vars(car).update(change)
       assert not car.run(8).sent
@@ -242,7 +242,7 @@ class TestRealCard(OpenpilotTestCase):
 
   def test_the_whole_run(self):
     Params().put_bool(PARKED, True, block=True)
-    from openpilot.selfdrive.selfdrived.events import Priority, sweep_test_alert
+    from openpilot.selfdrive.selfdrived.events import AlertStatus, Priority, sweep_test_alert
     card = self.card()
     card.initialized_prev = True
     packer = CANPacker("hyundai_can_generated")
@@ -271,7 +271,7 @@ class TestRealCard(OpenpilotTestCase):
       if title and title not in titles:
         titles.append(title)
         alert = sweep_test_alert(sm, Priority.LOW)
-        assert alert.alert_text_1 == title and (str(alert.alert_status) != "normal") == sm['whiskersCarState'].sweepUrgent
+        assert alert.alert_text_1 == title and (alert.alert_status == AlertStatus.userPrompt) == sm['whiskersCarState'].sweepUrgent
       for m in (m for e in messaging.drain_sock(sent) for m in e.sendcan):
         if m.address == 0x340:
           torques.add((m.dat[3] >> 3 & 1, (int.from_bytes(m.dat[:4], "little") >> 16) & 0x7FF))
