@@ -6,6 +6,8 @@ Wi-Fi unless cellular was allowed. It stops as soon as the car is started, goes 
 that was recorded. What the server has is noted next to the drives, in <drive>.cloud. stock openpilot's own upload marks are left alone:
 recordings.py uses them to keep the drives off comma's servers.
 
+One thing goes also while driving: when the car was set off and parked (DriveNotes, docs/whiskerspilot/DRIVE-GUARD.md).
+
 A drive that is kept on one side becomes kept on the other. Only choosing it counts: nothing is ever un-kept from afar.
 
 The newest drive goes first: what it was (record, report), its short log and small video. With "full", and with "auto" at home, the full logs and

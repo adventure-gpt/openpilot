@@ -789,6 +789,7 @@ NETWORK = {
   "openpilot/whiskers/appointments.py": "the calendar address entered on the phone page, if any",
   "openpilot/whiskers/cloud.py": "the operator's own WhiskersCloud: Tailscale addresses only, off by default",
   "openpilot/whiskers/comma_servers.py": "the backstop itself",
+  "openpilot/whiskers/drive_guard.py": "no connection: tells systemd over a socket on the device that it is alive",
   "openpilot/whiskers/gps_aid.py": "satellite predictions from Qualcomm's own server, the ones the phone's chip maker gives everyone",
   "openpilot/whiskers/health.py": "no connection: the phone page's status codes",
   "openpilot/whiskers/navpreview.py": "no connection: the phone page's status codes",
