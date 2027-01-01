@@ -1619,6 +1619,13 @@ class TestFloor(unittest.TestCase):
     assert self.least(known(15.0), 20) is None, "the road has to be clear for a while"
     assert self.least(known(15.0, leads=((80.0, 15.0),))) is not None, "a car that is far ahead and no slower"
 
+  def test_a_model_that_asks_for_a_touch_less(self):
+    """0f 6:05, 44 mph set on an open road: the model asked for -0.05 to -0.1 all the time, and the car stayed 1 to 1.5 mph under it"""
+    assert self.least(known(19.6, a_model=-0.05)) > 0.05, "0.9 mph under it"
+    assert self.least(known(19.92, a_model=-0.05)) is None, "0.2 mph is nothing to push for"
+    braking = self.least(known(19.6, a_model=-0.45))
+    assert braking is None or braking < -0.3, "what it really brakes for stays"
+
   def test_far_under_the_set_speed(self):
     """The car ahead has turned off, 45 mph is set and the road is empty: the model alone stayed at 17 mph"""
     most = approach.FLOOR_PUSH[1][1] + approach.FLOOR_MORE[1][1]
