@@ -82,17 +82,21 @@ def run(*command: str, timeout: float = 60) -> str:
     raise RuntimeError(f"{' '.join(command[:3])}: {done.stderr.strip()[-300:]}")
   return done.stdout.strip()
 
-INSTALLED = "whiskerspilot-release"  # moved to what is on the 3X after each install. Its newest drive may be several versions older
+INSTALLED = "whiskerspilot-release"  # to be moved to what is on the 3X after each install. The newest drive may be older, or newer if that was forgotten
 
 
 def versions(db) -> dict[str, str]:
   """The version in the car, and the one that comes next."""
   run("git", "fetch", "-q", "origin")
-  try:
-    found = {"car": run("git", "rev-parse", f"origin/{INSTALLED}^{{commit}}")}
-  except RuntimeError:
-    row = db.execute("select version from drives where version != '' order by drive desc limit 1").fetchone()
-    found = {"car": run("git", "rev-parse", f"{row[0]}^{{commit}}")} if row else {}
+  row = db.execute("select version from drives where version != '' order by drive desc limit 1").fetchone()
+  known = []
+  for ref in (f"origin/{INSTALLED}", row[0] if row else ""):
+    try:
+      commit = run("git", "rev-parse", f"{ref}^{{commit}}") if ref else ""
+      known += [(int(run("git", "log", "-1", "--format=%ct", commit)), commit)] if commit else []
+    except RuntimeError:
+      continue
+  found = {"car": max(known, key=lambda k: k[0])[1]} if known else {}  # the branch was forgotten for five installs on 2026-12-31
   for branch in candidates():
     try:
       head = run("git", "rev-parse", f"origin/{branch}^{{commit}}")

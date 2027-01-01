@@ -1316,8 +1316,11 @@ class TestHunt(Temporary):
     """What is on the 3X, not what its newest drive had. A branch that is already in the car isn't the next version."""
     heads = {"origin/whiskerspilot-release": "b", "origin/whiskerspilot-candidate": "c", "origin/whiskerspilot-morning": "a", "old": "d"}
     older = {("a", "b"), ("b", "b")}
+    written = {"b": "20", "d": "10"}
 
     def git(*command, timeout=60):
+      if command[1] == "log":
+        return written[command[-1]]
       if command[1] == "rev-parse" and command[2].split("^")[0] in heads:
         return heads[command[2].split("^")[0]]
       if command[1] == "fetch" or (command[1] == "merge-base" and command[3:] in older):
@@ -1329,6 +1332,9 @@ class TestHunt(Temporary):
     names = ["whiskerspilot-gone", "whiskerspilot-candidate", "whiskerspilot-morning"]
     with mock.patch.object(hunt, "run", git), mock.patch.object(hunt, "candidates", return_value=names):
       self.assertEqual(hunt.versions(db), {"car": "b", "next": "c"})
+      written["d"] = "30"  # driven after the branch was last moved
+      self.assertEqual(hunt.versions(db)["car"], "d")
+      written["d"] = "10"
       del heads["origin/whiskerspilot-candidate"]
       self.assertEqual(hunt.versions(db), {"car": "b"})
       del heads["origin/whiskerspilot-release"]
