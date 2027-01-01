@@ -797,14 +797,15 @@ class TestStopSign(unittest.TestCase):
     assert now[0] < before[0] - 0.3 and now[0] > -1.6, (now, before)
     assert now[1] == before[1] < 0.0, "from more than 16 mph as before"
 
-  def roll_on(self, more: float, kind: str = "stopSign", line: float = 91.0, on: bool = True, **kwargs) -> Car:
-    """The model stops at 90 m, and the camera shows room for that much more"""
+  def roll_on(self, more: float, kind: str = "stopSign", line: float = 91.0, on: bool = True, crosses=None, **kwargs) -> Car:
+    """The model stops at 90 m, and the camera shows room for that much more. crosses: m before that place, from where on a car stands that many m ahead"""
     car = Car(9.0, Settings(line=on))
     while car.t < 40.0 and not (car.v == 0.0 and car.rule.hold):
       left = max(90.0 - car.x, 0.0)
       x, speeds = plan_to_stop(car.v, left) if left < 60.0 else (car.v * T, np.full(len(T), car.v))
       model = -min(car.v ** 2 / (2 * max(left, 0.5)), 1.5) if left < 25.0 else 0.0
-      w = world(car.v, x=x, speeds=speeds, a_model=model, lines=(Line(line - car.x, kind, False),), reach=400.0, farther=lambda stop: more, **kwargs)
+      w = world(car.v, x=x, speeds=speeds, a_model=model, lines=(Line(line - car.x, kind, False),), reach=400.0, farther=lambda stop: more,
+                leads=((90.0 + crosses[1] - car.x, 0.0),) if crosses and left < crosses[0] else (), **kwargs)
       least = car.rule.wait(w)
       car.step(w, model if least is None else max(model, least))
     assert car.v == 0.0 and car.rule.hold, "it has to stand, not creep"
@@ -824,16 +825,54 @@ class TestStopSign(unittest.TestCase):
     assert self.roll_on(1.5, "signal").asked == self.roll_on(0.0, "signal").asked, "a road without a line is no reason at a light"
     assert self.to_light(2.5, on=False).asked == self.to_light(None).asked
     rule = Approach(Settings(), DT_MDL)
-    for lines, leads in (((Line(5.0, "stopSign", False), Line(6.0, "signal", False)), ()), ((Line(5.0, "stopSign", False),), ((8.0, 0.0),)), ((), ())):
+    for lines, leads in (((Line(5.0, "stopSign", False), Line(6.0, "signal", False)), ()), ((Line(5.0, "stopSign", False),), ((6.5, 0.0),)), ((), ())):
       rule.stop_at, rule.known_from = 1.0, 30.0
       assert rule._roll_on(world(1.5, lines=lines, leads=leads, farther=lambda stop: 1.0)) is None
     rule.stands_at, rule.stop_at, line = None, 3.0, (Line(5.0, "stopSign", False),)
     assert rule._roll_on(world(1.5, lines=line, farther=lambda stop: 0.0)) is None
     assert rule._roll_on(world(1.5, lines=line, farther=lambda stop: 1.0)) is not None, "the road there came into sight only now"
-    rule.stands_at, rule.stop_at, there = None, 1.0, world(1.5, lines=(Line(5.0, "stopSign", False),), farther=lambda stop: 1.0)
+    rule.stands_at, rule.room, rule.stop_at, there = None, 0.0, 1.0, world(1.5, lines=(Line(5.0, "stopSign", False),), farther=lambda stop: 1.0)
     assert abs(rule._roll_on(there) - 2.0) < 0.01
-    rule.stands_at, rule.known_from = None, 3.6
+    rule.stands_at, rule.room, rule.known_from = None, 0.0, 3.6
     assert rule._roll_on(there) is None, "0c 2:21, a stop that it settled on just before"
+
+  def test_a_car_across_the_road_does_not_take_the_room_back(self):
+    """0000004f 1:28: a car on the crossing road, 19 m ahead, and the brakes clamped half a meter early"""
+    alone = self.roll_on(1.0)
+    crossing = self.roll_on(1.0, crosses=(3.0, 14.5))
+    assert abs(crossing.x - alone.x) < 0.05 and crossing.asked == alone.asked, (alone.x, crossing.x)
+    rule, line = Approach(Settings(), DT_MDL), (Line(5.0, "stopSign", False),)
+    for distance, goes_on in ((6.5, False), (8.0, False), (9.5, True), (19.5, True)):
+      rule.stands_at, rule.room, rule.stop_at, rule.known_from = None, 0.0, 2.5, 30.0
+      assert (rule._roll_on(world(2.5, lines=line, leads=((distance, 0.0),), farther=lambda stop: 1.0)) is not None) == goes_on, distance
+
+  def test_uses_more_room(self):
+    """With the sign as well: 2 m, which took a sooner start and quicker release than 1 m"""
+    one, two, before = self.roll_on(1.0), self.roll_on(2.0), self.roll_on(0.0)
+    assert one.x + 0.4 < two.x < 92.1, (one.x, two.x)
+    assert min(two.asked) > min(before.asked) - 0.1, "not harder for it"
+
+  def test_slow_and_still_far_from_the_sign(self):
+    """0000000c 7:19: at 4 mph with 6 m to go, room for 1 m more made it stand 1.2 m earlier"""
+    def asks(more: float) -> float:
+      rule = Approach(ONLY["stop"] if more == 0.0 else Settings(even=False, curve=False, lead=False), DT_MDL)
+      x, speeds = plan_to_stop(1.9, 6.0)
+      for _ in range(3 * 8):
+        w = world(1.9, x=x, speeds=speeds, lines=(Line(7.0),), farther=lambda stop: more)
+        rule.stop_at, rule.by_sign, rule.known_from = 6.0, True, 30.0
+        a = rule._stop(w, 0.0)
+      return a
+    assert asks(1.0) <= asks(0.0) + 1e-6, (asks(1.0), asks(0.0))
+
+  def test_more_room_comes_into_sight(self):
+    rule, line = Approach(Settings(), DT_MDL), (Line(7.0, "stopSign", False),)
+    rule.stop_at, rule.known_from = 4.0, 30.0
+    assert rule._roll_on(world(5.0, lines=line, farther=lambda stop: 1.0)) is None, "too little to begin this early"
+    assert abs(rule._roll_on(world(2.9, lines=line, farther=lambda stop: 1.0)) - 5.0) < 0.01
+    assert abs(rule._roll_on(world(2.9, lines=line, farther=lambda stop: 2.0)) - 6.0) < 0.01
+    assert abs(rule._roll_on(world(2.9, lines=line, farther=lambda stop: 1.0)) - 6.0) < 0.01, "and it stays"
+    rule.stop_at = 1.5
+    assert abs(rule._roll_on(world(2.0, lines=line, farther=lambda stop: 9.0)) - 6.0) < 0.01, "too late for a change"
 
   def to_light(self, more: float | None, sees: float = 8.0, flicker: float = -1.0, gone: float = -1.0, on: bool = True) -> Car:
     """A red light. The model stops at 90 m, and from that far before it on the camera sees a line with room for that much more.

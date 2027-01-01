@@ -52,7 +52,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersHillSpeed",  # he wants the set speed held, 0x3a
                "WhiskersSecondWitness", "WhiskersEarlySlowdown", "WhiskersRadarLead", "WhiskersLaneGuardRoom", "WhiskersLearnedCurves",
                "WhiskersLearnedMargin", "WhiskersDashDistance", "WhiskersLimitPress", "WhiskersSeenStops",
-               "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"
+               "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"
                "WhiskersFinishTurn",  # gives the steering back after the driver's own beginning, instead of a second after the signal
                "WhiskersSpasSteering",  # his choice, 2026-12-31: on in the regular build. Its switch is new, not the steering
                "WhiskersSpasReturns",  # the same: Bryan asked for it

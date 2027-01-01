@@ -7,6 +7,15 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Stop signs, the traffic light card and the set speed (home35), never driven
+
+What the first drive with home34 (0000004f) did wrong. No panda change. Replayed on recordings only, details at the end of `docs/whiskerspilot/APPROACH.md`.
+
+- **Hot stop sign:** braking begins as early as before home34 for a sign that map and camera have, and goes on when a bend hides the sign.
+- **Short of stop signs:** up to 2 m farther than the driving model's place where the camera has the sign and sees no painted line, and a car on the crossing road no longer takes that back.
+- **Poles are no lights:** the card shows a light that the map has, or that the car stops for.
+- **Set Speed Follows the Limit** is off by default. The one press offer says "RES + for 35" or "SET - for 35".
+
 ## Less needless braking (home34), never driven
 
 Home33 and mends for what the first drive with home32 did wrong. No panda change. Replayed on recordings only, details at the end of `docs/whiskerspilot/APPROACH.md`.

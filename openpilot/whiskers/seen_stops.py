@@ -35,8 +35,6 @@ from openpilot.whiskers.approach import TAP_NEAR, TAP_SPEED, tap_time
 START = 0.9          # m/s^2, begin when stopping in time takes this much...
 START_ALONE = 0.8    # ...a little earlier when only one of the two says so, because it may ask for less
 START_PLANNED = 2.05  # ...and where approach.py makes the stop: that takes up to 1.8 on the way when all is well
-START_EXPECTED = 1.4  # ...and for a sign that the map only expects and that approach.py slows down for, which begins with 1.45 itself. On 2027-01-01 (0x4c,
-# 6:31) this rule would have braked with 1.0 from 98 m on, for 2 s, until the camera lost the sign, and then once more with approach.py
 SAME_STOP = (12.0, 0.35)  # m between its place and this one's, or this share of the way there: from 110 m the camera had a sign 20 m too near
 HARDEST = 2.2
 ALONE = 1.7
@@ -62,6 +60,9 @@ SAME_PLACE = (8.0, 0.15)  # m between two signs or lights that the driver drives
 AGREED = 0.25        # s that a reason has to last, and...
 GONE = 0.45          # ...how long it may be gone
 SAME_LIGHT = 40.0    # m between the places of one light, as told before and after the camera lost it
+# A stop sign that the map only expects, as where the road ends, and that the camera saw there: both agree, and a bend, a hill or a tree hides it again. Once
+# the car brakes for it, the place stays for as long as the map expects one there. On 2027-01-01 the camera lost one for good 98 m (0x4c, 6:31) and 79 m
+# (0x4f, 7:26) before it. The brakes let go after half a second, and approach.py braked once more, later: there the driver had to, with 4 m/s^2
 GONE_YELLOW = 6.0    # ...while the car brakes for a light that was yellow: it can only be red next. The camera lost some 120 m ahead for 4 s
 STALE = 1.0          # s without a message
 FAST = 27.0          # m/s, 60 mph. From this speed on only for what both know
@@ -246,7 +247,7 @@ class SeenStops:
         reason.known, reason.gone = reason.known + self.dt, 0.0
       else:
         reason.gone += self.dt
-      may_be_gone = GONE_YELLOW if reason.turned and reason.begun else GONE
+      may_be_gone = GONE_YELLOW if reason.turned and reason.begun else math.inf if self._still_expected(reason, ahead) else GONE
       if (reason.gone > may_be_gone or (reason.turned and reason.green) or ahead < PASSED) and not self._almost_stands(reason):
         del self.reasons[reason.id]
         continue
@@ -256,8 +257,7 @@ class SeenStops:
       planned = len(same) > 0
       if planned:
         ahead = max(ahead, *same)
-      expected = reason.sign and self.expected is not None and abs(self.expected - ahead) < max(SAME_STOP[0], SAME_STOP[1] * self.expected)
-      start = START_PLANNED if planned else START_EXPECTED if expected else reason.start
+      start = START_PLANNED if planned else reason.start
       need = self._need(reason, v, ahead)
       # asked again each time: from afar the place may be told too near, or the car slows anyway
       if need >= start and v > reason.target + 0.5:
@@ -268,6 +268,11 @@ class SeenStops:
         if reason.yellow and not self._red_by_then(reason, v, reason.place - self.odometer):
           reason.late = True  # it is through in time: nobody brakes for that
         reason.begun = not reason.late
+
+  def _still_expected(self, reason: Reason, ahead: float) -> bool:
+    """Whether the car brakes for a sign that map and camera had together, and the map still expects it there"""
+    return reason.begun and reason.sign and reason.both and self.expected is not None and \
+           abs(self.expected - ahead) < max(SAME_STOP[0], SAME_STOP[1] * self.expected)
 
   def _see_queue(self, sm) -> None:
     """The car that stands ahead, and the map's lights"""
