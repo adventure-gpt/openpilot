@@ -51,6 +51,12 @@ It also begins with the wheel already turned far, as long as the car takes less 
 While it steers, the torque sensor swings 10 times a second, by up to 446 to both sides, and 150 count as a hand: on its first drive both pauses "by a hand"
 were that. A hand pushes to one side, so see_hand() takes the mean over one such swing, 80 at most on that drive.
 
+Until home40 that mean had to be over 150, as for the usual torque. But torque gives way bit by bit from 50 on, and angle steering not at all until it lets go:
+too stiff (Bryan, 2027-01-01). So since home41 a mean of 100 is enough while it steers by angle (WhiskersSpasLightTouch, on by default), see light_touch(). Not
+if the sensor also went to the other side, as in the wheel's own swing, and not while the wheel turns fast by itself: what it takes to speed it up and to slow
+it down shows on the sensor, up to 142 in the tests from lock to lock. There it stays at 150. Nor is it asked while such a hand is on the wheel: it would let go
+at once again. panda's own limit, 200 in all of its last samples, is as before.
+
 In the last meters of a stop the wheel is held where it is, unless a turn is known (last_meters.py) or that would put the car HELD_OFF beside the path.
 
 However it begins, what is between the wheel and the path then goes away softly.
@@ -110,6 +116,8 @@ from openpilot.whiskers.wobble import Wobble
 
 ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "WhiskersSpasResult"
 TORQUE_BEGINS, RETURNS = "WhiskersSpasTorqueBegins", "WhiskersSpasReturns"
+
+LIGHT_TOUCH = "WhiskersSpasLightTouch"
 
 SPAS11, MDPS11, EMS_366, LKAS11, CLU11 = 0x390, 0x381, 0x366, 0x340, 0x4F1
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
@@ -207,7 +215,10 @@ FREE = round(0.4 / DT_CTRL)          # no hand on the wheel, before it goes on w
 HAND = 150.0                         # STEER_THRESHOLD of this car
 SWING = round(0.1 / DT_CTRL)         # the wheel's own swing on the torque sensor
 RINGS_FOR = round(0.5 / DT_CTRL)     # and after it has let go
-LIGHT_HAND = 100.0                   # of the 150 that count as a hand
+LIGHT_HAND = 100.0                   # of the 150 that count as a hand. While it steers by angle this is one, too: see light_touch()
+OTHER_SIDE = 20.0                    # a light hand's push never goes further to the other side than that, in any sample of the mean
+TURNS_FAST = 60.0                    # degrees per second of the wheel, or of the angle asked for, over the time of the mean
+TURNED_FAST = round(0.2 / DT_CTRL)   # and for so long after it
 SOFT_RATE, SOFT_GROWS = 20.0, 60.0   # degrees per second at first, and more of them every second, in which the wheel comes back to the path
 SOFT_FOR = round(1.5 / DT_CTRL)
 WALKING_GROWS = 200.0                # at walking pace the car hardly moves sideways yet, and a tight turn from a stop needs the wheel at once
@@ -257,14 +268,15 @@ def create(CP, params):
     return None
   cloudlog.event("spas steering on")
   last = params.get(RESULT) or {}
+  light = bool(params.get(LIGHT_TOUCH, return_default=True))
   return SpasSteering(CP, lambda result: params.put(RESULT, result), bool(params.get(ONLY_TIGHT, return_default=True)),
                       bool(last.get("againWorks")), last.get("motorRate"), last.get("quickFailed") or 0, bool(params.get(TORQUE_BEGINS, return_default=True)),
-                      bool(params.get(RETURNS, return_default=True)))
+                      bool(params.get(RETURNS, return_default=True)), light=light)
 
 
 class SpasSteering:
   def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False, motor=None, quick_failed=0, torque_begins=True,
-               returns=True):
+               returns=True, light=True):
     self.save = save
     self.begins = torque_begins
     self.returns = returns
@@ -277,6 +289,10 @@ class SpasSteering:
     self.free = 0                    # steps without a hand, not even a light one
     self.torques: deque[float] = deque(maxlen=SWING)  # the torque sensor's
     self.sensor = 0.0                # its last value
+    self.light = light               # a light hand is enough: WhiskersSpasLightTouch
+    self.turning: deque[tuple[float, float]] = deque(maxlen=SWING + 1)  # degrees: the wheel, and the angle asked for
+    self.calm = 0                    # steps since either of them turned fast
+    self.hand_has_it = False         # a hand has just ended angle steering: a light one goes on counting for as long as the wheel may swing
     self.rings = 0                   # steps
     self.soft = SOFT_FOR             # steps since it began to steer
     self.coming = False              # it is about to be asked
@@ -853,9 +869,25 @@ class SpasSteering:
     self.sensor = CS.steeringTorque
     self.torques.append(self.sensor)
     self.rings = RINGS_FOR if self.state in ("ask", "steer") else max(0, self.rings - 1)
+    by_angle = self.state in ("ask", "steer")
+    now = (CS.steeringAngleDeg, self.command if by_angle else CS.steeringAngleDeg)
+    self.turning.append(now)
+    fast = max(abs(a - b) for a, b in zip(now, self.turning[0], strict=True)) > TURNS_FAST * SWING * DT_CTRL
+    self.calm = 0 if fast else self.calm + 1
+    self.hand_has_it &= self.rings > 0
     if self.rings:
       CS.steeringTorque = sum(self.torques) / len(self.torques)
-      CS.steeringPressed = abs(CS.steeringTorque) > HAND
+      # once the power steering has let go by itself the wheel springs back: that is no light hand
+      CS.steeringPressed = abs(CS.steeringTorque) > HAND or ((by_angle or self.hand_has_it) and self.light_touch)
+      self.hand_has_it |= by_angle and CS.steeringPressed
+
+  @property
+  def light_touch(self) -> bool:
+    """A push to one side that is lighter than what counts as a hand for torque, and isn't the wheel's own weight"""
+    if not self.light or self.calm <= TURNED_FAST or len(self.torques) < SWING:
+      return False
+    mean = sum(self.torques) / SWING
+    return abs(mean) > LIGHT_HAND and min(torque * math.copysign(1.0, mean) for torque in self.torques) > -OTHER_SIDE
 
   def give_back(self, CS) -> None:
     CS.steeringTorque = self.sensor
@@ -953,10 +985,13 @@ class SpasSteering:
       self.wait = AFTER_TURN
       self.go("cancel")
       want = False
+    waits_for_hand = False
     if self.state == "off":          # nothing steers during the handshake: only where it is straight. The gas pedal doesn't matter (until home24 it did)
       want = want and not slow and not self.wait and self.refused < MAX_REFUSED and abs(CS.steeringAngleDeg) < most_angle(CS.vEgo) and \
              CS.vEgo < self.take_below and self.wanted and not self.judge and (not self.again_in or CS.vEgo < WALKING) and \
              not (self.about_to_let_go and CS.vEgo > WALKING) and (not self.checked or self.told_zero > 0 or self.zeros_heard == 0)
+      waits_for_hand = want and self.light_touch  # it would let go at once again
+      want = want and not waits_for_hand
       if self.returning and CS.vEgo > WALKING and not in_bend:
         want = want and self.calm_ahead(CS)  # before coming: too_tight.py has to speak before a bend that torque gets
       self.coming = want and (in_bend or self.straight > 0)
@@ -984,7 +1019,7 @@ class SpasSteering:
       self.note("offPath", CS)
     if self.state != "off":
       self.told_zero = 0
-    self.see_why(CS, CC, paused, not no_hand)
+    self.see_why(CS, CC, paused, not no_hand or waits_for_hand)
     if self.real_speed is not None and self.real_speed[5] and (self.told_zero or self.state in ("ask", "steer")) and \
        min(self.since_zero, self.since_begun) > ZERO_MISSING:
       self.since_begun = 0

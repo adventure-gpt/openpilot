@@ -271,6 +271,11 @@ FEATURES: tuple[Feature, ...] = (
     "Needs Steer by Angle at Low Speed."),
     default=True, next_drive=True, parked=True),
 
+  Feature("WhiskersSpasLightTouch", Place.DRIVING, tr_noop("Let Go at a Lighter Touch"), tr_noop(
+    "While WhiskersPilot steers by angle, two thirds of the usual push on the wheel is enough to take over. A hand that only rests on the wheel can do it, " +
+    "too: then the usual steering goes on, and angle steering comes back when the hand is light again. While the wheel turns fast, as in tight corners, " +
+    "it takes the usual push. Needs Steer by Angle at Low Speed."),
+    default=True, next_drive=True),
   Feature("WhiskersSpasTorqueBegins", Place.DRIVING, tr_noop("Hold the Turn If Angle Steering Stops"), tr_noop(
     "Only with \"Steer by Angle at Low Speed\". If the power steering lets go of the angle by itself in the middle of a turn, the usual steering takes " +
     "over with most of the force the turn needs, instead of building it up from nothing for almost a second, in which the car would run wide. The panda " +
