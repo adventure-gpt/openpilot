@@ -337,7 +337,7 @@ class Car:
 
       self.CC_prev = CC
     elif self.spas is not None:  # WhiskersPilot
-      spas_sends = [*self.spas.lost_control(CS), *(self.straighten.lost_control(CS) if self.straighten is not None else [])]
+      spas_sends = [*self.spas.lost_control(CS), *(self.straighten.lost_control(CS) if self.straighten is not None and self.parked is None else [])]
       if spas_sends:
         self.pm.send('sendcan', can_list_to_can_capnp(spas_sends, msgtype='sendcan', valid=CS.canValid))
 

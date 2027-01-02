@@ -65,7 +65,7 @@ def create(CP, params):
 
 class SweepTest(SpasSteering):
   def __init__(self, CP, save=lambda result: None, finished=lambda: None):
-    super().__init__(CP, save)
+    super().__init__(CP, save, torque_begins=False)  # torque never begins above 0 in this test
     self.finished = finished
     self.side = 0                    # of SIDES, 2: both done
     self.pending = 0                 # steps left to start after Set
@@ -73,12 +73,12 @@ class SweepTest(SpasSteering):
     self.tests: list[dict] = []
     self.engaged = 0                 # steps
     self.slow_engaged = False
-    self.torques: deque[float] = deque(maxlen=SWING)
+    self.hand_torques: deque[float] = deque(maxlen=SWING)
     self.angles: deque[float] = deque(maxlen=STALL)
     self.no_hand = 0                 # steps
     self.rate_step = 0.0             # degrees per message
-    self.hold: float | None = None   # where the wheel is held at the end
-    self.why = ""                    # the last end, for the screen
+    self.hold_at: float | None = None  # where the wheel is held at the end
+    self.last_end = ""               # for the screen
 
   # *** for card ***
 
@@ -98,12 +98,12 @@ class SweepTest(SpasSteering):
       return "Lock Test Done", "Both sides. Brake, then steer yourself"
     name = SIDES[self.side].upper()
     if self.running is not None:
-      if self.hold is not None:
-        return f"{name} at {abs(self.hold):.0f}°: Holding", "Brake to end"
+      if self.hold_at is not None:
+        return f"{name} at {abs(self.hold_at):.0f}°: Holding", "Brake to end"
       return f"Turning {name}", "Hands off. Brake to end"
     if self.pending:
       return f"Lock Test: {name} Starts Now", "Hands off. Brake to end"
-    return f"Lock Test: Press Set for {name}", self.not_ready or self.why or "Clear all around? Hands off after Set"
+    return f"Lock Test: Press Set for {name}", self.not_ready or self.last_end or "Clear all around? Hands off after Set"
 
   # *** the sweep ***
 
@@ -114,7 +114,7 @@ class SweepTest(SpasSteering):
   def end(self, why: str, CS) -> None:
     """The one place where a side ends, whoever ended it"""
     self.pending = 0
-    self.why = WHY.get(why, f"Ended: {why}")
+    self.last_end = WHY.get(why, f"Ended: {why}")
     if self.running is None:
       return
     self.running |= {"ended": why, "seconds": round(self.running["steps"] * DT_CTRL, 2), "mphAtEnd": round(CS.vEgo * CV.MS_TO_MPH, 1),
@@ -131,8 +131,8 @@ class SweepTest(SpasSteering):
     self.end(what, CS)
 
   def next_command(self, target: float, may_be_behind: float, CS) -> float:
-    if self.hold is not None:
-      target = self.hold
+    if self.hold_at is not None:
+      target = self.hold_at
     self.rate_step = min(STEP, self.rate_step + STEP_GROWS)
     left = target - self.command
     step = min(self.rate_step, max(0.2, 0.12 * abs(left)))  # softly into the end
@@ -159,12 +159,12 @@ class SweepTest(SpasSteering):
     if steering and run["steersAfter"] is None:
       run["steersAfter"] = round(run["steps"] * DT_CTRL, 2)
       self.angles.clear()
-    if steering and self.hold is None:
+    if steering and self.hold_at is None:
       full = sign * CS.steeringAngleDeg > FULL - AT_FULL
       stalled = len(self.angles) == STALL and sign * (self.angles[-1] - self.angles[0]) < STALL_MOVE and \
                 sign * (self.command - CS.steeringAngleDeg) > STALL_LEAD
       if full or stalled:
-        self.hold = sign * FULL if full else CS.steeringAngleDeg
+        self.hold_at = sign * FULL if full else CS.steeringAngleDeg
         run |= {"reachedLock": sign * CS.steeringAngleDeg > AT_LOCK, "secondsToLock": round(run["steps"] * DT_CTRL, 2),
                 "stoppedAt": round(CS.steeringAngleDeg, 1), "reached450": full}
         self.note("full angle" if full else "wheel goes no farther", CS)
@@ -175,7 +175,7 @@ class SweepTest(SpasSteering):
   def begin(self, CS) -> None:
     self.pending = 0
     self.angles.clear()
-    self.rate_step, self.hold, self.why = 0.0, None, ""
+    self.rate_step, self.hold_at, self.last_end = 0.0, None, ""
     self.running = {"side": SIDES[self.side], "mphAtSet": round(CS.vEgo * CV.MS_TO_MPH, 1), "angleAtSet": round(CS.steeringAngleDeg, 1), "steps": 0,
                     "steersAfter": None, "secondsToLock": None, "stoppedAt": None, "reached450": False, "reachedLock": False, "maxAngle": 0.0, "maxAsked": 0.0,
                     "maxRate": 0.0, "maxBehind": 0.0, "maxHand": 0.0, "maxTorqueSensor": 0.0, "maxMph": 0.0, "minMph": 99.0,
@@ -183,8 +183,13 @@ class SweepTest(SpasSteering):
     self.tests.append(self.running)
     self.note(f"begin {SIDES[self.side]}", CS)
 
-  def steer(self, CS, CC, vp, can, torque_taken: bool, paused: bool, model) -> list[CanData]:
+  def see_hand(self, CS) -> None:
+    """The torque sensor as it is: steer() takes the mean over a swing of the wheel by itself"""
+    self.sensor = CS.steeringTorque
+
+  def steer(self, CS, CC, vp, can, torque_taken: bool, paused: bool, model, stop: float | None = None) -> list[CanData]:
     self.frame += 1
+    self.wheel.append(CS.steeringAngleDeg)  # machine() reads it when the power steering lets go
     self.read(can)
     self.tell, self.warn = max(0, self.tell - 1), max(0, self.warn - 1)
     self.no_torque = self.no_torque + 1 if self.used and CC.latActive and not self.owns and not torque_taken else 0
@@ -192,8 +197,8 @@ class SweepTest(SpasSteering):
       self.note("noTorque", CS)
       self.no_torque, self.tell = 0, TELL
 
-    self.torques.append(CS.steeringTorque)
-    hand = sum(self.torques) / len(self.torques)
+    self.hand_torques.append(CS.steeringTorque)
+    hand = sum(self.hand_torques) / len(self.hand_torques)
     self.no_hand = 0 if abs(hand) > HAND else self.no_hand + 1
     self.not_paused = 0 if paused else self.not_paused + 1
     self.engaged = self.engaged + 1 if CC.enabled and not paused else 0

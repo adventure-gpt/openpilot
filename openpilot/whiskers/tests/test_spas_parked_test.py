@@ -14,7 +14,7 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
-from openpilot.whiskers.spas_parked_test import GIVE_UP, PARKED, PARKED_RESULT, SAS11, STEPS, ParkedTest, create
+from openpilot.whiskers.spas_parked_test import GIVE_UP, HOLD_STEPS, PARKED, PARKED_HOLD, PARKED_RESULT, SAS11, STEPS, ParkedTest, create
 from openpilot.whiskers.spas_steering import MDPS11, SpasSteering
 from openpilot.whiskers.spas_sweep_test import SWEEP
 from openpilot.whiskers.tests.test_spas_steering import SONATA, params_of_car
@@ -112,6 +112,16 @@ class TestParked(OpenpilotTestCase):
       assert car.sent and car.offs == 1                        # switched off as it begins
       self.check_done(car.run(WHOLE), start)
       assert car.test.text[0] == "Parked Lock Test Done"
+
+  def test_ten_degree_hold(self):
+    car = Parked()
+    car.test = ParkedTest(lambda r: setattr(car, "saved", json.loads(json.dumps(r))), lambda: None, HOLD_STEPS)
+    car.run(40)
+    assert car.test.running and abs(car.angle - 10) < 1 and car.test.step[:2] == ("LEFT", 10)
+    car.run(45)
+    asked = [a for _, a in car.sent]
+    assert car.saved["end"] == "done" and not car.refused and max(asked) == 10.0 and min(asked) >= -6.0 and abs(car.angle) < 1 and car.stat == 7
+    assert sum(1 for s, a in car.sent if s == 5 and a == 10.0) * 0.02 > 59  # a minute at 10 degrees
 
   def test_titles(self):
     car, titles = Parked(), []
@@ -221,6 +231,10 @@ class TestParked(OpenpilotTestCase):
         break
       time.sleep(0.02)
     assert not Params().get_bool(PARKED) and not Params().get_bool(SWEEP) and Params().get(PARKED_RESULT)["end"] == "done"
+    assert test.steps == list(STEPS)
+    Params().put_bool(PARKED, True, block=True)
+    Params().put_bool(PARKED_HOLD, True, block=True)
+    assert create(params_of_car(), Params()).steps == list(HOLD_STEPS)
 
 
 class TestRealCard(OpenpilotTestCase):
@@ -235,7 +249,7 @@ class TestRealCard(OpenpilotTestCase):
     assert card.parked is None and card.sweep is None and type(card.spas) is SpasSteering
     Params().put_bool(SWEEP, True, block=True)
     card = self.card()
-    assert card.parked is None and card.spas is card.sweep is not None
+    assert card.parked is None and card.spas is card.sweep is not None and card.straighten is None  # nothing else turns the wheel by angle
     Params().put_bool(PARKED, True, block=True)
     card = self.card()
     assert card.sweep is None and card.spas is card.parked is not None and type(card.spas_usual) is SpasSteering
@@ -264,6 +278,8 @@ class TestRealCard(OpenpilotTestCase):
       CS.canValid = True
       card.state_publish(CS, RD)
       card.controls_update(CS, card.sm['carControl'])
+      if card.parked is not None:
+        assert card.straighten is not None and card.straighten.frame == 0  # not beside the test, in Park
       if i == 100:
         assert str(CS.gearShifter) == "park" and CS.standstill and CS.brakePressed and CS.parkingBrake and not CS.seatbeltUnlatched, CS
       sm.update(0)

@@ -64,6 +64,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSpasStraightenResult", {PERSISTENT, JSON}},
     {"WhiskersSpasParkedTest", {PERSISTENT, BOOL, "0"}},  // TEST VERSION ONLY, whiskers/spas_parked_test.py
     {"WhiskersSpasTestResult", {PERSISTENT, JSON}},
+    {"WhiskersSpasParkedHold", {PERSISTENT, BOOL, "0"}},  // TEST VERSION ONLY: 10 degrees for 60 s in place of lock to lock
     {"WhiskersSpasSweepTest", {PERSISTENT, BOOL, "0"}},  // TEST VERSION ONLY, whiskers/spas_sweep_test.py
     {"WhiskersSpasSweepTestResult", {PERSISTENT, JSON}},
     {"InitialCruiseSpeedKph", {PERSISTENT, INT, "40"}},

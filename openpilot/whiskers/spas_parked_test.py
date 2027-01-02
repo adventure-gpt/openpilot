@@ -22,6 +22,7 @@ from openpilot.whiskers.spas_steering import BLOCKED, MDPS11, PANDA_MPH, SENT, S
 from openpilot.whiskers.spas_sweep_test import SWEEP
 
 PARKED, PARKED_RESULT = "WhiskersSpasParkedTest", "WhiskersSpasTestResult"
+PARKED_HOLD = "WhiskersSpasParkedHold"
 SAS11 = 0x2B0
 ButtonType = car.CarState.ButtonEvent.Type
 
@@ -50,6 +51,8 @@ AGAIN = round(0.4 / DT_CTRL)         # after an earlier 7 it only gets ready whe
 FULL = 420.0
 LEFT = ((10, 30, 1.0), (30, 30, 1.0), (90, 90, 1.0), (180, 90, 1.0), (360, 90, 1.0), (FULL, 90, 2.0), (0, 90, 1.0))
 STEPS = (*(("LEFT", *step) for step in LEFT), *(("RIGHT", -angle, rate, hold) for angle, rate, hold in LEFT))
+# gentler on the tires: 10 degrees to the left, held for a minute, and back. Long enough for a fault of the power steering, which takes 5 s
+HOLD_STEPS = (("LEFT", 10, 30, 60.0), ("LEFT", 0, 30, 1.0))
 
 
 def create(CP, params):
@@ -57,15 +60,17 @@ def create(CP, params):
   if not params.get_bool(PARKED) or not allow_spas_test(CP, PANDA_MPH):
     return None
   params.put_bool(SWEEP, False)
-  cloudlog.event("spas parked test on")
-  return ParkedTest(lambda result: params.put(PARKED_RESULT, result), lambda: params.put_bool(PARKED, False))
+  hold = params.get_bool(PARKED_HOLD)
+  cloudlog.event("spas parked test on", hold=hold)
+  return ParkedTest(lambda result: params.put(PARKED_RESULT, result), lambda: params.put_bool(PARKED, False), HOLD_STEPS if hold else STEPS)
 
 
 class ParkedTest:
   # for card, as SpasSteering has them
-  by_angle = take_over = dropped = False
+  by_angle = take_over = dropped = cannot_follow = False
+  status, why, state, again_in_seconds = "unknown", "none", "off", 0
 
-  def __init__(self, save=lambda result: None, switch_off=lambda: None):
+  def __init__(self, save=lambda result: None, switch_off=lambda: None, steps=STEPS):
     self.save, self.switch_off = save, switch_off
     self.ended: str | None = None
     self.running = False
@@ -77,7 +82,7 @@ class ParkedTest:
     self.start_angle = self.command = 0.0
     self.handshake = False
     self.plan: list[tuple[int, int]] = []
-    self.steps = list(STEPS)
+    self.steps = list(steps)
     self.step: tuple[str, float, float, float] | None = None
     self.in_phase = self.left = self.waited = self.held = self.blocked = 0
     self.phases: list[dict] = []
@@ -116,7 +121,16 @@ class ParkedTest:
       return f"Wheel Turns by Itself in {max(1, round((READY - self.ready) * DT_CTRL + 0.49))}", "Hands off, hold the brake. Touch the wheel to stop"
     return "Parked Lock Test: Armed", MISSING[self.missing[0]] if self.missing else "Hands off, hold the brake"
 
-  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False, model=None) -> list[CanData]:
+  def see_hand(self, CS) -> None:
+    pass                             # the torque sensor as it is
+
+  def give_back(self, CS) -> None:
+    pass
+
+  def tell_torque(self, controller) -> None:
+    pass                             # torque is as always
+
+  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False, model=None, stop: float | None = None) -> list[CanData]:
     """Every 10 ms. CS: carState, can: (address, data, bus) of this step. Returns what to send"""
     self.frame += 1
     if self.ended is None:
