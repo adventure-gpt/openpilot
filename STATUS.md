@@ -7,6 +7,11 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## TEST VERSION home42: home41-box, no swing after your turns, no crawl at the end of a stop, never driven
+
+Branch `whiskerspilot-home42` on `whiskerspilot-home41-box` (`d36512c183`), with its speed test, box commands and parked lock test, whose switches stay off. No panda change. Never merge it into
+`whiskerspilot`. The two changes don't meet: one limits the model's curvature for 4 s after a turn by hand below 22 mph, the other the braking below 2.2 mph. Angle steering gets the limited curvature too.
+
 ## home41: five changes on home40-speed-1, never driven
 
 No panda change against home40-speed-1: clock limit 3.5 ms and no "Take Control" below 15 mph on straight road, the last meter of a stop, video after a disk stall, angle steering that turns in
