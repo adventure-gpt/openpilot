@@ -59,9 +59,9 @@ class TestSender(OpenpilotTestCase):
     sender = self.sender()
     assert Params().get(COMMAND) is None, "only once"
     said = []
-    for _ in range(6):
+    for i in range(6):
       assert sender.update(car(), False, [OTHER]) == [OTHER]  # most steps have no such message, and none is added
-      sends = sender.update(car(), False, [OTHER, USUAL])
+      sends = sender.update(car(), False, [OTHER, USUAL if i % 2 else tuple(USUAL)])  # the packer makes plain tuples
       assert len(sends) == 2 and sends[0] == OTHER and sends[1][0] == CARRIER and sends[1][2] == 0
       said.append(bytes(sends[1][1]).hex())
     assert said == [*LEVEL_3, "0100", "0100"]

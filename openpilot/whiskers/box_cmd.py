@@ -16,6 +16,8 @@ from __future__ import annotations
 import sys
 import time
 
+from opendbc.car.can_definitions import CanData
+
 COMMAND = "WhiskersBoxCommand"       # param, {"op", "value", "ticket", "at"}: only card reads it, and only once
 CARRIER, ANSWER = 0x4A2, 0x6B0
 USUAL, MAGIC = 1, 0xE6
@@ -84,7 +86,7 @@ class BoxSender:
     if parts:
       for i, m in enumerate(can_sends):
         if m[0] == CARRIER and m[2] == 0 and len(m[1]) == 2:
-          can_sends[i] = type(m)(CARRIER, parts.pop(0), 0)
+          can_sends[i] = CanData(CARRIER, parts.pop(0), 0)
           break
     return can_sends
 
@@ -128,7 +130,7 @@ def listen(can, op: int, value: int, ticket: int, wait: float = WAIT, clock=time
     return False, "only a part of the answer came. Ask for the status"
   if sent >= 4:
     return False, "the 3X sent it, but the box didn't answer: no power, not CONNECTED (it may have done it), or firmware before v4. Ask for the status"
-  return False, "the command didn't get onto the bus: openpilot has to control the gas and brakes (0x4A2 is only sent then), and the car has to stay in Park"
+  return False, "the command didn't get onto the bus: WhiskersPilot has to control the gas and brakes (0x4A2 is only sent then), and the car has to stay in Park"
 
 
 def main(words: list[str]) -> int:
