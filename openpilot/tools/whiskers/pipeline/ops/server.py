@@ -35,13 +35,15 @@ FILES = {"/": WEB / "index.html", "/ops.js": WEB / "ops.js", "/hardware.js": WEB
          "/badge.webp": CLOUD / "badge.webp", "/inter.woff2": CLOUD / "inter.woff2",
          "/icon.png": WEB / "icon-192.png",
          "/manifest.webmanifest": WEB / "manifest.webmanifest",
-         **{f"/icon-{n}.png": WEB / f"icon-{n}.png" for n in (180, 192, 512)}}  # fmt: skip
+         **{f"/icon-{n}.png": WEB / f"icon-{n}.png" for n in (180, 192, 512)},
+         **{f"/eps-box-3d/{p.name}": p for p in sorted((WEB / "eps-box-3d").glob("*")) if p.is_file()}}  # fmt: skip
 # The EPS box wiring guide is a 3D page of its own with its script and style inline and one web font, so it gets a policy of its own.
 # It is the only page allowed to run its own script and style, and the only thing it may reach is that font.
 EPS_BOX_CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src data:; "
                "font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")  # fmt: skip
 KINDS = {".webmanifest": "application/manifest+json",
-         ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".woff2": "font/woff2"}
+         ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".woff2": "font/woff2",
+         ".3mf": "model/3mf", ".stl": "model/stl", ".zip": "application/zip"}
 HEADERS = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
   "img-src 'self' data:; media-src 'self'; font-src 'self'; base-uri 'none'; " +
@@ -62,7 +64,7 @@ _version: tuple[list, str] = [], ""
 def web_version() -> str:
   """Changes with the page, so an open tab notices that it is an old one, and no cache can hand out old files under a new address."""
   shared = [CLOUD.parent / "common.js", CLOUD.parent / "login.js"]  # what WhiskersCloud's sign-in shares with public.py's
-  texts = [p for p in sorted(WEB.iterdir()) if p.suffix != ".png"]
+  texts = [p for p in sorted(WEB.iterdir()) if p.suffix != ".png" and p.is_file()]
   global _version
   stamp = [(str(p), s.st_mtime_ns, s.st_size) for p in texts + shared for s in [p.stat()]]
   if _version[0] != stamp:  # each list asks for this

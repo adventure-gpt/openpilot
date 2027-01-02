@@ -65,6 +65,7 @@ LOOKS = {
   **{f"/{n}": (CLOUD / n, "image/webp") for n in ("driving.webp", "night.webp")},
   **{f"/icon-{n}.png": (WEB / f"icon-{n}.png", "image/png") for n in (180, 192, 512, "maskable-512")}, "/icon.png": (WEB / "icon-192.png", "image/png"),
   **{f"/{p.name}": (p, "image/png") for p in sorted(CLOUD.glob("launch-*.png"))},
+  **{f"/eps-box-3d/{p.name}": (p, server.KINDS[p.suffix]) for p in sorted((WEB / "eps-box-3d").glob("*")) if p.is_file()},
 }  # fmt: skip
 
 
