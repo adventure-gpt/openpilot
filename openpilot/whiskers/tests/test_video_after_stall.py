@@ -78,7 +78,9 @@ class TestVideoAfterStall(OpenpilotTestCase):
 
   def caught_up(self) -> None:
     for service in self.pm.sock:
-      assert self.pm.wait_for_readers_to_update(service, timeout=10, dt=0.001)
+      if not self.pm.wait_for_readers_to_update(service, timeout=10, dt=0.001):
+        code = self.loggerd.proc.exitcode
+        self.fail("loggerd hangs" if code is None else f"loggerd crashed: {code}")
 
   def end(self) -> dict[str, list[list[int]]]:
     """The pictures in each segment's file, for each encoder. The log has to say the same"""
