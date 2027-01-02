@@ -22,7 +22,8 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import brake_pause, camera_objects, last_meters, radar_setting, spas_steering, steering_torque, straighten_wheel
+from openpilot.whiskers import (brake_pause, camera_objects, last_meters, radar_setting, spas_parked_test, spas_steering, spas_sweep_test,
+                                 steering_torque, straighten_wheel)
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.limit_press import LimitPress
@@ -136,8 +137,12 @@ class Car:
     steering_torque.allow(self.CP, self.params)  # WhiskersPilot
     brake_pause.allow(self.CP)  # WhiskersPilot: only in the simulator
     self.can_now: list = []
-    self.spas = spas_steering.create(self.CP, self.params)  # WhiskersPilot
-    self.straighten = straighten_wheel.create(self.CP, self.params) if self.spas is not None else None  # WhiskersPilot: after parking
+    # WhiskersPilot, TEST VERSION ONLY: None unless one is switched on. The parked test comes first, and gives way to the usual angle steering after it
+    self.parked = spas_parked_test.create(self.CP, self.params)
+    self.sweep = spas_sweep_test.create(self.CP, self.params) if self.parked is None else None
+    self.spas_usual = spas_steering.create(self.CP, self.params) if self.sweep is None else None
+    self.spas = self.parked or self.sweep or self.spas_usual  # WhiskersPilot
+    self.straighten = straighten_wheel.create(self.CP, self.params) if self.spas_usual is not None else None  # WhiskersPilot: after parking
 
     self.box = BoxSender()  # WhiskersPilot: commands for the EPS speed box, only in Park
 
@@ -208,6 +213,8 @@ class Car:
     RD: structs.RadarDataT | None = self.RI.update(can_list)
 
     self.sm.update(0)
+    if self.parked is not None and self.parked.over and str(CS.gearShifter) != "park":  # WhiskersPilot
+      self.parked, self.spas = None, self.spas_usual
     if self.spas is not None:  # WhiskersPilot
       self.can_now = [m for _, msgs in can_list for m in msgs]
       self.spas.see_hand(CS)
@@ -233,6 +240,11 @@ class Car:
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:
       # Use CarState w/ buttons from the step selfdrived enables on
       self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
+
+    if self.sweep is not None:  # WhiskersPilot: 5 mph at most when engaged slowly. Every step, it has to see the one before the engagement too
+      kph = self.sweep.set_speed(self.v_cruise_helper.v_cruise_kph, CS, self.sm['carControl'].enabled)
+      if self.v_cruise_helper.v_cruise_initialized and kph != self.v_cruise_helper.v_cruise_kph:
+        self.v_cruise_helper.v_cruise_kph = self.v_cruise_helper.v_cruise_cluster_kph = kph
 
     # TODO: mirror the carState.cruiseState struct?
     CS.vCruise = float(self.v_cruise_helper.v_cruise_kph)
@@ -280,6 +292,10 @@ class Car:
         whiskers_send.whiskersCarState.angleSteeringWhy = self.spas.why
       whiskers_send.whiskersCarState.wheelStraightens = self.straighten is not None and self.straighten.turns
       whiskers_send.whiskersCarState.steersByTorque, self.torque_taken = self.torque_taken, False
+      test = self.parked or self.sweep
+      if test is not None:
+        whiskers_send.whiskersCarState.sweepTitle, whiskers_send.whiskersCarState.sweepText = test.text
+        whiskers_send.whiskersCarState.sweepUrgent = self.parked is not None and self.parked.urgent
       self.pm.send('whiskersCarState', whiskers_send)
 
     if RD is not None:
@@ -311,7 +327,7 @@ class Car:
                                       self.sm['modelV2'] if self.sm.updated['modelV2'] else None, self.last_meters.update(self.sm, CS),
                                       self.sm['lateralDelay'].lateralDelay if self.sm.seen['lateralDelay'] else None)
         self.spas.give_back(CS)  # the controller reads the same object
-        if self.straighten is not None:
+        if self.straighten is not None and self.parked is None:  # not while the parked test has the wheel
           spas_sends = [*spas_sends, *self.straighten.update(CS, CC, vp, self.can_now, self.spas.state != "off", paused)]
         if self.spas.owns:
           CC = CC.as_builder()
@@ -326,7 +342,7 @@ class Car:
 
       self.CC_prev = CC
     elif self.spas is not None:  # WhiskersPilot
-      spas_sends = [*self.spas.lost_control(CS), *(self.straighten.lost_control(CS) if self.straighten is not None else [])]
+      spas_sends = [*self.spas.lost_control(CS), *(self.straighten.lost_control(CS) if self.straighten is not None and self.parked is None else [])]
       if spas_sends:
         self.pm.send('sendcan', can_list_to_can_capnp(spas_sends, msgtype='sendcan', valid=CS.canValid))
 
