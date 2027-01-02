@@ -1880,21 +1880,6 @@ class TestSpeedOne(OpenpilotTestCase):
     car.spas.ask_driver(params)
     assert car.run(5).spas.trial and car.spas.state == "steer" and car.false_kph == 1
 
-  def test_asking_the_driver_leaves_the_handshake_alone(self):
-    """card's thread looks for the yes every 0.1 s. A power steering that never gets ready is still given up after 0.3 s, and torque steers on"""
-    params = Params()
-    for yes in (False, True):
-      params.put_bool("WhiskersSpasSpeedToday", yes, block=True)
-      car = Car(Eps(never=True), v=3.4).engage()
-      owned = 0
-      for i in range(300):
-        if i % 10 == 0:
-          car.spas.ask_driver(params)
-        car.step()
-        owned += car.spas.owns
-        assert car.spas.said_yes is yes and not car.spas.trial
-      assert 0 < owned <= 34 and car.torque > 100 and "refusedAfter" in "".join(car.happened()), (yes, owned, car.happened())
-
   def test_nothing_to_ask(self):
     params = Params()
     car = self.car()

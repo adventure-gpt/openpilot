@@ -4,15 +4,21 @@ from unittest import mock
 
 import raylib_nb as rl
 
+from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.params import ParamKeyFlag, Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.whiskers.overlays import speed_test
+from openpilot.whiskers.tests.test_spas_steering import Car, Eps
 
 ZONES = SimpleNamespace(speed_test=rl.Rectangle(700, 650, 640, 160))
 ASKS, TODAY = "WhiskersSpasSpeedAsks", "WhiskersSpasSpeedToday"
 
 
 class TestSpeedTestAsk(OpenpilotTestCase):
+  def tearDown(self):
+    libsafety_py.libsafety.set_timer(0)
+    super().tearDown()
+
   def frame(self, ask, standstill=True) -> list[str]:
     """One frame of it: the words it draws"""
     words: list[str] = []
@@ -45,3 +51,18 @@ class TestSpeedTestAsk(OpenpilotTestCase):
       params.put_bool(TODAY, True, block=True)
       params.clear_all(flag)
       assert not params.get_bool(TODAY), flag
+
+  def test_asking_the_driver_leaves_the_handshake_alone(self):
+    """card's thread looks for the yes every 0.1 s. A power steering that never gets ready is still given up after 0.3 s, and torque steers on"""
+    params = Params()
+    for yes in (False, True):
+      params.put_bool("WhiskersSpasSpeedToday", yes, block=True)
+      car = Car(Eps(never=True), v=3.4).engage()
+      owned = 0
+      for i in range(300):
+        if i % 10 == 0:
+          car.spas.ask_driver(params)
+        car.step()
+        owned += car.spas.owns
+        assert car.spas.said_yes is yes and not car.spas.trial
+      assert 0 < owned <= 34 and car.torque > 100 and "refusedAfter" in "".join(car.happened()), (yes, owned, car.happened())
