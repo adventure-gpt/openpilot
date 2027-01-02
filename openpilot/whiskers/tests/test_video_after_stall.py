@@ -176,6 +176,15 @@ class TestVideoAfterStall(OpenpilotTestCase):
     self.drive(50, 2100, services=others, pace=0)
     self.whole(self.end(), 0, 1800, services=others)  # the last one waits for the next segment
 
+  def test_no_sound_comes(self):
+    """The small video waits for it forever, and the large ones have to be as always"""
+    self.begin(15, timeouts=False, audio=True)
+    self.audio = False
+    self.drive(0, 1200, pace=0)
+    found = self.end()
+    for service in set(ENCODERS) - {SMALL}:
+      assert [len(f) for f in found[service][:3]] == [300] * 3, service
+
   def test_encoderd_leaves_segments_out(self):
     """After a gap in the camera's numbers it is several segments further at once"""
     self.begin(3, timeouts=False)

@@ -222,11 +222,14 @@ void VideoWriter::process_remaining_audio() {
 VideoWriter::~VideoWriter() {
   if (this->remuxing) {
     if (this->audio_codec_ctx) {
-      process_remaining_audio();
-      encode_and_write_audio_frame(NULL); // flush encoder
+      if (header_written) {
+        process_remaining_audio();
+        encode_and_write_audio_frame(NULL); // flush encoder
+      }
       avcodec_free_context(&this->audio_codec_ctx);
     }
-    int err = av_write_trailer(this->ofmt_ctx);
+    // WhiskersPilot: without a header there is no file to end, and FFmpeg can crash on it. A segment can end before its first keyframe
+    int err = header_written ? av_write_trailer(this->ofmt_ctx) : 0;
     if (err != 0) LOGE("av_write_trailer failed %d", err);
     avcodec_free_context(&this->codec_ctx);
     if (this->audio_frame) av_frame_free(&this->audio_frame);

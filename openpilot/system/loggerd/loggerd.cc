@@ -13,18 +13,23 @@
 
 ExitHandler do_exit;
 
+struct RemoteEncoder;
+
 struct LoggerdState {
   LoggerState logger;
   std::atomic<double> last_camera_seen_tms{0.0};
   std::atomic<int> ready_to_rotate{0};  // count of encoders ready to rotate
   int max_waiting = 0;
   double last_rotate_tms = 0.;      // last rotate time in ms
+  std::vector<RemoteEncoder *> encoders;  // WhiskersPilot: those that publish
+  bool waited_too_long = false;  // WhiskersPilot: an encoder has waited ten seconds for the next segment
 };
 
 void logger_rotate(LoggerdState *s) {
   bool ret =s->logger.next();
   assert(ret);
   s->ready_to_rotate = 0;
+  s->waited_too_long = false;
   s->last_rotate_tms = millis_since_boot();
   LOGW((s->logger.segment() == 0) ? "logging to %s" : "rotated to %s", s->logger.segmentPath().c_str());
 }
@@ -32,10 +37,18 @@ void logger_rotate(LoggerdState *s) {
 void rotate_if_needed(LoggerdState *s) {
   // all encoders ready, trigger rotation
   bool all_ready = s->max_waiting > 0 && s->ready_to_rotate == s->max_waiting;
+  if (!all_ready && s->waited_too_long) LOGE("an encoder is missing. rotating without it");
 
-  // fallback logic to prevent extremely long segments in the case of camera, encoder, etc. malfunctions
+  if (all_ready || s->waited_too_long) {
+    logger_rotate(s);
+  }
+}
+
+// fallback logic to prevent extremely long segments in the case of camera, encoder, etc. malfunctions
+// WhiskersPilot: on its own and once per poll, after everything that poll found was read. When the disk stalls, loggerd stands still and the cameras'
+// packets wait in their queues. Looking at the clock before reading them took that for dead cameras, and began a segment too early
+void rotate_if_timed_out(LoggerdState *s, double tms) {
   bool timed_out = false;
-  double tms = millis_since_boot();
   double seg_length_secs = (tms - s->last_rotate_tms) / 1000.;
   if ((seg_length_secs > SEGMENT_LENGTH) && (!LOGGERD_TEST || getenv("LOGGERD_TEST_TIMEOUTS"))) {
     // TODO: might be nice to put these reasons in the sentinel
@@ -48,7 +61,7 @@ void rotate_if_needed(LoggerdState *s) {
     }
   }
 
-  if (all_ready || timed_out) {
+  if (timed_out) {
     logger_rotate(s);
   }
 }
@@ -61,7 +74,8 @@ struct RemoteEncoder {
   std::vector<Message *> q;
   int dropped_frames = 0;
   bool recording = false;
-  bool marked_ready_to_rotate = false;
+  int ready_in_segment = -1;  // WhiskersPilot: a number, as a flag stayed set when loggerd rotated by the clock, and was then never counted again
+  int waiting = 0;  // WhiskersPilot: frames since it was ready for the next segment
   bool seen_first_packet = false;
   bool audio_initialized = false;
 };
@@ -126,6 +140,7 @@ int handle_encoder_msg(LoggerdState *s, Message *msg, std::string &name, struct 
   if (!re.seen_first_packet) {
     re.seen_first_packet = true;
     re.encoderd_segment_offset = idx.getSegmentNum();
+    s->encoders.push_back(&re);
     ++s->max_waiting;  // only count encoders that publish so a disabled/missing camera doesn't stall rotation
     LOGD("%s: has encoderd offset %d", name.c_str(), re.encoderd_segment_offset);
   } else if (idx.getEncodeId() <= re.last_encode_id) {
@@ -139,6 +154,18 @@ int handle_encoder_msg(LoggerdState *s, Message *msg, std::string &name, struct 
   }
   re.last_encode_id = idx.getEncodeId();
   int offset_segment_num = idx.getSegmentNum() - re.encoderd_segment_offset;
+
+  if (offset_segment_num < s->logger.segment() && (idx.getFlags() & V4L2_BUF_FLAG_KEYFRAME)) {
+    // WhiskersPilot: loggerd rotated by the clock and encoderd is still in an older segment. What it records from this keyframe on goes into the
+    // current one. All encoders of one encoderd count alike, so they move together: otherwise they never agree on a rotation again
+    int offset = re.encoderd_segment_offset;
+    int behind = s->logger.segment() - offset_segment_num;
+    LOGW("%s: encoderd is %d segments behind, going on in segment %d", name.c_str(), behind, s->logger.segment());
+    for (auto encoder : s->encoders) {
+      if (encoder->encoderd_segment_offset == offset) encoder->encoderd_segment_offset -= behind;
+    }
+    offset_segment_num = s->logger.segment();
+  }
 
   if (offset_segment_num == s->logger.segment()) {
     // loggerd is now on the segment that matches this packet
@@ -155,7 +182,7 @@ int handle_encoder_msg(LoggerdState *s, Message *msg, std::string &name, struct 
         re.audio_initialized = false;
       }
       re.current_segment = s->logger.segment();
-      re.marked_ready_to_rotate = false;
+      re.waiting = 0;
     }
     if (re.audio_initialized || !encoder_info.include_audio) {
       // we are in this segment now, process any queued messages before this one
@@ -177,16 +204,19 @@ int handle_encoder_msg(LoggerdState *s, Message *msg, std::string &name, struct 
     }
   } else if (offset_segment_num > s->logger.segment()) {
     // encoderd packet has a newer segment, this means encoderd has rolled over
-    if (!re.marked_ready_to_rotate) {
-      re.marked_ready_to_rotate = true;
+    if (re.ready_in_segment != s->logger.segment()) {
+      re.ready_in_segment = s->logger.segment();
       ++s->ready_to_rotate;
       LOGD("rotate %d -> %d ready %d/%d for %s",
         s->logger.segment(), offset_segment_num,
         s->ready_to_rotate.load(), s->max_waiting, name.c_str());
     }
 
-    // TODO: define this behavior, but for now don't leak
-    if (re.q.size() > MAIN_FPS*10) {
+    // WhiskersPilot: ten seconds are enough to wait for the other encoders. Dropping frames instead lost more of them with every segment
+    if (++re.waiting > MAIN_FPS*10) s->waited_too_long = true;
+
+    // it can still hold ten seconds that waited for audio
+    if (re.q.size() > MAIN_FPS*20 + 1) {
       LOGE_100("%s: dropping frame, queue is too large", name.c_str());
       delete msg;
     } else {
@@ -196,9 +226,7 @@ int handle_encoder_msg(LoggerdState *s, Message *msg, std::string &name, struct 
   } else {
     LOGE("%s: encoderd packet has a older segment!!! idx.getSegmentNum():%d s->logger.segment():%d re.encoderd_segment_offset:%d",
       name.c_str(), idx.getSegmentNum(), s->logger.segment(), re.encoderd_segment_offset);
-    // free the message, it's useless. this should never happen
-    // actually, this can happen if you restart encoderd
-    re.encoderd_segment_offset = -s->logger.segment();
+    // no keyframe, so nothing can begin with it. The next keyframe goes on in the current segment, if encoderd isn't there by itself before
     delete msg;
   }
 
@@ -286,7 +314,9 @@ void loggerd_thread() {
   double start_ts = millis_since_boot();
   while (!do_exit) {
     // poll for new messages on all sockets
-    for (auto sock : poller->poll(1000)) {
+    auto ready_socks = poller->poll(1000);
+    const double poll_tms = millis_since_boot();
+    for (auto sock : ready_socks) {
       if (do_exit) break;
 
       ServiceState &service = service_state[sock];
@@ -336,6 +366,7 @@ void loggerd_thread() {
         }
       }
     }
+    if (!ready_socks.empty()) rotate_if_timed_out(&s, poll_tms);
   }
 
   LOGW("closing logger");
