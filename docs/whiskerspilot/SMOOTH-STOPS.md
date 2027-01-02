@@ -17,6 +17,11 @@ With the setting on, these things change in the request that goes to the car (`o
   recorded drives (rms 0.17 m/s²; 0.29 without lateness). At 0000003d 6:24 it asked for 0.5 at 1 mph and the car still slowed down with 1.1.
 - **No crawl at the end.** At walking pace the engine pushes at idle, by 0 to 0.5 m/s², more at one stop than at another. So the last half meter took up to 2.8 s at under 1 mph (drives
   21, 3f, 40, 42). While the car slows by less than 0.2 m/s² there, it gets more braking, by 1 m/s³, 0.5 at most and never more than openpilot asks for. Never driven.
+- **It arrives fast enough not to crawl** (2027-01-02, never driven, with Limo Stop on). In 13 of the 15 stops that openpilot ended by itself from 2026-12-31 on, the car's
+  brakes let go by themselves: from about 0.3 s after 1.1 mph to a third of the braking at 0.7 s, whatever was asked for, uphill and downhill. In the other two they did so later. Asking for more then takes a second
+  to do anything (00000054 4:24, a red light: 0.95 asked for, 0.1 had, 2.1 s below 0.8 mph). So what counts is how it arrives. In 41 recorded ends, 24 of the 25 that came to 1.1 mph with 0.7 m/s²
+  or more stood 0.4 to 0.9 s later (00000042 0:44 took 2.1), and all 16 with less took 1.1 to 2.7 s. The driver's own foot: 1.0 m/s², and 0.7 s (17 stops). So between 2.2 and 0.9 mph up to 0.8 m/s² is let
+  through, if the plan asks for it, and less where the car slows harder than that anyway (`CARRY`). The brakes' own letting go then is the soft end.
 - **Braking builds gradually** in those last meters, so letting off isn't followed by a second lurch. Once standing, the brakes build up to what
   holds the car.
 - **Starting off** behind a car, the push builds at 2.5 m/s³ at most in Normal and 3.5 in Aggressive mode (1.5 before 2026-12-29, and with Pulling Off on Calm). This never brakes less, it only accelerates a little later.

@@ -28,6 +28,11 @@ from openpilot.common.realtime import DT_CTRL
 V_SOFT = 2.0            # m/s, below this the last part of a stop begins
 CAP_BP = [0.0, 0.5, V_SOFT]
 CAP_V = [0.4, 0.5, 2.0]  # m/s^2 of braking allowed at these speeds
+# Asking for more once it crawls comes too late: the brakes let go by themselves from about 0.4 m/s on and take a second to answer. What decides is how the
+# car arrives. In 41 recorded ends, 24 of the 25 that came to 0.5 m/s with 0.7 or more stood within 0.4 to 0.9 s, and the 16 with less took 1.1 to 2.7 s
+# (00000054 4:24: 0.5, and 2.4 s). The driver's own foot: 1.0, and 0.7 s. So it arrives with CARRY, if the plan asks for that much. Where the car
+# slows harder than that anyway, that much less is allowed
+CARRY = ((0.25, 0.4, 1.0, 1.4), (0.0, 0.8, 0.8, 0.0))  # m/s, m/s^2
 # At walking pace the engine pushes at idle: the car slows by 0 to 0.5 less than asked, more at one stop than at another (23 stops, 2026-12-29 to 31).
 # The last half meter took up to 2.8 s at under 1 mph, and at 00000042 0:44 it gained speed with the brakes on. So while it slows by less than LAZY it gets
 # more, little by little, and never more than the request
@@ -91,6 +96,7 @@ class SmoothStops:
     self.extra_speed = self.extra = self.soft_time = 0.0  # what the softening has cost, m/s and m
     self.enough = False  # lets off no further in this stop
     self.speeds: deque[float] = deque(maxlen=round(LAZY_SEEN / self.dt) + 1)
+    self.slows = 0.0    # m/s^2, as measured
     self.more = 0.0     # m/s^2 of braking allowed on top, as the car hardly slows down
     self.off = False    # for the rest of this stop
     self.urgent = False  # the same, for the limo stop
@@ -144,7 +150,11 @@ class SmoothStops:
 
   def _cap(self, v_ego: float, last: float) -> float:
     """The braking allowed now, m/s^2: that of the speed when the brakes have followed. last: the braking asked for until then, negative"""
-    return float(np.interp(v_ego + min(last, 0.0) * BRAKES_LATE, CAP_BP, CAP_V)) + self.more
+    return max(float(np.interp(v_ego + min(last, 0.0) * BRAKES_LATE, CAP_BP, CAP_V)) + self.more, self._carry(v_ego))
+
+  def _carry(self, v_ego: float) -> float:
+    """The braking it may arrive at walking pace with, so that it doesn't crawl from there"""
+    return float(np.interp(v_ego, *CARRY)) - max(self.slows - max(CARRY[1]), 0.0) if self.limo else 0.0
 
   def _softened(self, v_ego: float, wanted: float, last: float) -> float:
     """The braking to ask for in the last meters, never more braking than wanted and never more than the budget allows"""
@@ -162,10 +172,11 @@ class SmoothStops:
     return out
 
   def update(self, v_ego: float, wanted: float, planned: float, fcw: bool, close: bool, start_jerk: float = START_JERK,
-             stopping: bool = False, lead_goes: bool = False, pitch: float = 0.0) -> float:
+             stopping: bool = False, lead_goes: bool = False, pitch: float = 0.0, a_ego: float = 0.0) -> float:
     """wanted: LongControl's acceleration. planned: the plan's. close: the car ahead is close, or isn't known.
     stopping: LongControl is to stop the car. Whether it may be told already is the opposite of rolls_in.
-    pitch: rad, uphill is positive"""
+    pitch: rad, uphill is positive. a_ego: m/s^2, as measured"""
+    self.slows = -a_ego
     if v_ego > MOVING:
       self._new_stop()
     elif v_ego < STOPPED:
@@ -196,7 +207,7 @@ class SmoothStops:
     elif self.rolls_in or (self.halting and not self.held and not self.urgent and self.told_for < TOLD_SOFT):
       # its own limits, or the budget below runs out on the last centimeters and ends them with full braking
       # Where the plan wants more braking than that but no stop yet, downhill, it gets it
-      light = max(float(np.interp(v_ego, CAP_BP, CAP_V)) + self.more, 0.0 if stopping else -planned)
+      light = max(float(np.interp(v_ego, CAP_BP, CAP_V)) + self.more, self._carry(v_ego), 0.0 if stopping else -planned)
       out = min(max(wanted, -light, last - BUILD * self.dt), last + RELEASE_BACK * self.dt)
     elif self.held:
       # standing: the brakes may build to what holds the car. Rolling is not held, so nothing is taken away then

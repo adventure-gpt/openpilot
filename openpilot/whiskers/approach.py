@@ -243,6 +243,10 @@ ROLL_ON_MODEL = (-2.4, -1.8)  # m/s^2, over this the model gets its way
 ROLL_ON_PLACE = (1.5, 3.5)  # at a light: times what stopping at the model's own place takes, and m/s^2 at most. The car passes that place at a walk, and there
                          # the model asks for ever more: 1.9 m/s^2 at 3 mph at 0000004a 8:54. What it asks for beyond this is for something else
 ROLL_ON_LEAST = 0.45     # m/s^2
+# With that little it arrives at walking pace so slowly that the brakes let go, and it crawls: 2 s and 0.5 m below 0.8 mph at the red light of 00000054
+# 4:24. So the end is braked with what the last meters of any other stop get, see CARRY in smooth_stops.py. Unless that ends it too far before the place
+ROLL_IN = ((1.0, 1.6), (LAST_METERS, ROLL_ON_LEAST))  # m/s, m/s^2
+ROLL_IN_SHORT = 1.0      # m
 ROLL_ON_JERK = 2.0       # m/s^3, at a stop sign, to let go of what the model brakes with: WAIT_JERK left no more than half of the room
 # The way to such a place is braked with what it takes, so whatever the brakes give less has to be made up for in the last meter. On 0x54 3:24 (2027-01-01)
 # they gave 0.2 of 0.8 m/s^2 at 3.5 mph, and the last meter then took up to 2.5: a jolt. So what is missing is asked for on top at once, and the end has a limit
@@ -1125,7 +1129,9 @@ class Approach:
     if on is not None and not crawls:
       self.rolled_on = True
       far, share = eased(w.v)
-      need = max(share * far / max(on - SIGN_LAG * w.v, 0.3), LAST_METERS if on < 0.15 else ROLL_ON_LEAST)
+      ends = on - w.v ** 2 / (2 * LAST_METERS) < ROLL_IN_SHORT
+      least = LAST_METERS if on < 0.15 else float(np.interp(w.v, *ROLL_IN)) if ends else ROLL_ON_LEAST
+      need = max(share * far / max(on - SIGN_LAG * w.v, 0.3), least)
       need += self.roll_short * float(np.interp(w.v, *ROLL_SHORT_SPEEDS))
       return min(need, float(np.interp(w.v, *ROLL_END)) if w.v < ROLL_END[0][-1] else HARDEST)
     even = w.v ** 2 / (2 * max(self.stop_at - before, 0.5))
