@@ -22,7 +22,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import brake_pause, camera_objects, last_meters, radar_setting, spas_steering, steering_torque, straighten_wheel
+from openpilot.whiskers import box_cmd, brake_pause, camera_objects, last_meters, radar_setting, spas_steering, steering_torque, straighten_wheel
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.limit_press import LimitPress
@@ -137,6 +137,8 @@ class Car:
     self.can_now: list = []
     self.spas = spas_steering.create(self.CP, self.params)  # WhiskersPilot
     self.straighten = straighten_wheel.create(self.CP, self.params) if self.spas is not None else None  # WhiskersPilot: after parking
+
+    self.box = box_cmd.BoxSender()  # WhiskersPilot: commands for the EPS speed box, only in Park
 
     self.last_meters = last_meters.LastMeters(self.params.get_bool(last_meters.PARAM))  # WhiskersPilot
     self.torque_taken = False  # WhiskersPilot: since the last whiskersCarState
@@ -317,6 +319,7 @@ class Car:
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos)
       # WhiskersPilot: panda takes torque only behind the 7 that ends the angle, and the angle only behind the last torque
       can_sends = [*can_sends, *spas_sends] if self.spas is None or self.spas.owns else [*spas_sends, *can_sends]
+      can_sends = self.box.update(CS, CC.enabled, can_sends)  # WhiskersPilot
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 
       self.CC_prev = CC
@@ -342,6 +345,7 @@ class Car:
     while not evt.is_set():
       self.is_metric = self.params.get_bool("IsMetric")
       self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
+      self.box.poll(self.params)  # WhiskersPilot
       time.sleep(0.1)
 
   def card_thread(self):

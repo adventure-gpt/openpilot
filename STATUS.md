@@ -7,6 +7,11 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Commands for the EPS speed box (on home40), never tried on a box
+
+In Park, over SSH, without a laptop on the box: `openpilot/whiskers/box_cmd.py status | level 3 | sim box 45`. No panda change and no message more on the bus.
+Guide: [docs/whiskerspilot/BOX-COMMANDS.md](docs/whiskerspilot/BOX-COMMANDS.md).
+
 ## After drive 00000051 (home38), never driven
 
 No panda change.
