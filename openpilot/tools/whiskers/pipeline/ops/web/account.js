@@ -84,6 +84,18 @@ at("add").addEventListener("click", () => act(at("add"), async () => {
 for (const [id, path] of [["out", "/api/logout"], ["everywhere", "/api/account/logout-all"]])
   at(id).addEventListener("click", () => act(at(id), async () => { await talk(path, {}); location.replace("/login"); }));
 
+// *** a key that can only read ***
+
+async function readonly() {
+  const got = await talk("/api/account/readonly");
+  at("rostate").textContent = got.key ? `On since ${date(got.made)}.` : "Off.";
+  at("rokey").textContent = got.key || "";
+  at("roon").hidden = Boolean(got.key);
+  at("roff").hidden = !got.key;
+}
+at("roon").addEventListener("click", () => act(at("roon"), async () => { await talk("/api/account/readonly", {on: true}); await readonly(); }));
+at("roff").addEventListener("click", () => act(at("roff"), async () => { await talk("/api/account/readonly", {on: false}); await readonly(); }));
+
 // *** how the connection has been, as keeper.py on the PC saw it ***
 
 const span = (s) => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 129600 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`;
@@ -112,6 +124,7 @@ async function start() {
     at("add").hidden = !can;
     at("cannot").hidden = Boolean(can);
     list((await talk("/api/account")).passkeys);
+    await readonly();
     at("health").replaceChildren(...lines(await talk("/api/health")).map((text) => Object.assign(document.createElement("li"), {textContent: text})));
     if (can) prepare().catch(() => {});
   } catch (error) {

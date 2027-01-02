@@ -184,9 +184,10 @@ class TestPublic(unittest.TestCase):
     for site in ("cross-site", "same-site"):  # same-site is also another port of this computer
       self.assertEqual(self.ask("/api/overview", Sec_Fetch_Site=site)[0], 403)
     self.assertEqual(self.ask("/api/overview", Sec_Fetch_Site="same-origin")[0], 200)
-    for host in ("pc.example.ts.net", "127.0.0.1", "evil.example:8443"):
+    for host in ("127.0.0.1", "evil.example:8443"):
       self.assertEqual(self.ask("/api/overview", Host=host)[0], 421)
-    for headers in ({"Origin": "https://pc.example.ts.net"}, {"Origin": None}, {"X_Whiskers": None}, {"X_CSRF": "wrong"}, {"X_CSRF": "\xc3\xa9"}):
+    self.assertEqual(self.ask("/api/overview", Host="pc.example.ts.net")[0], 200)  # the same site on 443
+    for headers in ({"Origin": "https://evil.example.ts.net"}, {"Origin": None}, {"X_Whiskers": None}, {"X_CSRF": "wrong"}, {"X_CSRF": "\xc3\xa9"}):
       with self.subTest(headers):
         self.assertEqual(self.ask("/api/account/logout-all", {}, **headers)[0], 403)
     self.assertEqual(self.ask("/api/overview")[0], 200)

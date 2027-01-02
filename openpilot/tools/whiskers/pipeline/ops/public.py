@@ -207,10 +207,13 @@ class Handler(BaseHTTPRequestHandler):
 
   def route(self, method: str) -> None:
     app, account = self.server, self.server.account
-    if self.headers.get("Host", "").lower() != app.host:
+    bare = app.host.rsplit(":", 1)[0]
+    if self.headers.get("Host", "").lower() not in (app.host, bare):
       raise Refused(421, "not this site")
     url = urlsplit(self.path)
-    if method == "POST" and (self.headers.get("Origin") != f"https://{app.host}" or self.headers.get("X-Whiskers") != "1"):
+    if url.path == "/agents" or url.path.startswith("/agents/"):
+      url = url._replace(path=url.path[len("/agents"):] or "/")
+    if method == "POST" and (self.headers.get("Origin") not in (f"https://{app.host}", f"https://{bare}") or self.headers.get("X-Whiskers") != "1"):
       raise Refused(403, "not from this site")
     # a link from another app may open the page, but nothing else may ask for data, also not another port of this computer
     if url.path.startswith("/api/") and self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
@@ -231,7 +234,8 @@ class Handler(BaseHTTPRequestHandler):
     if session is None:
       if method == "GET" and url.path == "/":
         return self.reply(303, more={"Location": "/login"})
-      raise Refused(401, "sign in first")
+      if not (method == "GET" and url.path.startswith("/api/") and account.check_readonly(self.readonly_key())):
+        raise Refused(401, "sign in first")
     if method == "POST":
       if not hmac.compare_digest(self.headers.get("X-CSRF", "").encode(), session["csrf"].encode()):
         raise Refused(403, "not from this site")
@@ -240,6 +244,8 @@ class Handler(BaseHTTPRequestHandler):
       return self.page("/")
     if url.path == "/api/account":
       return self.json({"passkeys": account.passkeys()})
+    if url.path == "/api/account/readonly":
+      return self.json(account.readonly())
     if url.path == "/api/improvements":  # from this computer's disk: the reader has nothing to do with it, and isn't waited for
       return self.json(improvements.listing())
     if url.path == "/api/goals":
@@ -268,6 +274,13 @@ class Handler(BaseHTTPRequestHandler):
     if not isinstance(value, dict):
       raise Refused(400, "not understood")
     return value
+
+  def readonly_key(self) -> str:
+    """A key that may only read: Authorization: Bearer <key>, or ?key=<key>."""
+    auth = self.headers.get("Authorization", "")
+    if auth.lower().startswith("bearer "):
+      return auth[7:].strip()
+    return parse_qs(urlsplit(self.path).query).get("key", [""])[0]
 
   @staticmethod
   def text(fields: dict, name: str) -> str:
@@ -307,6 +320,10 @@ class Handler(BaseHTTPRequestHandler):
     if path in ("/api/logout", "/api/account/logout-all"):
       account.sign_out(session["key"] if path == "/api/logout" else None)
       return self.reply(200, b"{}", more={"Clear-Site-Data": '"cache"', "Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"})
+    if path == "/api/account/readonly":
+      if now() - session["made"] > FRESH:
+        raise Refused(403, "Sign in again first.", again=True)
+      return self.json(account.set_readonly(bool(fields.get("on", True))))
     if path not in [f"/api/account/passkeys/{what}" for what in ("options", "add", "rename", "remove")]:
       raise Refused(404, "no such thing")
     # whoever finds an unlocked phone shouldn't be able to give themselves a key

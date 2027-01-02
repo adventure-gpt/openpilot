@@ -108,6 +108,7 @@ class Account:
 
   def __init__(self, root: Path):
     self.path, self.sessions_path, self.lock_path = (Path(root) / name for name in ("account.json", "sessions.json", "account.lock"))
+    self.readonly_path = Path(root) / "readonly.json"
     self.lock = threading.RLock()
     self.hashing = threading.Lock()  # one at a time: each takes 32 MB
     self.secret = secrets.token_bytes(32)  # for challenges, which don't outlive the process
@@ -182,6 +183,31 @@ class Account:
     """None: everywhere."""
     with self.changing():
       self._save_sessions({k: s for k, s in self._sessions().items() if key is not None and k != key})
+
+  # *** a key that can only read ***
+
+  def readonly(self) -> dict:
+    """The read-only key, if one is turned on: {"key": ..., "made": ...}."""
+    try:
+      value = read_json(self.readonly_path, {})
+    except (OSError, ValueError):
+      return {}
+    return value if isinstance(value, dict) and isinstance(value.get("key"), str) and value["key"] else {}
+
+  def set_readonly(self, on: bool) -> dict:
+    """Turn the read-only key on (a new one each time) or off."""
+    with self.changing():
+      if on:
+        value = {"key": secrets.token_urlsafe(32), "made": now()}
+        write_json(self.readonly_path, value)
+      else:
+        self.readonly_path.unlink(missing_ok=True)
+        value = {}
+    return value
+
+  def check_readonly(self, key: str) -> bool:
+    saved = self.readonly().get("key", "")
+    return bool(saved) and hmac.compare_digest(saved, key)
 
   # *** passkeys ***
 
