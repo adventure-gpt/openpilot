@@ -29,6 +29,7 @@ from openpilot.whiskers.learned_road import LearnedMargin
 from openpilot.whiskers.long_extras import LongExtras
 from openpilot.whiskers.set_speed import SetSpeed, presses_set_speed
 from openpilot.whiskers.signal_pause import SignalPause
+from openpilot.whiskers.soft_start import SoftStartControl
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -57,6 +58,7 @@ class Controls:
 
     self.signal_pause = SignalPause(self.params)  # WhiskersPilot
     self.lane_guard = LaneGuardControl(self.CP, self.params)  # WhiskersPilot: Stay Between the Lines
+    self.soft_start = SoftStartControl(self.CP, self.params)  # WhiskersPilot: No Swing After Your Turns
     self.pause_steering_on_brake = steers_after_braking(self.CP)  # WhiskersPilot
     self.set_speed = SetSpeed() if presses_set_speed(self.CP) else None  # WhiskersPilot: off unless chosen
     self.steer_limited_by_safety = False
@@ -151,6 +153,7 @@ class Controls:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+      new_desired_curvature = self.soft_start.update(self.sm, CC.latActive, self.curvature, new_desired_curvature)  # WhiskersPilot
       if self.learned_margin.on and self.lane_guard.guard is not None:
         self.lane_guard.guard.extra = self.learned_margin.update(self.sm, CS.vEgo, DT_CTRL)  # WhiskersPilot
       new_desired_curvature += self.lane_guard.update(self.sm, CC.latActive)  # WhiskersPilot: before the limits, which are as they were
