@@ -2,8 +2,8 @@
 
 WhiskersPilot is Bryan's own openpilot fork for his 2020 Hyundai Sonata SEL Plus and his used
 comma 3X. This repository is a live, authorized engineering project. The device arrived on
-2026-12-23 and is on the desk, not in the car yet; everything that can be built, implemented and
-validated off-car is in scope now.
+2026-12-23, is in the car and has been driven since 2026-12-28. **Read the top of `STATUS.md` first**
+for the build in the car, the last one driven and the way back.
 
 ## Standing instruction from Bryan
 
@@ -36,7 +36,7 @@ instruction:
   prior art; see `docs/whiskerspilot/RESEARCH-DM.md`. The operator has authorized this. Panda
   safety limits stay intact, with one approved exception: up to 6 m/s² of braking for the Sonata,
   a setting that is on by default since 2026-12-24 ("Stronger Emergency Braking", see `docs/whiskerspilot/BRAKING.md`). Approved 2026-12-24 as well: pressing "set speed down" of the
-  car's own cruise, opt-in (`docs/whiskerspilot/PANDA-OPTIONS.md`).
+  car's own cruise, opt-in (`docs/whiskerspilot/PANDA-OPTIONS.md`). Later exceptions, see "Panda exceptions" below.
 - openpilot longitudinal for the Sonata (alpha longitudinal) is wanted. The release-channel
   gate that hides the developer toggles is removed in the fork. Factory AEB being disabled
   when openpilot longitudinal is on is accepted for now, but the operator wants it kept: that takes
@@ -76,15 +76,15 @@ instruction:
   it. Usual driver-override and safety semantics; no lane change without the car's own signal on,
   and none to the left without a nudge unless the map or route shows a one-way road (`roadd`): the
   driving model reports an oncoming lane as a lane.
-  Off-car tests now; anything about the Sonata's CAN is validated on the device only. See
+  (Route lane changes are on by default in the code now.) Anything about the Sonata's CAN is validated on the device only. See
   `docs/whiskerspilot/LANE-CHANGES.md`.
 - Focus until the device arrives: an installable fork, navigation, then the next features.
   Training and fine-tuning are a far-out goal: keep the lab working, no long training runs.
-- Device status: the 3X is on Bryan's desk since 2026-12-23, runs WhiskersPilot on AGNOS 20.8, and
-  is reached over SSH. He wants to stay hands-off: update, check, roll back and reinstall it with
-  `openpilot/tools/whiskers/device.py` (`docs/whiskerspilot/UNATTENDED.md`), never by asking him to
-  tap through screens. The harness and the right cable are unconfirmed; no validation in the car
-  can be claimed yet.
+- Device status (2027-01-02): the 3X is in the Sonata, often on the car's 12 V battery, AGNOS 20.8, reached over SSH. Bryan wants
+  to stay hands-off: update, check, roll back and reinstall it with `openpilot/tools/whiskers/device.py`
+  (`docs/whiskerspilot/UNATTENDED.md`), never by asking him to tap through screens. Install only with the car off or in Park, and
+  with 11.9 V or more. Read test results (`WhiskersSpasResult`, `WhiskersSpasTestResult`) first: a deploy can lose them. The
+  drive guard cuts SSH out of Park (`docs/whiskerspilot/DRIVE-GUARD.md`).
 - That tooling is development only. The normal install, its setup, terms and reset screens stay
   safe for other users, and nothing in the install may depend on it.
 - Environment: WSL Ubuntu-24.04 is available (root, ~892 GB free) for Linux builds/tests;
@@ -101,6 +101,37 @@ instruction:
   CarrotPilot, Mr One branches, openpilot.distill). Research notes are copied into
   `docs/whiskerspilot/`.
 
+## Panda exceptions (approved or put in the car, as of 2027-01-02)
+
+Bryan, 2026-12-31: "Editing the safety code is allowed." The list, with what each lets through and what could go wrong, is in
+`docs/whiskerspilot/PANDA-OPTIONS.md` (the options) and the angle steering sections of `STATUS.md`. A panda change needs the safety tests, and its cost told
+to Bryan before it goes in.
+
+- Stronger Emergency Braking (6 m/s²) and the set-speed button presses (see above).
+- More Steering Power Below 40 mph (409 instead of 384) and Quicker Steering Below 34 mph: off by default, on in Bryan's car.
+  409 is the limit of this car's power steering: 432 faulted at once. Don't ask for more.
+- Angle steering with parking steering messages (SPAS) while rolling, which needs a copy of the engine computer's speed message
+  saying 0 km/h to the power steering (`WhiskersSpasSteering`, on by default), with a wider angle step below 16 mph.
+- Straighten Wheel After Parking (on by default, only in Park) and torque beginning high after angle steering failed in a bend.
+- The speed test (`WhiskersSpasSpeedOne`, off by default, on in Bryan's car): 1 km/h instead of 0, and every 9th or 19th answer
+  left out, to see whether the power steering's 5 s fault stays away. Said yes by Bryan.
+- **Keep Steering After Braking is withdrawn** (2026-12-31): `WhiskersSteerWhileBraking` stays 0, whatever an old list says. The
+  brake switches everything off.
+
+**EPS speed box:** Bryan's own hardware build, to sit between the car and the power steering; commands go over CAN from the 3X
+(`docs/whiskerspilot/BOX-COMMANDS.md`, `SPAS-PARKED-LOCK-TEST.md`). Firmware never run on a board; `*-box` builds are test
+versions, never merged into `whiskerspilot`.
+
+## Where the current state is written
+
+- Outside the repository, on Bryan's PC, in `C:\Users\brobb\whiskers-lab\release\`: `MATRIX.md` (one line per finished job,
+  read its end), `handoff\NEXT-DRIVE-PACKET.md`, `handoff\RECOVERY.md` (the one way back, at the top),
+  `handoff\BRYAN-REQUESTS.md` (everything he asked for, authoritative) and the newest `handoff\FUTURE-ISSUES-*.md`.
+- Builds are branches `whiskerspilot-home<N>`. `whiskerspilot` is the last build that was driven; move it after a new one's
+  first good drive.
+- The agents page (a phone dashboard, part of `openpilot/tools/whiskers/pipeline`) shows sessions, improvements and hardware
+  projects.
+
 ## Files
 
 - `BRIEF.md` — the approved pre-device mission and outcomes.
@@ -112,20 +143,22 @@ instruction:
 - `docs/whiskerspilot/UNATTENDED.md` — working on the 3X from the PC: deploy, rollback, logs, reset, a drive on the desk.
 - `docs/whiskerspilot/FEATURES.md` — every feature with its setting and default, generated by `feature_table.py`; `IDEAS.md` says what became of
   each idea and names its guide. `CLOUD.md` is WhiskersCloud, `PANDA-OPTIONS.md` the set-speed buttons (approved 2026-12-24, off by
-  default) and steering after braking (approved 2026-12-30, off by default, on in Bryan's 3X).
+  default) and steering after braking (withdrawn 2026-12-31).
 - `STATUS.md` — keep current: what works, what is tested, what is blocked, what remains.
 
 ## Working habits
 
-- Commit in meaningful increments and push to `origin/whiskerspilot` as you go. Keep the fork
-  upstream-syncable.
+- Commit in meaningful increments and push your branch. `origin/whiskerspilot` only takes a build that was driven well. Keep
+  the fork upstream-syncable.
+- Before an install, tell Bryan what the new version costs (his rule of 2027-01-01). Every drive is a test drive: new, tested
+  features go on, but green CI alone never clears braking code.
 - Run what you change: unit tests, process replay, model replay, MetaDrive/PC simulation, and
   any offline evaluation you stand up. Then push, `device.py deploy`, and look at `device.py logs
-  --problems`. Checks that need the car go on the day-zero checklist.
+  --problems`. Checks that need the car go on the next-drive packet.
 - Without WSL: edit on Windows, test with `gh workflow run whiskers-ci.yml -R adventure-gpt/openpilot --ref <branch>`, screens as the artifact
   `screens`. The process replay job reports differences from upstream; `replay_check.py` decides which are ours.
 - On the 3X, `python` over SSH is the wrong one: use `/usr/local/venv/bin/python`. After touching modeld or the driving screen, measure with
-  `desk_drive.py` there. It follows the branch it was installed from by itself, so push only tested code to `whiskerspilot`.
+  `desk_drive.py` there. It follows the branch it was installed from by itself unless updates are held, so push only tested code to such a branch.
 - Test with real cereal messages and real `CarParams`, not stand-in objects, and run the closed
   loop (`sim_drive.py`) after touching modeld, card, controlsd or selfdrived: stand-ins have
   hidden crashes that would have kept modeld from starting.

@@ -1,11 +1,36 @@
 # WhiskersPilot status
 
-Last updated: 2026-12-29. The 3X runs WhiskersPilot and made its first drives in the Sonata on 2026-12-28. What came of them is below; everything else here was
-written before, and says "not in a car yet" where that was so.
+Last updated: 2027-01-02, about 04:15 ET.
 
-**Next: the car.** Follow [docs/whiskerspilot/DAY-ZERO.md](docs/whiskerspilot/DAY-ZERO.md) from step 3.
-Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
-[docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
+## Where things stand
+
+| | |
+|---|---|
+| **In the car now** | `whiskerspilot-home42` `f4cdb4e4c`, a **test version, never driven** (installed 2027-01-02, 04:01 ET). home41-box + No Swing After Your Turns + no crawl at the end of a stop. The car is parked and off, automatic updates are held |
+| **Last build driven** | home40 `7dc568ab18` (drive `00000054`, 2027-01-01, 14 minutes). The branch `whiskerspilot` is this build, so a reinstall gives it |
+| **Panda** | opendbc `f41e9496`, panda `2ac5253dd`. home40-speed-1, home41, home41-box and home42 all have these: no flash between them |
+| **Settings in the car** | Speed test on (`WhiskersSpasSpeedOne`), turn in on time, lighter hand and soft start on, parked lock test and 10° hold off, auto set speed off, Keep Steering After Braking off |
+| **Way back** | home40 `7dc568ab18`, the last one driven: **it flashes panda** with the older firmware (opendbc `936485536b`). Without a flash, but never driven: home41-box `d36512c183`, home41 `0d4969a1cf`, home40-speed-1 `355a9baac0` |
+
+The 3X made its first drives in the Sonata on 2026-12-28. **What is new in home41 and home42 has only been tested off the car** (unit tests, panda's safety tests, replays, simulator). In the sections below,
+"never driven" and "not in a car" say what was true when each was written; home34, home36 and home40 have been on the road since (drives `4f`, `51`, `54`).
+
+**home42 and home41, what it costs** (seven changes are new to the road at once): the speed test steers by angle above 25 mph on straight road for 12 s and will likely cause one short steering fault on
+purpose, whoever is driving. A stop can end up to 1 m farther on if the brakes stay weak. Gentle bends by angle begin 0.26 s later. A hand resting on the wheel can pause angle steering.
+
+**Known open, not new with home42**
+
+- It does not protect from a standing car or a person: the simulator still hits a car standing at 55 mph and a crossing person (WhiskersSim: 21 of 29 scenes pass, 8 fail, the same 8 as before).
+  The factory's emergency braking is off with openpilot longitudinal.
+- Torque steering runs out in Bryan's three tight turns at about 27.5, 30 and 32 mph; angle steering doesn't help above 25.
+- The 3X's disk stalls while driving (twice each on drives `51` and `54`). The effects are mended as far as simulated; the cause isn't known. The disk was freed to 82 % on 2027-01-02.
+- The EPS speed box is unproven: its firmware has never run on a board.
+- The 12 V battery was low on 2026-12-31 (11.1 to 11.6 V): read 11.9 V or more before a deploy.
+- The way turns are taken early or late at a few places, a fork taken straight, creeping forward at a stop sign, slightly slow takeoffs.
+
+**Next:** Bryan's next drive on home42; then read the speed test (`WhiskersSpasResult.speedOne`), every segment's videos (loggerd has never run on the 3X's encoders), bends by angle below 25 mph and
+the ends of stops. The parked lock test with the EPS box waits for the box. Updating and rolling back without touching the screen: [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
+Install URL for a new device: `github.com/adventure-gpt/openpilot/raw/installer/w`.
 
 ## TEST VERSION home42: home41-box, no swing after your turns, no crawl at the end of a stop, never driven
 
@@ -597,6 +622,8 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 
 ## Only the device or car can answer
 
+*Written before the car arrived, and not all reread since: the drives from 2026-12-28 on answer some of it.*
+
 1. ~~Does it build on the 3X?~~ Yes, on 2026-12-23: everything from nothing in six to eight minutes, both driving models included.
 2. ~~Does the k-model hold 20 Hz on the 3X?~~ Yes, on the desk, on 2026-12-24: 45 of 50 ms, 46.2 at most, with the cameras, the encoder, the map and the
    screen running, and no camera picture missed. In a real drive the controls and the logger run too.
@@ -615,6 +642,8 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 11. How far the Sonata's steering can turn the wheel by itself. The tight turn warning's limit is a careful guess until the test in an empty lot.
 
 ## Known limits
+
+*Written before the car arrived, and not all reread since: the drives from 2026-12-28 on answer some of it.*
 
 - The car stops where the driving model plans to and at the stop signs that the map has. The map doesn't have all of them, and never the color of a light: it can miss one.
 - WhiskersPilot still drives slower than the set speed where the model does, less often than before. Keep Up Speed works only where the map file knows the road.
@@ -643,7 +672,9 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 - MetaDrive doesn't start headless in this WSL. Upstream's own MetaDrive test is disabled too. `sim_drive.py` replaces it.
 - A fine-tuned model has not been through closed-loop training and is not for the car.
 
-## Next
+## Next, as of 2026-12-29
+
+*Written before the car arrived, and not all reread since: the drives from 2026-12-28 on answer some of it.*
 
 Every idea in the list has been worked through: built, or prepared as far as it goes without the car, his drives or long training runs. So have WhiskersCloud,
 the eSIM page and the fork survey. What is left needs one of those, or a decision:

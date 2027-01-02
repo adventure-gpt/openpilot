@@ -7,7 +7,7 @@ Decided on 2026-12-24, the last one on 2026-12-29, and steering after braking on
 | Work the Car's Own Cruise Control | **Approved**, after the parked check below | Yes, off by default |
 | Keep Steering After Braking | **Withdrawn** on 2026-12-31 after driving with it: "I think I will never want that". The brake has to switch everything off | No switch, only the simulator can turn it on. With it on, the engine pushed against the brake, up to full throttle |
 | More Steering Power Below 40 mph | **Approved**: "fix these turn limits, including the car's limit" | Yes, off by default, slow speeds only |
-| Quicker Steering Below 34 mph | **Not decided**, built 2026-12-30 on `whiskerspilot-panda-deep` | On that branch only, off by default |
+| Quicker Steering Below 34 mph | Named by Bryan on 2026-12-30, built the same day | Yes, off by default, on in Bryan's 3X |
 | Straighten Wheel After Parking | **Approved** on 2026-12-31: "Editing the safety code is allowed" | Yes, on by default, only in Park |
 
 Only Keep Steering After Braking has been driven with. More Steering Power was tried once in a driveway. The others haven't been tried in a car.
