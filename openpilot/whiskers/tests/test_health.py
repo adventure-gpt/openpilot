@@ -1,8 +1,12 @@
 """The health page (whiskers/health.py): its lines, its API, and that the package leaves out what it says it leaves out."""
 import base64
+import datetime
+import gzip
 import io
 import json
 import os
+import sqlite3
+import struct
 import threading
 import time
 import unittest
@@ -16,6 +20,7 @@ from openpilot.cereal import messaging
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.navigation.tile_sources import media_dir
 from openpilot.whiskers import drive_records, health
 from openpilot.whiskers.navweb import NavServer, get_token
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
@@ -55,15 +60,33 @@ def record(msg: str, daemon: str, level: int = 40, **extra) -> dict:
   return {"levelnum": level, "level": "ERROR", "msg": msg, "ctx": {"daemon": daemon}, "created": time.time(), "filename": "x.py", "lineno": 3, **extra}  # noqa: TID251
 
 
+def write_map(path: Path, about: dict) -> None:
+  """A PMTiles file with no tiles in it: a header, an empty directory and what it says about itself."""
+  directory, metadata = gzip.compress(bytes([0])), gzip.compress(json.dumps(about).encode())
+  after = 127 + len(directory)
+  header = b"PMTiles\x03" + struct.pack("<8Q", 127, len(directory), after, len(metadata), after, 0, after, 0)
+  header = header.ljust(97, b"\0") + bytes([2, 2, 1, 0, 15])
+  path.write_bytes(header.ljust(127, b"\0") + directory + metadata)
+
+
+def write_details(path: Path, made: str) -> None:
+  path.unlink(missing_ok=True)
+  db = sqlite3.connect(path)
+  with db:
+    db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    db.executemany("INSERT INTO meta VALUES (?, ?)", [("format", "1"), ("bounds", "0,0,1,1"), ("made", made)])
+  db.close()
+
+
 class TestLines(OpenpilotTestCase):
   def lines(self, state=None) -> dict[str, tuple[str, str]]:
     return {line["name"]: (line["state"], line["text"]) for line in health.lines(Params(), state or sm())}
 
   def test_a_new_device(self):
     lines = self.lines()
-    assert len(lines) == 12 and all(state in ("green", "amber", "red") and text.endswith(".") for state, text in lines.values()), lines
+    assert len(lines) == 13 and all(state in ("green", "amber", "red") and text.endswith(".") for state, text in lines.values()), lines
     assert lines["Errors"][0] == lines["Processes"][0] == lines["Temperature"][0] == "green"
-    assert "Never copied" in lines["Copies"][1] and lines["Map"][0] == "amber"
+    assert "Never copied" in lines["Copies"][1] and lines["Map"][0] == lines["Limits and signs"][0] == "amber"
 
   def test_trouble(self):
     lines = self.lines(sm(missing="modeld", used=95, status="critical"))
@@ -79,6 +102,33 @@ class TestLines(OpenpilotTestCase):
     lines = self.lines()
     assert "14 objects" in lines["Radar"][1] and lines["Copies"][0] == "green" and "2 hours ago" in lines["Copies"][1]
     assert "25 seconds" in lines["GPS"][1] and "orbit data" in lines["GPS"][1]
+
+  def test_how_old_the_map_is(self):
+    folder = media_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    today = datetime.datetime.now(datetime.UTC).date()
+    for days, color in ((0, "green"), (180, "green"), (181, "amber"), (365, "amber"), (366, "red")):
+      day = (today - datetime.timedelta(days)).isoformat()
+      write_map(folder / "a.pmtiles", {"planetiler:osm:osmosisreplicationtime": f"{day}T04:00:00Z"})
+      write_details(folder / "a.details.sqlite", day)
+      lines = self.lines()
+      for name in ("Map", "Limits and signs"):
+        state, text = lines[name]
+        assert state == color and str((today - datetime.timedelta(days)).year) in text, (days, name, state, text)
+        assert ("Make a new one" in text) == (color != "green") and "a." + "pmtiles" not in text
+
+    # a file that was only just copied, and says nothing about its age, isn't taken to be new
+    write_map(folder / "a.pmtiles", {})
+    write_details(folder / "a.details.sqlite", "")
+    lines = self.lines()
+    assert all(lines[n][0] == "amber" and "doesn't say how old" in lines[n][1] for n in ("Map", "Limits and signs")), lines
+
+    # of several details files the oldest
+    write_details(folder / "a.details.sqlite", today.isoformat())
+    write_details(folder / "b.details.sqlite", "2000-01-01")
+    assert self.lines()["Limits and signs"][0] == "red"
+    Params().put_bool("WhiskersMapInfo", False, block=True)
+    assert self.lines()["Limits and signs"] == ("green", "Road details from the map are turned off.")
 
   def test_the_archive_on_the_computer(self):
     folder = drive_records.folder()
@@ -171,7 +221,7 @@ class TestApi(OpenpilotTestCase):
     assert 'href="/health"' in requests.get(self.url, timeout=5).text
     assert requests.get(self.url + "/api/health", timeout=5).status_code == 401
     assert requests.post(self.url + "/api/health/package", json={"make": True}, timeout=5).status_code == 401
-    assert len(requests.get(self.url + "/api/health", headers=self.headers, timeout=5).json()["lines"]) == 12
+    assert len(requests.get(self.url + "/api/health", headers=self.headers, timeout=5).json()["lines"]) == 13
     made = requests.post(self.url + "/api/health/package", json={"make": True}, headers=self.headers, timeout=10).json()
     assert len(made["files"]) == 5 and made["leftOut"] and zipfile.is_zipfile(io.BytesIO(base64.b64decode(made["zip"])))
 
