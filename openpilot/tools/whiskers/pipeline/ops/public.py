@@ -41,7 +41,8 @@ from openpilot.tools.whiskers.pipeline import hosts
 from openpilot.tools.whiskers.pipeline.ops import guide_only, hardware, improvements, server
 from openpilot.tools.whiskers.pipeline.ops.sources import CHOSEN, read_json
 
-PORT, OUTSIDE = 8378, 8443  # 443 of this computer's name may already lead to something else that is private
+PORT, OUTSIDE = 8378, 8443  # the dashboard's own tailnet address; 443 is the DeepSeek app's
+GUIDE_PORT = 10000  # the only public thing: the EPS box guide and its files (Tailscale Funnel learns 443, 8443 and 10000)
 FOLDER = hosts.CONFIG / "agents-page"  # account.json and sessions.json
 STATUS = hosts.HOME / "agents-status.json"  # how it is going, by keeper.py
 COOKIE = "__Host-agents"
@@ -414,6 +415,11 @@ def host() -> str:
   return str(read_json(CHOSEN).get("public_host") or "") if "password" in AgentsAccount(FOLDER).load() else ""
 
 
+def guide_host() -> str:
+  """The guide's own public address: a different port from the dashboard's, so nothing public shares a port with it."""
+  return f"{host().partition(':')[0]}:{GUIDE_PORT}" if host() else ""
+
+
 def stay_in_memory(megabytes: int = IN_MEMORY) -> bool:
   """A game takes all the memory there is, and Windows then puts on the disk what was quiet for a while. Not this: it is small, and a phone waits for it."""
   if sys.platform != "win32":
@@ -446,8 +452,8 @@ def tailscale(*arguments: str) -> str:
 
 
 def funnel_on() -> None:
-  """Only the guide, on :8443. Nothing else is opened."""
-  tailscale("funnel", "--bg", "--yes", f"--https={OUTSIDE}", f"http://127.0.0.1:{guide_only.PORT}")
+  """Only the guide's own port. The dashboard stays private on its own port (tailnet serve)."""
+  tailscale("funnel", "--bg", "--yes", f"--https={GUIDE_PORT}", f"http://127.0.0.1:{guide_only.PORT}")
 
 
 def private_folder() -> Path:

@@ -18,8 +18,9 @@ from openpilot.tools.whiskers.pipeline import hosts
 from openpilot.tools.whiskers.pipeline.ops import guide_only, keeper, public, server
 
 HOST = "pc.example.ts.net:8443"
+GUIDE = f"pc.example.ts.net:{public.GUIDE_PORT}"
 PRIVATE = {"pc.example.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3088"}}}}
-RIGHT = {"Web": PRIVATE | {HOST: {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{guide_only.PORT}"}}}}, "AllowFunnel": {HOST: True}}
+RIGHT = {"Web": PRIVATE | {GUIDE: {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{guide_only.PORT}"}}}}, "AllowFunnel": {GUIDE: True}}
 ANSWERS = """
 import http.server, sys
 class H(http.server.BaseHTTPRequestHandler):
@@ -189,8 +190,8 @@ class TestKeeper(unittest.TestCase):
         self.tailscale(config)
         self.assertEqual(self.keeper.look_at_tailscale(), "")
         changed = [a for a in self.asked if a[0] not in ("status", "serve")]
-        self.assertEqual(changed, [("funnel", "--bg", "--yes", "--https=8443", f"http://127.0.0.1:{guide_only.PORT}")])
-    self.assertNotEqual(public.OUTSIDE, 443)  # that is the operator's private page
+        self.assertEqual(changed, [("funnel", "--bg", "--yes", "--https=10000", f"http://127.0.0.1:{guide_only.PORT}")])
+    self.assertEqual([public.OUTSIDE, public.GUIDE_PORT, 443], [8443, 10000, 443])  # each on its own port
 
   def test_a_good_way_is_left_alone_and_tailscale_stays_off(self):
     self.fake()

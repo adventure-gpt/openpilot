@@ -1,10 +1,9 @@
-"""The EPS box guide on :8443, for everyone; everything else only on the tailnet.
+"""The only thing on the internet: the EPS box guide and its files.
 
-Tailscale Funnel points this port at this front door.  A request from the
-tailnet (X-Forwarded-For is a 100.64/10 or fd7a::/48 address) goes straight
-through to the door on 127.0.0.1:8378, so the dashboard keeps its old address
-on :8443 for the tailnet.  From the internet only /eps-box, its files under
-/eps-box-3d/ and /health are answered; everything else is 404.
+Tailscale Funnel points public.GUIDE_PORT (10000) at this front door.  It
+forwards only /eps-box, /eps-box-3d/... and /health to the door on
+127.0.0.1:8378; everything else is 404 for everybody.  The dashboard has its
+own tailnet-only address (8443) and the DeepSeek app its own (443).
 """
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,15 +14,7 @@ DOOR = 8378
 ALLOWED = ("/eps-box", "/eps-box-3d/", "/health")
 RELAY = ("Content-Type", "Content-Length", "Content-Encoding", "Content-Security-Policy",
          "Cache-Control", "ETag", "Last-Modified", "Accept-Ranges", "Content-Range",
-         "Vary", "X-Content-Type-Options", "Cross-Origin-Opener-Policy", "Cross-Origin-Embedder-Policy",
-         "Set-Cookie", "Location")
-SKIP = ("connection", "proxy-connection", "keep-alive", "transfer-encoding", "upgrade", "te", "trailer")
-
-
-def tailnet(request_headers) -> bool:
-  """Whether Tailscale says this came from the tailnet rather than the internet."""
-  last = request_headers.get("X-Forwarded-For", "").split(",")[-1].strip().lower()
-  return last.startswith("100.") or last.startswith("fd7a:")
+         "Vary", "X-Content-Type-Options", "Cross-Origin-Opener-Policy", "Cross-Origin-Embedder-Policy")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -35,38 +26,34 @@ class Handler(BaseHTTPRequestHandler):
     pass
 
   def do_GET(self) -> None:
-    self.answer()
+    self.answer(body=True)
 
   def do_HEAD(self) -> None:
-    self.answer()
+    self.answer(body=False)
 
-  def do_POST(self) -> None:
-    self.answer()
-
-  def answer(self) -> None:
+  def answer(self, body: bool) -> None:
     path = urlsplit(self.path).path
-    from_tailnet = tailnet(self.headers)
-    if not from_tailnet:
-      if path == "/" and self.command in ("GET", "HEAD"):
-        self.send_response(302)
-        self.send_header("Location", "/eps-box")
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-        return
-      if not (path == "/eps-box" or path == "/health" or path.startswith("/eps-box-3d/")):
-        self.send_response(404)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.send_header("Content-Length", "10")
-        self.end_headers()
-        if self.command != "HEAD":
-          self.wfile.write(b"not here\n\n")
-        return
-    length = int(self.headers.get("Content-Length", "0") or "0")
-    body = self.rfile.read(length) if length else None
-    headers = {k: v for k, v in self.headers.items() if k.lower() not in SKIP}
+    if path == "/":
+      self.send_response(302)
+      self.send_header("Location", "/eps-box")
+      self.send_header("Content-Length", "0")
+      self.end_headers()
+      return
+    if not (path == "/eps-box" or path == "/health" or path.startswith("/eps-box-3d/")):
+      self.send_response(404)
+      self.send_header("Content-Type", "text/plain; charset=utf-8")
+      self.send_header("Content-Length", "10")
+      self.end_headers()
+      if body:
+        self.wfile.write(b"not here\n\n")
+      return
     try:
       conn = http.client.HTTPConnection("127.0.0.1", DOOR, timeout=30)
-      conn.request(self.command, self.path, body=body, headers=headers)
+      headers = {"Host": self.headers.get("Host", ""), "Accept-Encoding": self.headers.get("Accept-Encoding", "")}
+      for name in ("Range", "If-Modified-Since", "If-None-Match"):
+        if self.headers.get(name):
+          headers[name] = self.headers[name]
+      conn.request("GET", self.path, headers=headers)
       reply = conn.getresponse()
       data = reply.read()
     except OSError:
@@ -74,15 +61,19 @@ class Handler(BaseHTTPRequestHandler):
       self.send_header("Content-Type", "text/plain; charset=utf-8")
       self.send_header("Content-Length", "13")
       self.end_headers()
-      if self.command != "HEAD":
+      if body:
         self.wfile.write(b"guide is off\n")
       return
     self.send_response(reply.status)
     for name, value in reply.getheaders():
-      if name.lower() not in SKIP:
+      if name in RELAY or name.lower() in ("content-type", "content-length", "content-encoding", "content-security-policy",
+                                           "cache-control", "etag", "last-modified", "accept-ranges", "content-range",
+                                           "vary", "x-content-type-options", "cross-origin-opener-policy", "cross-origin-embedder-policy"):
         self.send_header(name, value)
+    if not any(name.lower() == "content-length" for name, _ in reply.getheaders()):
+      self.send_header("Content-Length", str(len(data)))
     self.end_headers()
-    if self.command != "HEAD":
+    if body:
       self.wfile.write(data)
     conn.close()
 

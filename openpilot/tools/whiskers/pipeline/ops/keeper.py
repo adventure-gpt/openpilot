@@ -239,12 +239,12 @@ class Keeper:
   # *** the way from the internet ***
 
   def run_outside(self) -> None:
-    door, bad = next((p for p in self.parts if p.name == "door"), None), 0
-    while door is not None and not self.ended.wait(20 if not self.state["outside"] else AGAIN if bad else OUTSIDE):
-      if not door.asked_for or not door.answered:
+    guide, bad = next((p for p in self.parts if p.name == "guide"), None), 0
+    while guide is not None and not self.ended.wait(20 if not self.state["outside"] else AGAIN if bad else OUTSIDE):
+      if not guide.asked_for or not guide.answered:
         bad = 1  # soon again
         continue
-      bad = 0 if self.look_outside(door.asked_for) else bad + 1
+      bad = 0 if self.look_outside(guide.asked_for) else bad + 1
 
   def look_outside(self, host: str) -> bool:
     problem = self.look_at_tailscale()
@@ -252,7 +252,7 @@ class Keeper:
     if not problem:
       problem = from_outside(host)
       if problem and not self.ended.wait(ONCE_MORE) and (problem := from_outside(host)):  # one lost packet is no news
-        here = answer(public.PORT, host) is not None
+        here = answer(guide_only.PORT, host) is not None
         problem += " On this computer the page answers, so it is the way through the internet." if here else " On this computer it doesn't answer either."
     was, at = self.state["outside"], time.time()  # noqa: TID251 - a date
     if problem != was.get("problem", ""):
@@ -275,7 +275,7 @@ class Keeper:
 
 
 def leads_here(config: dict) -> bool:
-  end = f":{public.OUTSIDE}"
+  end = f":{public.GUIDE_PORT}"
   sites = [v for k, v in (config.get("Web") or {}).items() if k.endswith(end)]
   right = any((site.get("Handlers") or {}).get("/", {}).get("Proxy") == f"http://127.0.0.1:{guide_only.PORT}" for site in sites)
   return right and any(on and k.endswith(end) for k, on in (config.get("AllowFunnel") or {}).items())
@@ -344,7 +344,7 @@ def parts() -> list[Part]:
   command = [str(python), "-s", "-W", "ignore", "-m", MODULE]
   return [Part("reader", server.PORT, 180, lambda: f"127.0.0.1:{server.PORT}", [*command, "reader"], "ABOVE_NORMAL_PRIORITY_CLASS"),
           Part("door", public.PORT, 40, lambda: public.host().lower(), [*command, "door"], "HIGH_PRIORITY_CLASS"),
-          Part("guide", guide_only.PORT, 40, lambda: public.host().lower(), [*command, "guide"], "HIGH_PRIORITY_CLASS")]  # fmt: skip
+          Part("guide", guide_only.PORT, 40, lambda: public.guide_host().lower(), [*command, "guide"], "HIGH_PRIORITY_CLASS")]  # fmt: skip
 
 
 def run() -> int:
