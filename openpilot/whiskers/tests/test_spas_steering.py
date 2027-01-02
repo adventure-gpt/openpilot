@@ -1846,7 +1846,7 @@ class TestSpeedOne(OpenpilotTestCase):
     car = CheckedCar(Eps(**eps), v=mph * MPH, clock=clock).on_a_straight_road()
     car.only_zero, car.gaps_help = only_zero, gaps_help
     car.spas.one = SpeedSteps(True, last)
-    car.spas.asked = True  # the driver has said yes
+    car.spas.said_yes = True  # the driver has said yes
     car.panda.set_alternative_experience(car.spas.one.alternative_experience)
     return car
 
@@ -1865,13 +1865,13 @@ class TestSpeedOne(OpenpilotTestCase):
   def test_waits_for_the_drivers_yes(self):
     """The setting stays on, and somebody else may drive. Without the tap: no 1, no trial, and angle steering as always"""
     car = self.car()
-    car.spas.asked = False
+    car.spas.said_yes = False
     car.engage().run(60)
     assert not car.sent and not car.false_speeds and not car.spas.trial and car.spas.one.runs
     car.cs.vEgo = 10.0
     assert car.run(3).spas.state == "steer" and car.false_kph == 0 and not car.spas.trial
     car = self.car()
-    car.spas.asked = False
+    car.spas.said_yes = False
     params = Params()
     car.engage().run(5)
     car.spas.ask_driver(params)
@@ -1879,6 +1879,21 @@ class TestSpeedOne(OpenpilotTestCase):
     params.put_bool("WhiskersSpasSpeedToday", True, block=True)
     car.spas.ask_driver(params)
     assert car.run(5).spas.trial and car.spas.state == "steer" and car.false_kph == 1
+
+  def test_asking_the_driver_leaves_the_handshake_alone(self):
+    """card's thread looks for the yes every 0.1 s. A power steering that never gets ready is still given up after 0.3 s, and torque steers on"""
+    params = Params()
+    for yes in (False, True):
+      params.put_bool("WhiskersSpasSpeedToday", yes, block=True)
+      car = Car(Eps(never=True), v=3.4).engage()
+      owned = 0
+      for i in range(300):
+        if i % 10 == 0:
+          car.spas.ask_driver(params)
+        car.step()
+        owned += car.spas.owns
+        assert car.spas.said_yes is yes and not car.spas.trial
+      assert 0 < owned <= 34 and car.torque > 100 and "refusedAfter" in "".join(car.happened()), (yes, owned, car.happened())
 
   def test_nothing_to_ask(self):
     params = Params()

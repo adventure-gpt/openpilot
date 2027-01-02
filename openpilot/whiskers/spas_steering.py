@@ -315,7 +315,7 @@ class SpasSteering:
     self.trial_gaps = 0              # the real speeds of this trial that had no answer
     self.trial = False               # this time by angle, or the one that is about to begin, is one
     self.trials, self.trial_wait = 0, 0  # in this drive, and steps until the next one
-    self.asked = False               # the driver has said yes to trials, this time the car is on
+    self.said_yes = False            # the driver has said yes to trials, this time the car is on
     self.asks: bool | None = None    # what the screen was last told: there is a trial to do
     self.waits = waits               # WhiskersSpasOnTime
     self.due: deque[float] = deque(maxlen=round(MOST_WAIT / DT_CTRL) + 1)  # degrees at the wheel, as openpilot asked for them, the last one now
@@ -602,7 +602,7 @@ class SpasSteering:
 
   def ask_driver(self, params) -> None:
     """For card's params thread: what the driver has tapped, and whether there is anything to ask"""
-    self.asked = params.get_bool(SPEED_TODAY)
+    self.said_yes = params.get_bool(SPEED_TODAY)
     asks = self.one.runs and self.trials < TRIALS and not self.off_why and not self.broken
     if asks != self.asks:
       self.asks = asks
@@ -612,7 +612,7 @@ class SpasSteering:
     """Every step: whether the next time by angle is a trial with 1 km/h"""
     self.trial_wait = max(0, self.trial_wait - 1)
     if self.state == "off":
-      self.trial = self.asked and self.one.runs and self.trials < TRIALS and \
+      self.trial = self.said_yes and self.one.runs and self.trials < TRIALS and \
                    not self.trial_wait and not self.only_slow and self.clock_clear and TRIAL_FROM < self.shown(CS) < TRIAL_BELOW and \
                    self.calm_for(AHEAD, STRAIGHT, CS) and not self.no_gaps(CS)
 

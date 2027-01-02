@@ -32,6 +32,16 @@ purpose, whoever is driving. A stop can end up to 1 m farther on if the brakes s
 the ends of stops. The parked lock test with the EPS box waits for the box. Updating and rolling back without touching the screen: [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 Install URL for a new device: `github.com/adventure-gpt/openpilot/raw/installer/w`.
 
+## TEST VERSION home43: home42 and a speed test that asks first, never driven
+
+Branch `whiskerspilot-home43` on `whiskerspilot-home42` (`f4cdb4e4c`). No panda change, no flash. Never merge it into `whiskerspilot`.
+
+- **The speed test asks first:** `WhiskersSpasSpeedOne` alone begins nothing any more. While the car stands, the driving screen asks "Speed test today?". One tap is a yes until the car is switched off.
+  As merged, the driver's yes and the count of the handshake's steps had the same name (`asked`), so openpilot would never have given up on a power steering that doesn't get ready, with torque
+  blocked meanwhile. Mended here: `said_yes`. `592721aaf4` by itself still has it: don't install that one.
+- The route log no longer has the car's own position in it (the destination stays). CI: WhiskersSim's suite goes red on new failures only.
+- `whiskerspilot-home43-panda` is the same with the two mends of the panda review (`docs/whiskerspilot/PANDA-OPTIONS.md` has the exceptions). **That one flashes panda, in and back.**
+
 ## TEST VERSION home42: home41-box, no swing after your turns, no crawl at the end of a stop, never driven
 
 Branch `whiskerspilot-home42` on `whiskerspilot-home41-box` (`d36512c183`), with its speed test, box commands and parked lock test, whose switches stay off. No panda change. Never merge it into
