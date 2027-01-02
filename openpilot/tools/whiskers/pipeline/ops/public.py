@@ -208,12 +208,17 @@ class Handler(BaseHTTPRequestHandler):
   def route(self, method: str) -> None:
     app, account = self.server, self.server.account
     bare = app.host.rsplit(":", 1)[0]
-    if self.headers.get("Host", "").lower() not in (app.host, bare):
+    # The dashboard may be reached on a tailnet-only port (8445), while the guide is on
+    # 443/8443. Same hostname, whatever the port: the Host/Origin fence is about the site,
+    # not about one port of it.
+    host = self.headers.get("Host", "").lower()
+    if host.rsplit(":", 1)[0] != bare:
       raise Refused(421, "not this site")
     url = urlsplit(self.path)
     if url.path == "/agents" or url.path.startswith("/agents/"):
       url = url._replace(path=url.path[len("/agents"):] or "/")
-    if method == "POST" and (self.headers.get("Origin") not in (f"https://{app.host}", f"https://{bare}") or self.headers.get("X-Whiskers") != "1"):
+    origin = urlsplit(self.headers.get("Origin", ""))
+    if method == "POST" and (origin.scheme != "https" or origin.hostname != bare or self.headers.get("X-Whiskers") != "1"):
       raise Refused(403, "not from this site")
     # a link from another app may open the page, but nothing else may ask for data, also not another port of this computer
     if url.path.startswith("/api/") and self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
@@ -441,7 +446,7 @@ def tailscale(*arguments: str) -> str:
 
 
 def funnel_on() -> None:
-  """Only for this port. What else this computer's name leads to stays as it is, and stays private."""
+  """Only the guide, on :8443. Nothing else is opened."""
   tailscale("funnel", "--bg", "--yes", f"--https={OUTSIDE}", f"http://127.0.0.1:{guide_only.PORT}")
 
 

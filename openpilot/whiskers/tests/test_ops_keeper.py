@@ -15,11 +15,11 @@ from unittest import mock
 
 from openpilot.tools.whiskers.cloud import passkey
 from openpilot.tools.whiskers.pipeline import hosts
-from openpilot.tools.whiskers.pipeline.ops import keeper, public, server
+from openpilot.tools.whiskers.pipeline.ops import guide_only, keeper, public, server
 
 HOST = "pc.example.ts.net:8443"
 PRIVATE = {"pc.example.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3088"}}}}
-RIGHT = {"Web": PRIVATE | {HOST: {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{public.PORT}"}}}}, "AllowFunnel": {HOST: True}}
+RIGHT = {"Web": PRIVATE | {HOST: {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{guide_only.PORT}"}}}}, "AllowFunnel": {HOST: True}}
 ANSWERS = """
 import http.server, sys
 class H(http.server.BaseHTTPRequestHandler):
@@ -189,7 +189,7 @@ class TestKeeper(unittest.TestCase):
         self.tailscale(config)
         self.assertEqual(self.keeper.look_at_tailscale(), "")
         changed = [a for a in self.asked if a[0] not in ("status", "serve")]
-        self.assertEqual(changed, [("funnel", "--bg", "--yes", "--https=8443", f"http://127.0.0.1:{public.PORT}")])
+        self.assertEqual(changed, [("funnel", "--bg", "--yes", "--https=8443", f"http://127.0.0.1:{guide_only.PORT}")])
     self.assertNotEqual(public.OUTSIDE, 443)  # that is the operator's private page
 
   def test_a_good_way_is_left_alone_and_tailscale_stays_off(self):
@@ -220,7 +220,7 @@ class TestKeeper(unittest.TestCase):
 
   def test_the_game_doesnt_get_in_the_way(self):
     """The door as high as the game, the reader above other programs but below the game."""
-    self.assertEqual([p.priority for p in keeper.parts()], ["ABOVE_NORMAL_PRIORITY_CLASS", "HIGH_PRIORITY_CLASS"])
+    self.assertEqual([p.priority for p in keeper.parts()], ["ABOVE_NORMAL_PRIORITY_CLASS", "HIGH_PRIORITY_CLASS", "HIGH_PRIORITY_CLASS"])
     if sys.platform == "win32":
       self.fake()
       self.part.priority = "HIGH_PRIORITY_CLASS"
