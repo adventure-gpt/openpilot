@@ -222,6 +222,8 @@ class Handler(BaseHTTPRequestHandler):
       return self.reply(200, b"ok", "text/plain")
     if method == "GET" and url.path != "/" and url.path in app.reader.looks.files:
       return self.page(url.path)
+    if method == "GET" and url.path != "/" and ("/eps-box-3d" + url.path) in app.reader.looks.files:
+      return self.page("/eps-box-3d" + url.path)  # the 443 path handler strips its /eps-box-3d prefix
 
     cookie = re.search(rf"(?:^|;\s*){COOKIE}=([\w-]{{43}})(?:;|$)", self.headers.get("Cookie", ""))
     session = account.session(cookie[1]) if cookie else None
