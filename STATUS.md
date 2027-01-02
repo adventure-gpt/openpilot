@@ -7,11 +7,6 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
-## Commands for the EPS speed box (on home40), never tried on a box
-
-In Park, over SSH, without a laptop on the box: `openpilot/whiskers/box_cmd.py status | level 3 | sim box 45`. No panda change and no message more on the bus.
-Guide: [docs/whiskerspilot/BOX-COMMANDS.md](docs/whiskerspilot/BOX-COMMANDS.md).
-
 ## After drive 00000051 (home38), never driven
 
 No panda change.
@@ -33,6 +28,11 @@ From 00000051, the first drive with home36: 3 faults at 26 to 30 mph ended it fo
 - **Why it lets go without a fault:** its clock drifts against the engine computer's, and for up to 90 s at a time, about a third of all time, it reads the real speed before panda's 0.
   speed_clock.py measures that, and it isn't asked then: 18 of 22 recorded tries in that time let go within a second, 2 of 32 others. That can only be avoided, not mended, in software.
 - Retries after 0.5 s, and never more than 8 s apart. One fault above 25 mph only ends it above that.
+
+## Commands for the EPS speed box (on home40), never tried on a box
+
+In Park, over SSH, without a laptop on the box: `openpilot/whiskers/box_cmd.py status | level 3 | sim box 45`. No panda change and no message more on the bus.
+Guide: [docs/whiskerspilot/BOX-COMMANDS.md](docs/whiskerspilot/BOX-COMMANDS.md).
 
 ## "Steer This Turn" only when the bend really is too tight (home36), never driven
 

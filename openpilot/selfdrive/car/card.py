@@ -22,10 +22,11 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import box_cmd, brake_pause, camera_objects, last_meters, radar_setting, spas_steering, steering_torque, straighten_wheel
+from openpilot.whiskers import brake_pause, camera_objects, last_meters, radar_setting, spas_steering, steering_torque, straighten_wheel
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.limit_press import LimitPress
+from openpilot.whiskers.box_cmd import BoxSender
 from openpilot.whiskers.set_speed import allow as allow_set_speed_buttons
 
 REPLAY = "REPLAY" in os.environ
@@ -138,7 +139,7 @@ class Car:
     self.spas = spas_steering.create(self.CP, self.params)  # WhiskersPilot
     self.straighten = straighten_wheel.create(self.CP, self.params) if self.spas is not None else None  # WhiskersPilot: after parking
 
-    self.box = box_cmd.BoxSender()  # WhiskersPilot: commands for the EPS speed box, only in Park
+    self.box = BoxSender()  # WhiskersPilot: commands for the EPS speed box, only in Park
 
     self.last_meters = last_meters.LastMeters(self.params.get_bool(last_meters.PARAM))  # WhiskersPilot
     self.torque_taken = False  # WhiskersPilot: since the last whiskersCarState
