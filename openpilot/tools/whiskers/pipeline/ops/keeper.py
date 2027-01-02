@@ -39,7 +39,7 @@ from pathlib import Path
 
 from openpilot.tools.whiskers.cloud.store import write_json
 from openpilot.tools.whiskers.pipeline import hosts
-from openpilot.tools.whiskers.pipeline.ops import public, server
+from openpilot.tools.whiskers.pipeline.ops import guide_only, public, server
 from openpilot.tools.whiskers.pipeline.ops.sources import read_json
 
 TASK = "WhiskersPilot agents page"
@@ -277,7 +277,7 @@ class Keeper:
 def leads_here(config: dict) -> bool:
   end = f":{public.OUTSIDE}"
   sites = [v for k, v in (config.get("Web") or {}).items() if k.endswith(end)]
-  right = any((site.get("Handlers") or {}).get("/", {}).get("Proxy") == f"http://127.0.0.1:{public.PORT}" for site in sites)
+  right = any((site.get("Handlers") or {}).get("/", {}).get("Proxy") == f"http://127.0.0.1:{guide_only.PORT}" for site in sites)
   return right and any(on and k.endswith(end) for k, on in (config.get("AllowFunnel") or {}).items())
 
 
@@ -343,7 +343,8 @@ def parts() -> list[Part]:
   python = python.with_name("python.exe") if python.name == "pythonw.exe" else python
   command = [str(python), "-s", "-W", "ignore", "-m", MODULE]
   return [Part("reader", server.PORT, 180, lambda: f"127.0.0.1:{server.PORT}", [*command, "reader"], "ABOVE_NORMAL_PRIORITY_CLASS"),
-          Part("door", public.PORT, 40, lambda: public.host().lower(), [*command, "door"], "HIGH_PRIORITY_CLASS")]  # fmt: skip
+          Part("door", public.PORT, 40, lambda: public.host().lower(), [*command, "door"], "HIGH_PRIORITY_CLASS"),
+          Part("guide", guide_only.PORT, 40, lambda: public.host().lower(), [*command, "guide"], "HIGH_PRIORITY_CLASS")]  # fmt: skip
 
 
 def run() -> int:
@@ -364,6 +365,8 @@ def main(which: str = "") -> int:
       server.serve()
     case "door":
       public.serve()
+    case "guide":
+      guide_only.serve()
     case _:
       return run()
   return 0

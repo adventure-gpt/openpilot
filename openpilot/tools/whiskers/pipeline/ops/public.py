@@ -38,7 +38,7 @@ from openpilot.tools.whiskers.cloud import passkey
 from openpilot.tools.whiskers.cloud.account import FRESH, SESSION_LIFE, Account, Limiter
 from openpilot.tools.whiskers.cloud.store import Refused, now, write_json
 from openpilot.tools.whiskers.pipeline import hosts
-from openpilot.tools.whiskers.pipeline.ops import hardware, improvements, server
+from openpilot.tools.whiskers.pipeline.ops import guide_only, hardware, improvements, server
 from openpilot.tools.whiskers.pipeline.ops.sources import CHOSEN, read_json
 
 PORT, OUTSIDE = 8378, 8443  # 443 of this computer's name may already lead to something else that is private
@@ -442,7 +442,7 @@ def tailscale(*arguments: str) -> str:
 
 def funnel_on() -> None:
   """Only for this port. What else this computer's name leads to stays as it is, and stays private."""
-  tailscale("funnel", "--bg", "--yes", f"--https={OUTSIDE}", f"http://127.0.0.1:{PORT}")
+  tailscale("funnel", "--bg", "--yes", f"--https={OUTSIDE}", f"http://127.0.0.1:{guide_only.PORT}")
 
 
 def private_folder() -> Path:
