@@ -7,7 +7,12 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
-## Angle steering turns in on time (on home40-speed-1-clock), never driven, on by default
+## home41: five changes on home40-speed-1, never driven
+
+No panda change against home40-speed-1: clock limit 3.5 ms and no "Take Control" below 15 mph on straight road, the last meter of a stop, video after a disk stall, angle steering that turns in
+on time, and a lighter hand that ends it. All three changes of angle steering together, with the speed test: `test_spas_together.py`.
+
+## Angle steering turns in on time (home41), never driven, on by default
 
 No panda change. The driver of 00000054 pulled the car back to the right twice where a right bend becomes a left one, on a road without lane lines at 19 mph, while it was steered by angle.
 
@@ -17,7 +22,7 @@ No panda change. The driver of 00000054 pulled the car back to the right twice w
   70 m with motors of 80 to 125 degrees per second and faster: none more than 0.07 m wider or tighter than before.
 - The third place, by torque, is no worse than on earlier drives, and this doesn't change it.
 
-## The last meter of a stop without a jolt (home40-speed-1-clock-stop-end), never driven
+## The last meter of a stop without a jolt (home41), never driven
 
 No panda change. At the stop sign of 00000054 (3:24) the brakes gave too little at 3.5 mph, and the last meter made up for it with up to 2.5 m/s^2. Now what is missing is asked
 for at once, and the end has a limit: [docs/whiskerspilot/APPROACH.md](docs/whiskerspilot/APPROACH.md). Checked on recorded stops with a model of the car only.
