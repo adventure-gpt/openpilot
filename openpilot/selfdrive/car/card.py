@@ -365,6 +365,8 @@ class Car:
       self.is_metric = self.params.get_bool("IsMetric")
       self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
       self.box.poll(self.params)  # WhiskersPilot
+      if self.spas_usual is not None:  # WhiskersPilot: the speed test waits for the driver's yes
+        self.spas_usual.ask_driver(self.params)
       time.sleep(0.1)
 
   def card_thread(self):

@@ -73,6 +73,12 @@ class Zones:
     return rl.Rectangle(self.picture.x + 260, self.picture.y + self.picture.height - size - 260, size, size)
 
   @property
+  def speed_test(self) -> rl.Rectangle:
+    """The question before the speed test, shown while the car stands: below both columns and above a small alert."""
+    width = min(640, self.picture.width - 320)
+    return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + 650, width, 160)
+
+  @property
   def signal_pause(self) -> rl.Rectangle:
     """Below the stopped timer, in the middle, above where the small and middle alerts are."""
     width = min(760, self.picture.width * 0.56)
@@ -115,6 +121,7 @@ class Overlays:
     from openpilot.selfdrive.ui.whiskers.overlays.signal_pause import SignalPauseBadge
     from openpilot.selfdrive.ui.whiskers.overlays.slowing import SlowingReason
     from openpilot.selfdrive.ui.whiskers.overlays.speed_limit import SpeedLimitSign
+    from openpilot.selfdrive.ui.whiskers.overlays.speed_test import SpeedTestAsk
     from openpilot.selfdrive.ui.whiskers.overlays.steering_bar import SteeringBar
     from openpilot.selfdrive.ui.whiskers.overlays.stop_ahead import StopAheadSign
     from openpilot.selfdrive.ui.whiskers.overlays.stopped_timer import StoppedTimer
@@ -128,8 +135,15 @@ class Overlays:
     self.failed: list[str] = []
     self.signal_pause = SignalPauseBadge(view)
     self.overlays.append(self.signal_pause)
+    self.speed_test = SpeedTestAsk(view)
+    self.overlays.append(self.speed_test)
+
+  def tap(self, x: float, y: float) -> bool:
+    """Whether the tap was for one of them, and not for the screen behind"""
+    return self.speed_test.tap(x, y)
 
   def render(self, picture: rl.Rectangle) -> None:
+    self.speed_test.shown = None  # a tap counts only on what this frame shows
     if self._frame % SETTINGS_EVERY == 0:
       for overlay in self.overlays:
         overlay.on = {param: features.on(self._params, param) for param in overlay.PARAMS}

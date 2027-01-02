@@ -60,6 +60,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSpasResult", {PERSISTENT, JSON}},
     {"WhiskersSpasReturns", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSpasSpeedOne", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSpasSpeedAsks", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | CLEAR_ON_IGNITION_ON, BOOL}},  // the speed test has a trial to do
+    {"WhiskersSpasSpeedToday", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | CLEAR_ON_IGNITION_ON, BOOL}},  // the driver has said yes to it
     {"WhiskersSoftStart", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSpasOnTime", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSpasSteering", {PERSISTENT, BOOL, "1"}},

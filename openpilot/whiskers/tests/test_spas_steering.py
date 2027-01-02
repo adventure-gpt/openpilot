@@ -1846,6 +1846,7 @@ class TestSpeedOne(OpenpilotTestCase):
     car = CheckedCar(Eps(**eps), v=mph * MPH, clock=clock).on_a_straight_road()
     car.only_zero, car.gaps_help = only_zero, gaps_help
     car.spas.one = SpeedSteps(True, last)
+    car.spas.asked = True  # the driver has said yes
     car.panda.set_alternative_experience(car.spas.one.alternative_experience)
     return car
 
@@ -1860,6 +1861,37 @@ class TestSpeedOne(OpenpilotTestCase):
     car = self.car()
     car.spas.one.on = False
     assert not car.engage().run(60).sent and not car.false_speeds
+
+  def test_waits_for_the_drivers_yes(self):
+    """The setting stays on, and somebody else may drive. Without the tap: no 1, no trial, and angle steering as always"""
+    car = self.car()
+    car.spas.asked = False
+    car.engage().run(60)
+    assert not car.sent and not car.false_speeds and not car.spas.trial and car.spas.one.runs
+    car.cs.vEgo = 10.0
+    assert car.run(3).spas.state == "steer" and car.false_kph == 0 and not car.spas.trial
+    car = self.car()
+    car.spas.asked = False
+    params = Params()
+    car.engage().run(5)
+    car.spas.ask_driver(params)
+    assert params.get_bool("WhiskersSpasSpeedAsks") and not car.sent
+    params.put_bool("WhiskersSpasSpeedToday", True, block=True)
+    car.spas.ask_driver(params)
+    assert car.run(5).spas.trial and car.spas.state == "steer" and car.false_kph == 1
+
+  def test_nothing_to_ask(self):
+    params = Params()
+    car = self.car()
+    car.spas.one.on = False
+    car.spas.ask_driver(params)
+    assert not params.get_bool("WhiskersSpasSpeedAsks")
+    car = self.car()
+    car.spas.ask_driver(params)
+    assert params.get_bool("WhiskersSpasSpeedAsks")
+    car.spas.one.add("faults", 5.0)  # it has its answer: the question goes
+    car.spas.ask_driver(params)
+    assert not params.get_bool("WhiskersSpasSpeedAsks")
 
   def test_card_tells_panda(self):
     from openpilot.selfdrive.car.card import Car as Card

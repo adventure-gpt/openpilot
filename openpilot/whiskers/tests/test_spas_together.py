@@ -16,6 +16,7 @@ class Home41(CheckedCar):
     self.spas.waits = self.spas.light = True
     if trials:
       self.spas.one = SpeedSteps(True, {"steps": [{"every": 9}]})
+      self.spas.asked = True  # the driver has said yes
       self.panda.set_alternative_experience(self.spas.one.alternative_experience)
     real = self.spas.update
 
