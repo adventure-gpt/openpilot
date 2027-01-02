@@ -259,7 +259,7 @@ class RouteEngine:
 
   def ask_for_route(self, destination):
     assert self.last_position is not None
-    cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
+    cloudlog.warning(f"Calculating route to {destination}")  # WhiskersPilot: no position in the log
     if self.nav_destination not in (None, destination):
       self.clear_route()  # it leads somewhere else
     self.nav_destination = destination
