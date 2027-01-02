@@ -17,6 +17,11 @@ No panda change. The driver of 00000054 pulled the car back to the right twice w
   70 m with motors of 80 to 125 degrees per second and faster: none more than 0.07 m wider or tighter than before.
 - The third place, by torque, is no worse than on earlier drives, and this doesn't change it.
 
+## The last meter of a stop without a jolt (home40-speed-1-clock-stop-end), never driven
+
+No panda change. At the stop sign of 00000054 (3:24) the brakes gave too little at 3.5 mph, and the last meter made up for it with up to 2.5 m/s^2. Now what is missing is asked
+for at once, and the end has a limit: [docs/whiskerspilot/APPROACH.md](docs/whiskerspilot/APPROACH.md). Checked on recorded stops with a model of the car only.
+
 ## A test: 1 instead of 0 km/h for the power steering, and the real speed every 9th time (home40-speed-1), never driven, off by default
 
 **Panda change** (opendbc): its answers may say 1 km/h instead of 0, if openpilot's first one does, and only while the power steering steers by angle. With a flag of

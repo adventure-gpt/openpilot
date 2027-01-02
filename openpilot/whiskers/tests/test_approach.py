@@ -54,6 +54,8 @@ class Car:
   def __init__(self, v: float, settings: Settings | None = None):
     self.rule, self.v, self.a, self.x, self.t = Approach(settings or Settings(), DT_MDL), v, 0.0, 0.0, 0.0
     self.asked: list[float] = []
+    self.speeds: list[float] = []
+    self.weak = 0.0  # m/s^2 that the brakes give less at walking pace
 
   def step(self, w: World, planned: float) -> float:
     w = replace(w, a=self.a) if w.a == 0.0 else w
@@ -61,7 +63,10 @@ class Car:
     planned = planned if least is None else max(planned, least)
     out = self.rule.cap(w, planned)
     self.asked.append(out)
-    self.a += ((min(out, -0.3) if self.rule.hold else out) - self.a) * DT_MDL / 0.4
+    goal = min(out, -0.3) if self.rule.hold else out
+    if self.weak:
+      goal += min(self.weak, max(-goal, 0.0)) * float(np.interp(self.v, [0.1, 0.5, 2.0, 3.5], [0.0, 1.0, 1.0, 0.0]))
+    self.a += (goal - self.a) * DT_MDL / 0.4
     self.v = max(self.v + self.a * DT_MDL, 0.0)
     self.a = max(self.a, 0.0) if self.v == 0.0 else self.a
     self.x += self.v * DT_MDL
@@ -797,9 +802,11 @@ class TestStopSign(unittest.TestCase):
     assert now[0] < before[0] - 0.3 and now[0] > -1.6, (now, before)
     assert now[1] == before[1] < 0.0, "from more than 16 mph as before"
 
-  def roll_on(self, more: float, kind: str = "stopSign", line: float = 91.0, on: bool = True, crosses=None, **kwargs) -> Car:
-    """The model stops at 90 m, and the camera shows room for that much more. crosses: m before that place, from where on a car stands that many m ahead"""
+  def roll_on(self, more: float, kind: str = "stopSign", line: float = 91.0, on: bool = True, crosses=None, weak: float = 0.0, **kwargs) -> Car:
+    """The model stops at 90 m, and the camera shows room for that much more. crosses: m before that place, from where on a car stands that many m ahead.
+    weak: m/s^2 that the brakes give less at walking pace"""
     car = Car(9.0, Settings(line=on))
+    car.weak, car.speeds = weak, []
     while car.t < 40.0 and not (car.v == 0.0 and car.rule.hold):
       left = max(90.0 - car.x, 0.0)
       x, speeds = plan_to_stop(car.v, left) if left < 60.0 else (car.v * T, np.full(len(T), car.v))
@@ -807,6 +814,7 @@ class TestStopSign(unittest.TestCase):
       w = world(car.v, x=x, speeds=speeds, a_model=model, lines=(Line(line - car.x, kind, False),), reach=400.0, farther=lambda *_: more,
                 leads=((90.0 + crosses[1] - car.x, 0.0),) if crosses and left < crosses[0] else (), **kwargs)
       least = car.rule.wait(w)
+      car.speeds.append(car.v)
       car.step(w, model if least is None else max(model, least))
     assert car.v == 0.0 and car.rule.hold, "it has to stand, not creep"
     return car
@@ -851,6 +859,36 @@ class TestStopSign(unittest.TestCase):
     one, two, before = self.roll_on(1.0), self.roll_on(2.0), self.roll_on(0.0)
     assert one.x + 0.4 < two.x < 92.1, (one.x, two.x)
     assert min(two.asked) > min(before.asked) - 0.1, "not harder for it"
+
+  def test_weak_brakes_at_the_end_are_no_jolt(self):
+    """00000054 3:24: at 3.5 mph the brakes gave 0.2 of the 0.8 m/s^2 that were asked for. It was made up for in the last meter, with up to 2.5"""
+    def end(car: Car) -> list[float]:
+      return [-a for a, v in zip(car.asked, car.speeds, strict=True) if v < 1.8]
+    usual = self.roll_on(1.5)
+    for weak in (0.3, 0.5):
+      car = self.roll_on(1.5, weak=weak)
+      asked = end(car)
+      assert max(asked) < 1.7, (weak, max(asked))
+      assert max(b - a for a, b in zip(asked, asked[6:], strict=False)) < 0.5, "the request doesn't shoot up within 0.3 s"
+      assert abs(car.x - usual.x) < 0.9, (weak, usual.x, car.x)
+    none = {"ROLL_SHORT_SPEEDS": ((0.0, 1.0), (0.0, 0.0)), "ROLL_END": ((0.0, 3.0), (HARDEST, HARDEST))}
+    with mock.patch.multiple(approach, **none):
+      before = max(end(self.roll_on(1.5, weak=0.5)))
+    assert before > max(asked) + 0.2, ("what this is for", before, max(asked))
+
+  def test_what_the_brakes_give_less(self):
+    """Counted only if it goes on, not while they are still building up"""
+    def missing(asked: list[float], has: float) -> float:
+      rule = Approach(Settings(), DT_MDL)
+      for a in asked:
+        rule.last = a
+        rule._feel(world(1.5, a=-has))
+      return rule.roll_short
+    assert missing([0.8] * 30, 0.2) > 0.4
+    assert missing([0.8] * 30, 0.75) == 0.0
+    assert missing([0.0] * 20 + [1.5] * 7, 0.0) == 0.0, "the brakes need that long"
+    assert missing([2.5] * 60, 0.0) <= approach.SHORT_MOST
+    assert missing([0.3] * 30, 0.0) == 0.0
 
   def test_slow_and_still_far_from_the_sign(self):
     """0000000c 7:19: at 4 mph with 6 m to go and a car 39 m ahead, room for 1 m more made it stand 1.2 m earlier"""
