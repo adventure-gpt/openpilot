@@ -1,0 +1,281 @@
+# Low-speed scenes behind a car, with Closer at Low Speed off and on. For: suite <this file> --real-radar
+
+[[scenario]]
+name = "steady 10 s1 off"
+speed = "10mph"
+set_speed = "35mph"
+seconds = 28
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=14 speed=10mph"]
+
+[[scenario]]
+name = "steady 10 s1 on"
+speed = "10mph"
+set_speed = "35mph"
+seconds = 28
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=14 speed=10mph"]
+
+[[scenario]]
+name = "steady 10 s2 off"
+speed = "10mph"
+set_speed = "35mph"
+seconds = 28
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=14 speed=10mph"]
+
+[[scenario]]
+name = "steady 10 s2 on"
+speed = "10mph"
+set_speed = "35mph"
+seconds = 28
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=14 speed=10mph"]
+
+[[scenario]]
+name = "steady 15 s1 off"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 28
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=18 speed=15mph"]
+
+[[scenario]]
+name = "steady 15 s1 on"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 28
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=18 speed=15mph"]
+
+[[scenario]]
+name = "steady 15 s2 off"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 28
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=18 speed=15mph"]
+
+[[scenario]]
+name = "steady 15 s2 on"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 28
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=18 speed=15mph"]
+
+[[scenario]]
+name = "steady 20 s1 off"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 28
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=22 speed=20mph"]
+
+[[scenario]]
+name = "steady 20 s1 on"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 28
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=22 speed=20mph"]
+
+[[scenario]]
+name = "steady 20 s2 off"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 28
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=22 speed=20mph"]
+
+[[scenario]]
+name = "steady 20 s2 on"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 28
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=22 speed=20mph"]
+
+[[scenario]]
+name = "stops 15 at 1.5 s1 off"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 29
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=18 speed=15mph@0,15mph@16,0@20.5"]
+
+[[scenario]]
+name = "stops 15 at 1.5 s1 on"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 29
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=18 speed=15mph@0,15mph@16,0@20.5"]
+
+[[scenario]]
+name = "stops 15 at 1.5 s2 off"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 29
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=18 speed=15mph@0,15mph@16,0@20.5"]
+
+[[scenario]]
+name = "stops 15 at 1.5 s2 on"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 29
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=18 speed=15mph@0,15mph@16,0@20.5"]
+
+[[scenario]]
+name = "stops 20 at 1.5 s1 off"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 31
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=22 speed=20mph@0,20mph@16,0@22.0"]
+
+[[scenario]]
+name = "stops 20 at 1.5 s1 on"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 31
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=22 speed=20mph@0,20mph@16,0@22.0"]
+
+[[scenario]]
+name = "stops 20 at 1.5 s2 off"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 31
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=22 speed=20mph@0,20mph@16,0@22.0"]
+
+[[scenario]]
+name = "stops 20 at 1.5 s2 on"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 31
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=22 speed=20mph@0,20mph@16,0@22.0"]
+
+[[scenario]]
+name = "stops 20 at 6 s1 off"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 26
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=22 speed=20mph@0,20mph@16,0@17.5"]
+
+[[scenario]]
+name = "stops 20 at 6 s1 on"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 26
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=22 speed=20mph@0,20mph@16,0@17.5"]
+
+[[scenario]]
+name = "stops 20 at 6 s2 off"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 26
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=22 speed=20mph@0,20mph@16,0@17.5"]
+
+[[scenario]]
+name = "stops 20 at 6 s2 on"
+speed = "20mph"
+set_speed = "35mph"
+seconds = 26
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=22 speed=20mph@0,20mph@16,0@17.5"]
+
+[[scenario]]
+name = "stop and go s1 off"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 46
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=18 speed=15mph@0,15mph@10,0@14.5,0@18,20mph@24,20mph@32,0@38"]
+
+[[scenario]]
+name = "stop and go s1 on"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 46
+seed = 1
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=18 speed=15mph@0,15mph@10,0@14.5,0@18,20mph@24,20mph@32,0@38"]
+
+[[scenario]]
+name = "stop and go s2 off"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 46
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "0"}
+add = ["car ahead=18 speed=15mph@0,15mph@10,0@14.5,0@18,20mph@24,20mph@32,0@38"]
+
+[[scenario]]
+name = "stop and go s2 on"
+speed = "15mph"
+set_speed = "35mph"
+seconds = 46
+seed = 2
+disturb = 1
+settings = {WhiskersCloseFollow = "1"}
+add = ["car ahead=18 speed=15mph@0,15mph@10,0@14.5,0@18,20mph@24,20mph@32,0@38"]
