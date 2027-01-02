@@ -1,5 +1,6 @@
 """PMTiles v3 reader for the gzip-compressed Protomaps MVT basemap, over any byte-range source."""
 import gzip
+import json
 import os
 import struct
 from bisect import bisect_right
@@ -123,6 +124,10 @@ class PMTiles:
 
   def _read_directory(self, offset: int, length: int):
     return decode_directory(gzip.decompress(self.read(offset, length)))
+
+  def metadata(self) -> dict:
+    """What the map says about itself, among it when it was made."""
+    return json.loads(gzip.decompress(self.read(*struct.unpack_from('<2Q', self.read(0, HEADER_LENGTH), 24))))
 
   def locate(self, z: int, x: int, y: int) -> tuple[int, int] | None:
     """The byte range of a tile in the archive, or None when there is no such tile."""

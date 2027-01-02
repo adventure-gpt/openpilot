@@ -29,12 +29,15 @@ Answers on. Then Are You There? went off.
 ## Health page (Setup, on)
 
 `http://<the 3X>:8082/health`, linked from the navigation page; the same pairing code. It needs the phone page, so navigation and Settings on the
-phone have to be on. Twelve lines in green, amber or red. **Make a package for the agent** builds a zip: versions, the page's lines, settings,
+phone have to be on. Thirteen lines in green, amber or red. **Make a package for the agent** builds a zip: versions, the page's lines, settings,
 the last warnings and errors, and the records of the last five drives. It lists what is in it and what is left out. Keys, places, Wi-Fi names,
 network addresses, the VIN and the serial number are removed, and tests plant each of them to check. Messages of the parts that handle places
 (navigation, the screen, voice) are left out entirely; only where they happened stays. Look at the zip before you send it anywhere public.
 
 The radar line counts objects from the next recorded drive on.
+
+**Map** and **Limits and signs** say how old the map's data is, from the date written in each file. Amber after 180 days, red after 365: maps are
+made on the computer and copied over by hand, and nothing renews them.
 
 ## Copies of your settings (Setup, on)
 

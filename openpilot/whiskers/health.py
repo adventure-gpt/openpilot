@@ -290,13 +290,58 @@ def radar(params: Params) -> tuple[str, str]:
   return AMBER, "No drive has been recorded with a radar count yet."
 
 
+# Maps are made on the computer and copied over by hand (tools/whiskers/maps.py, map_details.py): nothing renews them. After half a year a
+# building season's changes can be missing, after a year a whole one is. The date is the one written in the file, never the file's: that is when
+# it was copied.
+MAP_AMBER_DAYS, MAP_RED_DAYS = 180, 365
+
+
+def dated(what: str, written: object) -> tuple[str, str]:
+  """A line about map data from the date that its file gives, as 2026-12-23 or a time that starts so."""
+  try:
+    day = datetime.date.fromisoformat(str(written)[:10])
+  except ValueError:
+    return AMBER, f"{what}: the file doesn't say how old it is."
+  days = max((datetime.datetime.now(datetime.UTC).date() - day).days, 0)
+  age = "today" if days == 0 else "1 day ago" if days == 1 else f"{days} days ago"
+  text = f"{what} {day:%B} {day.day}, {day.year}, {age}."
+  if days <= MAP_AMBER_DAYS:
+    return GREEN, text
+  return RED if days > MAP_RED_DAYS else AMBER, f"{text} Make a new one on your computer."
+
+
 def map_file(params: Params) -> tuple[str, str]:
+  from openpilot.selfdrive.navigation.pmtiles import LocalTiles, PMTiles
   from openpilot.selfdrive.navigation.tile_sources import local_archive
   path = local_archive(params)
   if path is None:
     return AMBER, "There is no offline map on the device."
-  days = (time.time() - path.stat().st_mtime) / 86400  # noqa: TID251
-  return AMBER if days > 180 else GREEN, f"The offline map is {days:.0f} days old."
+  archive = PMTiles(LocalTiles(path))
+  try:
+    about = archive.metadata()
+  finally:
+    archive.close()
+  if day := about.get("planetiler:osm:osmosisreplicationtime"):  # how new OpenStreetMap was that it was made of
+    return dated("The offline map's data is from", day)
+  return dated("The offline map was made", about.get("planetiler:buildtime"))
+
+
+def map_details(params: Params) -> tuple[str, str]:
+  """Speed limits and stop signs. With several files which one is used depends on the place, so the oldest counts."""
+  from openpilot.selfdrive.navigation import map_details as md
+  from openpilot.selfdrive.navigation.tile_sources import media_dir
+  if not features.on(params, "WhiskersMapInfo"):
+    return GREEN, "Road details from the map are turned off."
+  found = []
+  for path in md.files_in(media_dir()):
+    details = md.MapDetails(path)
+    try:
+      found.append(str(dict(details.db.execute("SELECT key, value FROM meta")).get("made", "")))
+    finally:
+      details.close()
+  if not found:
+    return AMBER, "There are no speed limits or stop signs from a map on the device."
+  return dated("The map's speed limits and stop signs were made", min(found))
 
 
 def model(params: Params) -> tuple[str, str]:
@@ -341,7 +386,7 @@ def lines(params: Params, sm) -> list[dict]:
     ("Version", lambda: version(params)), ("Storage", lambda: space(params)), ("Copies", lambda: copies(params)),
     ("Temperature", lambda: temperature(sm)), ("Memory", lambda: memory(sm)), ("Processor", lambda: processor(sm)),
     ("Errors", lambda: errors(params)), ("GPS", lambda: gps(params, sm)), ("Radar", lambda: radar(params)), ("Map", lambda: map_file(params)),
-    ("Driving model", lambda: model(params)), ("Processes", lambda: processes(sm)),
+    ("Limits and signs", lambda: map_details(params)), ("Driving model", lambda: model(params)), ("Processes", lambda: processes(sm)),
   )
   found = []
   for name, check in checks:
