@@ -99,7 +99,8 @@ WhiskersSpasSpeedOne (off by default) is a question to the power steering: does 
 or 19th time? speed_steps.py has the steps. An older Hyundai fork said 1, and steered by angle at up to 41 mph. So on straight road at 28 to 34 mph it is
 steered by angle for 12 s, with 1 km/h in panda's answers once it steers. It begins at 0 as always: nobody has seen it begin at more, but it went on for 15 s at
 a true 1 to 6 km/h (00000036). If it says no, that is its usual fault after 5.01 s, here where nothing has to be steered. After one fault it is never tried
-again. Nothing else uses 1 km/h or leaves answers out. The result is speedOne in WhiskersSpasResult. The clock has to be far from where the real speed is read
+again. The setting alone begins nothing: somebody else may drive the car, so every time it is switched on, the driver says yes on the screen first
+(selfdrive/ui/whiskers/overlays/speed_test.py). Nothing else uses 1 km/h or leaves answers out. The result is speedOne in WhiskersSpasResult. The clock has to be far from where the real speed is read
 anyway: on 0000004a there was no fault in 39 s at 29 mph, for most of them with the clock there. Why isn't known, so one time without a fault proves nothing.
 
 On time. openpilot asks for the curvature that the car needs in lateralDelay seconds: 0.4 here, because torque takes that long to turn the car (0.4 to 0.5 s in
@@ -132,6 +133,8 @@ from openpilot.whiskers.wobble import Wobble
 
 ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "WhiskersSpasResult"
 TORQUE_BEGINS, RETURNS, SPEED_ONE = "WhiskersSpasTorqueBegins", "WhiskersSpasReturns", "WhiskersSpasSpeedOne"
+# until the car is switched off: card says that there is a trial to do, and the screen that the driver has said yes to it
+SPEED_ASKS, SPEED_TODAY = "WhiskersSpasSpeedAsks", "WhiskersSpasSpeedToday"
 ON_TIME, LIGHT_TOUCH = "WhiskersSpasOnTime", "WhiskersSpasLightTouch"
 
 SPAS11, MDPS11, EMS_366, LKAS11, CLU11 = 0x390, 0x381, 0x366, 0x340, 0x4F1
@@ -311,6 +314,8 @@ class SpasSteering:
     self.trial_gaps = 0              # the real speeds of this trial that had no answer
     self.trial = False               # this time by angle, or the one that is about to begin, is one
     self.trials, self.trial_wait = 0, 0  # in this drive, and steps until the next one
+    self.asked = False               # the driver has said yes to trials, this time the car is on
+    self.asks: bool | None = None    # what the screen was last told: there is a trial to do
     self.waits = waits               # WhiskersSpasOnTime
     self.due: deque[float] = deque(maxlen=round(MOST_WAIT / DT_CTRL) + 1)  # degrees at the wheel, as openpilot asked for them, the last one now
     self.begins = torque_begins
@@ -594,11 +599,19 @@ class SpasSteering:
     path = [angle for t, angle in self.ahead if t <= seconds] if self.ahead_age <= MODEL_KEPT else []
     return len(path) > 0 and all(abs(self.VM.calc_curvature(math.radians(angle), CS.vEgo, 0.0)) * CS.vEgo ** 2 < accel for angle in path)
 
+  def ask_driver(self, params) -> None:
+    """For card's params thread: what the driver has tapped, and whether there is anything to ask"""
+    self.asked = params.get_bool(SPEED_TODAY)
+    asks = self.one.runs and self.trials < TRIALS and not self.off_why and not self.broken
+    if asks != self.asks:
+      self.asks = asks
+      params.put_bool(SPEED_ASKS, asks)
+
   def see_trial(self, CS) -> None:
     """Every step: whether the next time by angle is a trial with 1 km/h"""
     self.trial_wait = max(0, self.trial_wait - 1)
     if self.state == "off":
-      self.trial = self.one.runs and self.trials < TRIALS and \
+      self.trial = self.asked and self.one.runs and self.trials < TRIALS and \
                    not self.trial_wait and not self.only_slow and self.clock_clear and TRIAL_FROM < self.shown(CS) < TRIAL_BELOW and \
                    self.calm_for(AHEAD, STRAIGHT, CS) and not self.no_gaps(CS)
 

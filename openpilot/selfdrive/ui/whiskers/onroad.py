@@ -170,5 +170,5 @@ class WhiskersRoadView(AugmentedRoadView):
       self.hidden = True
     elif self._button_rect is not None and rl.check_collision_point_rec(point, self._button_rect):
       self.hidden = False
-    elif not only_woke:  # the first touch of a calm screen only brings the picture back
+    elif not only_woke and not self.overlays.tap(mouse_pos.x, mouse_pos.y):  # the first touch of a calm screen only brings the picture back
       super()._handle_mouse_press(mouse_pos)

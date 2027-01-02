@@ -701,6 +701,27 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     assert (np.abs(edge - np.array([gray.r, gray.g, gray.b])).max() <= 6) == paused, f"{name}: {edge}"
     params.remove("WhiskersSignalPause")
 
+  def check_speed_test(suffix: str):
+    """The question before the speed test, while the car stands, before and after the tap."""
+    from openpilot.system.ui.lib.application import MousePos
+    car_pm = messaging.PubMaster(["carState"])
+    for param in ("WhiskersSpasSpeedOne", "WhiskersSpasSpeedAsks"):
+      params.put_bool(param, True, block=True)
+    view = layout._layouts[MainState.ONROAD]
+
+    def stand() -> None:
+      msg = messaging.new_message("carState", valid=True)
+      msg.carState.standstill = True
+      car_pm.send("carState", msg)
+    for name, yes in (("onroad_speed_test", True), ("onroad_speed_test_on", False)):
+      shot(f"{name}{suffix}", 25, stand)  # the overlays look at the settings once a second
+      box = view.overlays.speed_test.shown
+      assert box is not None, f"{name}{suffix}: the question isn't there"
+      view._handle_mouse_press(MousePos(box.x + box.width / 2, box.y + box.height / 2))
+      assert params.get_bool("WhiskersSpasSpeedToday") == yes, f"{name}{suffix}: the tap didn't count"
+    for param in ("WhiskersSpasSpeedOne", "WhiskersSpasSpeedAsks", "WhiskersSpasSpeedToday"):
+      params.remove(param)
+
   def check_stop_ahead(suffix: str, kinds: tuple[str, ...] = ("stopSign", "signal"), metric: bool = False, warn: bool = False):
     """The next stop on the map at the right edge, and the warning for a stop sign with it."""
     road = messaging.PubMaster(["whiskersMapInfo", "carState"])
@@ -1079,6 +1100,7 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     check_road_notice(selfdrive, shot)
     check_stop_ahead("_navigation")
     check_listening()
+    check_speed_test("_navigation")
     destinations.clear_destination(params)
     ui_state.update_params()
     check_attention("")
@@ -1087,6 +1109,7 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     check_stop_ahead("_warning", ("stopSign",), warn=True)
     check_known_road()
     check_known_road("_metric", metric=True)
+    check_speed_test("")
     check_car_info(params, layout._layouts[MainState.ONROAD], shot, selfdrive)
     layout._sidebar.set_visible(True)
     ui_state.update_params()
