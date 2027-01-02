@@ -32,6 +32,13 @@ purpose, whoever is driving. A stop can end up to 1 m farther on if the brakes s
 the ends of stops. The parked lock test with the EPS box waits for the box. Updating and rolling back without touching the screen: [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 Install URL for a new device: `github.com/adventure-gpt/openpilot/raw/installer/w`.
 
+## TEST VERSION home43-panda: home43 and the two mends of the panda review, never driven
+
+Branch `whiskerspilot-home43-panda` on `whiskerspilot-home43`. **It flashes panda, in and back:** opendbc `19d2f86009` instead of `f41e9496`. Nothing else differs from home43.
+
+- After a relay malfunction panda blocks everything from openpilot, but its own 0 km/h to the power steering went on. Now that stops too.
+- SPAS11 with the bits of the power steering's test mode is refused. openpilot never sets them.
+
 ## TEST VERSION home43: home42 and a speed test that asks first, never driven
 
 Branch `whiskerspilot-home43` on `whiskerspilot-home42` (`f4cdb4e4c`). No panda change, no flash. Never merge it into `whiskerspilot`.
