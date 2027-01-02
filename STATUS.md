@@ -7,6 +7,16 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Angle steering gives way to a lighter hand (home41), never driven, on by default
+
+No panda change of its own. "Let Go at a Lighter Touch" (`WhiskersSpasLightTouch`): while it steers by angle, a mean of 100 on the torque sensor over 0.1 s is a hand, until now 150.
+
+- Only if no sample went further than 20 to the other side, and if neither the wheel nor the angle asked for has turned faster than 60 degrees per second in the last
+  0.2 s. Without the first, 0000004d would have let go once for nothing. Without the second, the parked tests from lock to lock four times.
+- It isn't asked while such a hand is on the wheel. Once the power steering has let go by itself, 150 counts as before, so its own failures are counted as they were.
+- While torque steers nothing has changed. Nor in panda, which lets go by itself at 200.
+- After a drive: does it pause without a hand? In `WhiskersSpasResult` each pause is a `cancel` with its `hand`.
+
 ## A test: 1 instead of 0 km/h for the power steering, and the real speed every 9th time (home40-speed-1), never driven, off by default
 
 **Panda change** (opendbc): its answers may say 1 km/h instead of 0, if openpilot's first one does, and only while the power steering steers by angle. With a flag of
