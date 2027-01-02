@@ -710,6 +710,8 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     view = layout._layouts[MainState.ONROAD]
 
     def stand() -> None:
+      calm = messaging.new_message("selfdriveState", valid=True)  # without news from it, the screen says that the system doesn't respond
+      selfdrive.send("selfdriveState", calm)
       msg = messaging.new_message("carState", valid=True)
       msg.carState.standstill = True
       car_pm.send("carState", msg)

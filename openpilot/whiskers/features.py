@@ -271,7 +271,8 @@ FEATURES: tuple[Feature, ...] = (
     default=True, next_drive=True),
   Feature("WhiskersSpasSpeedOne", Place.DRIVING, tr_noop("Test Angle Steering Above 25 mph"), tr_noop(
     "A test, not a feature. It only runs after you tap \"Speed test today?\" on the driving screen, which is shown while the car stands, and " +
-    "the tap counts until the car is switched off. Then on straight road at 28 to 34 mph WhiskersPilot steers by angle for 12 seconds, to find out whether the power " +
+    "the tap counts until the car is switched off. " +
+    "Then on straight road at 28 to 34 mph WhiskersPilot steers by angle for 12 seconds, to find out whether the power " +
     "steering allows that for longer than 5 seconds when it is told 1 instead of 0 km/h, and hears the real speed now and then. If it doesn't, " +
     "its warning light can flash once, and the usual steering goes on. Keep your hands on the wheel. It ends for good after one fault, or when " +
     "it has its answer. Needs Steer by Angle at Low Speed."), next_drive=True),
