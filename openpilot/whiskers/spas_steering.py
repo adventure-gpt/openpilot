@@ -96,6 +96,14 @@ a true 1 to 6 km/h (00000036). If it says no, that is its usual fault after 5.01
 again. Nothing else uses 1 km/h or leaves answers out. The result is speedOne in WhiskersSpasResult. The clock has to be far from where the real speed is read
 anyway: on 0000004a there was no fault in 39 s at 29 mph, for most of them with the clock there. Why isn't known, so one time without a fault proves nothing.
 
+On time. openpilot asks for the curvature that the car needs in lateralDelay seconds: 0.4 here, because torque takes that long to turn the car (0.4 to 0.5 s in
+56 recorded stretches). The wheel has an angle after 0.14 s. So until home40 the car turned in 0.27 s too early whenever it was steered by angle, 2.3 m at
+19 mph, and out of a bend as well. Without lane lines the driving model hardly corrects a car that is off to one side: with the real model on recorded video
+that grew to 2.5 m toward the inside of the next bend, and the driver of 00000054 pulled it back twice. With WhiskersSpasOnTime (on by default) the angle
+waits until it is due: on_time(). Torque takes over with what openpilot asks for now, as always.
+Telling the model the shorter delay instead helped only half as much: what it asks for hardly changes.
+It doesn't wait where the motor needs the time: a tight corner takes 200 degrees and more, and every later start made the car run wide there (home36).
+
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
 """
@@ -118,6 +126,7 @@ from openpilot.whiskers.wobble import Wobble
 
 ON, ONLY_TIGHT, RESULT = "WhiskersSpasSteering", "WhiskersSpasOnlyTight", "WhiskersSpasResult"
 TORQUE_BEGINS, RETURNS, SPEED_ONE = "WhiskersSpasTorqueBegins", "WhiskersSpasReturns", "WhiskersSpasSpeedOne"
+ON_TIME = "WhiskersSpasOnTime"
 
 SPAS11, MDPS11, EMS_366, LKAS11, CLU11 = 0x390, 0x381, 0x366, 0x340, 0x4F1
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
@@ -132,6 +141,10 @@ QUICK_RATE = 200.0                   # the same for slow corners, where a hand d
 MAX_QUICK_FAILED, AFTER_QUICK = 2, round(0.5 / DT_CTRL)
 QUICK_UNTIL, USUAL_FROM = 12 * CV.MPH_TO_MS, 15 * CV.MPH_TO_MS
 NOW, AHEAD = 0.2, 3.0                # s of the model's path: where the wheel is asked to be now, and how far it looks for the way back
+ANSWERS = 0.14                       # s from openpilot's curvature to the car's, by angle. Measured on 00000054, 39 s
+USUAL_DELAY, MOST_WAIT = 0.3, 0.3    # s: what openpilot asks ahead for while nobody says, and the longest wait
+WAITS_FROM, WAITS_ALL = 10 * CV.MPH_TO_MS, 13 * CV.MPH_TO_MS  # below it turns from a stop and into driveways
+GENTLE, TIGHT = 90.0, 130.0          # degrees at the wheel, now or in the next 3 s: all of the wait, and none
 BACK_SHARE = 0.9                     # of the rate, with which it expects the wheel to come back
 SLOWEST, MORE = 50.0, 1.1            # never believed to be slower, and so much faster than last seen is asked for
 SHOWN_RATE = 125.0                   # degrees per second that the wheel has followed on the car. Not known above that, so it is measured in every turn:
@@ -276,17 +289,20 @@ def create(CP, params):
   last = params.get(RESULT) or {}
   return SpasSteering(CP, lambda result: params.put(RESULT, result), bool(params.get(ONLY_TIGHT, return_default=True)),
                       bool(last.get("againWorks")), last.get("motorRate"), last.get("quickFailed") or 0, bool(params.get(TORQUE_BEGINS, return_default=True)),
-                      bool(params.get(RETURNS, return_default=True)), SpeedSteps(bool(params.get(SPEED_ONE, return_default=True)), last.get("speedOne")))
+                      bool(params.get(RETURNS, return_default=True)), SpeedSteps(bool(params.get(SPEED_ONE, return_default=True)), last.get("speedOne")),
+                      bool(params.get(ON_TIME, return_default=True)))
 
 
 class SpasSteering:
   def __init__(self, CP, save=lambda result: None, only_tight=False, again_works=False, motor=None, quick_failed=0, torque_begins=True,
-               returns=True, speeds: SpeedSteps | None = None):
+               returns=True, speeds: SpeedSteps | None = None, waits=False):
     self.save = save
     self.one = speeds or SpeedSteps()  # the trials with 1 km/h, kept between drives
     self.trial_gaps = 0              # the real speeds of this trial that had no answer
     self.trial = False               # this time by angle, or the one that is about to begin, is one
     self.trials, self.trial_wait = 0, 0  # in this drive, and steps until the next one
+    self.waits = waits               # WhiskersSpasOnTime
+    self.due: deque[float] = deque(maxlen=round(MOST_WAIT / DT_CTRL) + 1)  # degrees at the wheel, as openpilot asked for them, the last one now
     self.begins = torque_begins
     self.returns = returns
     self.torque_begins = 0           # of 384, with its side: what torque may begin with in this step
@@ -832,6 +848,20 @@ class SpasSteering:
     self.VM.update_params(max(vp.stiffnessFactor, 0.1), max(vp.steerRatio, 0.1))
     return math.degrees(self.VM.get_steer_from_curvature(-curvature, CS.vEgo, vp.roll)) + vp.angleOffsetDeg
 
+  def on_time(self, angle: float, CS, delay: float | None) -> float:
+    """angle: what openpilot asks for now, for in delay seconds. Returns the one that is due now. Where the motor couldn't get from there to
+    the later ones in time, it goes half of the missing way ahead: that keeps the largest error smallest. Always between the angles of the wait"""
+    self.due.append(angle)
+    if not self.waits:
+      return angle
+    wait = max(0.0, min(MOST_WAIT, (USUAL_DELAY if delay is None or not math.isfinite(delay) else delay) - ANSWERS))
+    path = [abs(a) for _, a in self.ahead] if self.ahead_age <= MODEL_KEPT else []
+    wait *= between(CS.vEgo, WAITS_FROM, WAITS_ALL, 0.0, 1.0) * between(max(abs(angle), abs(CS.steeringAngleDeg), *path), GENTLE, TIGHT, 1.0, 0.0)
+    asked = list(self.due)[-1 - round(wait / DT_CTRL):]
+    step = BACK_SHARE * min(self.rate(CS), self.motor or SHOWN_RATE) * DT_CTRL
+    least, most = max(a - step * i for i, a in enumerate(asked)), min(a + step * i for i, a in enumerate(asked))
+    return (least + most) / 2        # asked[0] is in both, so without a hurry it is that one
+
   def back_in_time(self, target: float, rate: float) -> float:
     """target, or less, so that the wheel can be back in the middle when the model's path is: only what the path itself takes back counts, as the model shows
     bends too wide. Never more than target, and never to the other side"""
@@ -922,11 +952,12 @@ class SpasSteering:
   def give_back(self, CS) -> None:
     CS.steeringTorque = self.sensor
 
-  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False, model=None, stop: float | None = None) -> list[CanData]:
+  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False, model=None, stop: float | None = None,
+             delay: float | None = None) -> list[CanData]:
     """See steer(). After any error in it: let go, and torque steers for the rest of the drive"""
     if not self.broken:
       try:
-        return self.steer(CS, CC, vp, can, torque_taken, paused, model, stop)
+        return self.steer(CS, CC, vp, can, torque_taken, paused, model, stop, delay)
       except Exception:
         cloudlog.exception("spas steering failed")
         self.warn = WARN if self.state == "steer" and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE else 0
@@ -941,10 +972,12 @@ class SpasSteering:
       self.state = "off"
     return [spas11(7, CS.steeringAngleDeg, self.alive)] if self.state == "cancel" and self.broken % 2 else []
 
-  def steer(self, CS, CC, vp, can, torque_taken: bool, paused: bool, model, stop: float | None = None) -> list[CanData]:
+  def steer(self, CS, CC, vp, can, torque_taken: bool, paused: bool, model, stop: float | None = None,
+            delay: float | None = None) -> list[CanData]:
     """Every 10 ms. CS: carState, CC: carControl, vp: vehicleParameters or None if it isn't valid, can: (address, data, bus) of this step,
     torque_taken: CF_Mdps_ToiActive, paused: only the steering is on, after braking. panda takes no angle then. model: modelV2 when there is a new one.
-    stop: m to where the car will stand, None if that is far or a turn is known, see last_meters.py. Returns what to send"""
+    stop: m to where the car will stand, None if that is far or a turn is known, see last_meters.py.
+    delay: lateralDelay, s ahead for which the curvature is asked for. Returns what to send"""
     self.frame += 1
     self.read(can)
     self.wait = max(0, self.wait - 1)
@@ -985,8 +1018,10 @@ class SpasSteering:
     target = wanted_angle = self.command
     if slow:
       self.gap = self.held = None    # the wheel is held where it is, and the path counts again from there
+    if slow or vp is None:
+      self.due.clear()
     if vp is not None and not slow:
-      wanted_angle = self.path(CS, CC.actuators.curvature, vp)
+      wanted_angle = self.on_time(self.path(CS, CC.actuators.curvature, vp), CS, delay)
       soon = max(CS.vEgoRaw + SOON * max(0.0, min(MAX_ACCEL, CS.aEgo)), 1.0)
       most = max(FAST_ANGLE, min(most_angle(soon), get_max_angle_vm(soon, self.VM_limits, LIMITS)))
       target = max(-most, min(most, self.back_in_time(wanted_angle, min(self.rate(CS), self.motor or SHOWN_RATE))))

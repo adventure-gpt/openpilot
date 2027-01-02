@@ -72,7 +72,7 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'whiskersMapInfo', 'vehicleParameters', 'modelV2',
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'whiskersMapInfo', 'vehicleParameters', 'modelV2', 'lateralDelay',
                                    *last_meters.SERVICES])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'whiskersCarState'])
 
@@ -305,7 +305,8 @@ class Car:
         vp, paused = self.sm['vehicleParameters'] if known else None, self.v_cruise_helper.brake_pause.paused
         straightens = self.straighten is not None and self.straighten.owns  # only in Park
         spas_sends = self.spas.update(CS, CC, vp, self.can_now, bool(self.CI.CS.steer_state), paused or straightens,
-                                      self.sm['modelV2'] if self.sm.updated['modelV2'] else None, self.last_meters.update(self.sm, CS))
+                                      self.sm['modelV2'] if self.sm.updated['modelV2'] else None, self.last_meters.update(self.sm, CS),
+                                      self.sm['lateralDelay'].lateralDelay if self.sm.seen['lateralDelay'] else None)
         self.spas.give_back(CS)  # the controller reads the same object
         if self.straighten is not None:
           spas_sends = [*spas_sends, *self.straighten.update(CS, CC, vp, self.can_now, self.spas.state != "off", paused)]
