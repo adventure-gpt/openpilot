@@ -31,10 +31,15 @@ PORT = 8377
 WEB = Path(__file__).resolve().parent / "web"
 CLOUD = WEB.parents[2] / "cloud" / "web" / "assets"  # the same look
 FILES = {"/": WEB / "index.html", "/ops.js": WEB / "ops.js", "/hardware.js": WEB / "hardware.js", "/ops.css": WEB / "ops.css",
+         "/eps-box": WEB / "eps-box.html",
          "/badge.webp": CLOUD / "badge.webp", "/inter.woff2": CLOUD / "inter.woff2",
          "/icon.png": WEB / "icon-192.png",
          "/manifest.webmanifest": WEB / "manifest.webmanifest",
          **{f"/icon-{n}.png": WEB / f"icon-{n}.png" for n in (180, 192, 512)}}  # fmt: skip
+# The EPS box wiring guide is a 3D page of its own with its script and style inline and one web font, so it gets a policy of its own.
+# It is the only page allowed to run its own script and style, and the only thing it may reach is that font.
+EPS_BOX_CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src data:; "
+               "font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")  # fmt: skip
 KINDS = {".webmanifest": "application/manifest+json",
          ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".woff2": "font/woff2"}
 HEADERS = {
@@ -379,7 +384,9 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
         body = file.read_bytes()
         if url.path == "/":
           body = body.replace(b"VERSION", web_version().encode())
-        return self.reply(HTTPStatus.OK, body, KINDS[file.suffix] + ("; charset=utf-8" if file.parent == WEB else ""))
+        # The guide is the one page whose script is its own; the rest of the page keeps the strict policy in HEADERS
+        more = {"Content-Security-Policy": EPS_BOX_CSP} if url.path == "/eps-box" else None
+        return self.reply(HTTPStatus.OK, body, KINDS[file.suffix] + ("; charset=utf-8" if file.parent == WEB else ""), more)
       if url.path == "/health":  # for keeper.py: that it answers at all, and that nothing in it is stuck
         ops.progress.begin()  # keeper.py asks all day, so that what is on the Improvements page is never old
         return self.reply(HTTPStatus.OK, json.dumps({"busy": round(max(k.busy() for k in ops.kept), 1)}).encode(), "application/json")

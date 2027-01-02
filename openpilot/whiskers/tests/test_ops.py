@@ -527,6 +527,22 @@ class TestServer(Files):
     for path in ("/server.py", "/../server.py", "/api/x", "/api/chat?id=claude:nothing-here", "/api/plan?name=../x"):
       self.assertEqual(self.ask(path)[0], 404, path)
 
+  def test_the_box_guide_is_its_own_page(self):
+    # a 3D app with its script and style inline and one web font: it alone gets the looser policy, and no network but the font
+    status, body, headers = self.ask("/eps-box")
+    self.assertEqual(status, 200)
+    self.assertIn(b"EPS box wiring guide", body)
+    csp = headers["Content-Security-Policy"]
+    self.assertIn("script-src 'unsafe-inline'", csp)
+    self.assertIn("style-src 'unsafe-inline' https://fonts.googleapis.com", csp)
+    self.assertIn("font-src https://fonts.gstatic.com", csp)
+    self.assertNotIn("connect-src", csp)
+    self.assertIn("frame-ancestors 'none'", csp)
+    # the rest of the page keeps the strict one
+    self.assertNotIn("unsafe-inline", self.ask("/")[2]["Content-Security-Policy"])
+    # the guide's own script calls i.VERSION: its text must arrive as written
+    self.assertIn(b"i.VERSION", body)
+
   def test_only_a_failure_of_the_newest_commit_is_an_alert(self):
     self.enterContext(mock.patch.multiple(server.progress, look=mock.Mock(return_value={}), tests=dict, device=dict, fetch=mock.Mock()))
     ops = server.Ops(self.sources)

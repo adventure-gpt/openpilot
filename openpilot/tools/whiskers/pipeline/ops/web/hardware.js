@@ -355,6 +355,11 @@ function gearCard() {  // on the Improvements page
   return el("a", {className: "gearcard", href: "#/hardware"}, el("span", {}, el("b", {}, "Engineering projects"), el("span", {}, "64 computers, sensors, cameras, steering, and what night, rain and snow do to them. Nothing is ordered.")), el("i", {"aria-hidden": "true"}));
 }
 
+// The EPS box wiring guide is a page of its own (a 3D app), so it opens as a plain link, not a tab of this one
+function boxCard() {
+  return el("a", {className: "gearcard", href: "/eps-box"}, el("span", {}, el("b", {}, "EPS box wiring guide"), el("span", {}, "Step by step: build and wire the steering's speed box. One action per screen, with the holes and the meter checks.")), el("i", {"aria-hidden": "true"}));
+}
+
 function gearTop() {
   const first = gear.parts[gear.next.part], cheap = sums(gear.sets[2][1]), full = sums(gear.sets[3][1]);
   const free = (title, some) => el("div", {}, el("h4", {}, title), ...some.map(([what, why_, id]) => el("button", {type: "button", className: "todo", onclick: () => showGear(id)}, el("b", {}, what), el("span", {}, why_))));
@@ -386,7 +391,7 @@ function gearList(words) {
     key ? GEAR_TOPICS[key] : "All", el("span", {className: "meta"}, String(key ? fits.filter((p) => p.topic === key).length : fits.length))))));
   if (words && items.length && items.length < 3) items.forEach((p) => opened.add(`hw-${p.id}`));
   const every = Object.values(gear.parts).flatMap((p) => p.lines).filter((l) => has(words, l.item, l.shop));
-  return [el("div", {className: "betters gears"}, el("h2", {}, "Engineering projects"), strip(), ...elsewhere(words), ...calm ? [...gearTop(), builder()] : [], el("section", {}, calm ? el("h3", {className: "how"}, "The projects", el("span", {className: "meta"}, String(items.length))) : "", chips,
+  return [el("div", {className: "betters gears"}, el("h2", {}, "Engineering projects"), strip(), ...elsewhere(words), ...calm ? [boxCard(), ...gearTop(), builder()] : [], el("section", {}, calm ? el("h3", {className: "how"}, "The projects", el("span", {className: "meta"}, String(items.length))) : "", chips,
     ...items.map((p) => project(p, words, most)), items.length ? "" : empty(words ? `No project fits "${words}".` : "None here.")),
   every.length && !gearTopic ? el("section", {}, folded("gear-parts", words ? "Parts that fit" : "Every part of every project", every.length, () => [el("p", {className: "meta"}, "Some are instead of others, so this has no total."), ...Object.entries(gear.parts).filter(([, p]) => p.lines.some((l) => has(words, l.item, l.shop))).map(([id, p]) => el("div", {className: "facts-of"}, el("h5", {}, p.title), bill([id], words)))])) : "",
   calm ? el("section", {}, folded("gear-docs", "The documents behind it", Object.keys(gear.sources).length, () => Object.keys(gear.sources).map((id) => el("p", {className: "doc"}, docLink(id), gear.newer.includes(id) ? el("span", {className: "meta"}, " changed since this page was written") : "")))) : "",

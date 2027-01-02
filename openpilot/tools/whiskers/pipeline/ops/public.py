@@ -58,6 +58,7 @@ LOOKS = {
   "/login": (WEB / "login.html", HTML), "/account": (WEB / "account.html", HTML), "/login.js": (CLOUD.parent / "login.js", SCRIPT),
   "/common.js": (CLOUD.parent / "common.js", SCRIPT), "/account.js": (WEB / "account.js", SCRIPT), "/ops.js": (WEB / "ops.js", SCRIPT),
   "/hardware.js": (WEB / "hardware.js", SCRIPT),
+  "/eps-box": (WEB / "eps-box.html", HTML),
   "/sw.js": (WEB / "sw.js", SCRIPT), "/ops.css": (WEB / "ops.css", "text/css; charset=utf-8"),
   "/manifest.webmanifest": (WEB / "manifest.webmanifest", "application/manifest+json"),
   "/badge.webp": (CLOUD / "badge.webp", "image/webp"), "/inter.woff2": (CLOUD / "inter.woff2", "font/woff2"),
@@ -89,7 +90,9 @@ class Looks:
     version, files = server.web_version(), {}
     for path, (file, kind) in wanted.items():
       body = file.read_bytes()
-      if kind == HTML or file.name == "sw.js":
+      if file.name == "eps-box.html":  # its script calls i.VERSION itself: leave the guide's own text alone
+        pass
+      elif kind == HTML or file.name == "sw.js":
         body = body.replace(b"VERSION", version.encode()).replace(b'content="computer"', b'content="phone"')
       files[path] = body, kind, {"Cache-Control": "max-age=86400"} if kind.startswith(("image/", "font/")) else {}
     self.files, self.version, self.stamp = files, version, stamp
@@ -324,6 +327,8 @@ class Handler(BaseHTTPRequestHandler):
 
   def page(self, path: str) -> None:
     body, kind, more = self.server.reader.looks.files[path]
+    if path == "/eps-box":
+      more = {**more, "Content-Security-Policy": server.EPS_BOX_CSP}
     self.reply(200, body, kind, more, packed=kind.startswith("text/"))
 
   def json(self, value, status: int = 200, packed: bool = True) -> None:

@@ -129,6 +129,10 @@ class TestPublic(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(body)
         self.assertNotIn(NAME.encode(), body)
+    guide = self.ask("/eps-box")
+    self.assertIn(b"EPS box wiring guide", guide[1])
+    self.assertIn(b"i.VERSION", guide[1])  # the guide's own script, not the page's version
+    self.assertIn("script-src 'unsafe-inline'", self.answer.headers["Content-Security-Policy"])
     self.assertIn(f"/ops.css?v={server.web_version()}".encode(), self.ask("/login")[1])
     self.assertIn(b"const VERSION", self.ask("/ops.js")[1])
     manifest = json.loads(self.ask("/manifest.webmanifest")[1])
