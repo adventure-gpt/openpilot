@@ -149,7 +149,8 @@ class Car:
     self.last_meters = last_meters.LastMeters(self.params.get_bool(last_meters.PARAM))  # WhiskersPilot
     self.torque_taken = False  # WhiskersPilot: since the last whiskersCarState
 
-    self.CP.alternativeExperience = self.spas.one.alternative_experience if self.spas is not None else 0  # WhiskersPilot: 0 but for a test, speed_steps.py
+    # WhiskersPilot: 0 but for a test, speed_steps.py. panda only gets it now, and the usual angle steering comes back after the parked test
+    self.CP.alternativeExperience = self.spas_usual.one.alternative_experience if self.spas_usual is not None else 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
     controller_available = self.CI.CC is not None and openpilot_enabled_toggle and not self.CP.dashcamOnly
     self.CP.passive = not controller_available or self.CP.dashcamOnly

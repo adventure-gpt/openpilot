@@ -14,9 +14,11 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
+from openpilot.whiskers.box_cmd import CARRIER, COMMAND, frames
 from openpilot.whiskers.spas_parked_test import GIVE_UP, HOLD_STEPS, PARKED, PARKED_HOLD, PARKED_RESULT, SAS11, STEPS, ParkedTest, create
-from openpilot.whiskers.spas_steering import MDPS11, SpasSteering
+from openpilot.whiskers.spas_steering import MDPS11, SPEED_ONE, SpasSteering
 from openpilot.whiskers.spas_sweep_test import SWEEP
+from openpilot.whiskers.speed_steps import FLAGS
 from openpilot.whiskers.tests.test_spas_steering import SONATA, params_of_car
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -254,7 +256,16 @@ class TestRealCard(OpenpilotTestCase):
     card = self.card()
     assert card.sweep is None and card.spas is card.parked is not None and type(card.spas_usual) is SpasSteering
 
+  def test_the_speed_test_on_the_same_drive(self):
+    """panda gets its flag when the car starts, and the usual angle steering is back after the parked test"""
+    Params().put_bool(SPEED_ONE, True, block=True)
+    for test, flag in ((None, FLAGS[9]), (SWEEP, 0), (PARKED, FLAGS[9])):
+      if test is not None:
+        Params().put_bool(test, True, block=True)
+      assert flag == self.card().CP.alternativeExperience, test
+
   def test_the_whole_run(self):
+    """With commands for the EPS speed box while it counts down and while the wheel turns"""
     Params().put_bool(PARKED, True, block=True)
     from openpilot.selfdrive.selfdrived.events import AlertStatus, Priority, sweep_test_alert
     card = self.card()
@@ -263,6 +274,7 @@ class TestRealCard(OpenpilotTestCase):
     pm, sent = messaging.PubMaster(['can', 'carControl']), messaging.sub_sock('sendcan', conflate=False)
     sm = messaging.SubMaster(['whiskersCarState', 'carState'])
     stat, wheel, angles, titles, torques, drive = 1, -6.0, [], [], set(), 0
+    commands, said = [(2, 3, 7), (1, 0, 8)], []
     for i in range(9000):
       out = [packer.make_can_msg("WHL_SPD11", 0, {f"WHL_SPD_{w}": 0.0 for w in ("FL", "FR", "RL", "RR")}),
              packer.make_can_msg("MDPS12", 0, {"CF_Mdps_ToiActive": 1, "CR_Mdps_StrColTq": 0, "CR_Mdps_OutTq": 0}),
@@ -278,6 +290,10 @@ class TestRealCard(OpenpilotTestCase):
       CS.canValid = True
       card.state_publish(CS, RD)
       card.controls_update(CS, card.sm['carControl'])
+      if (i == 200 and len(commands) == 2) or (card.parked is not None and card.parked.step == STEPS[3] and len(commands) == 1):
+        op, value, ticket = commands.pop(0)
+        Params().put(COMMAND, {"op": op, "value": value, "ticket": ticket, "at": time.monotonic()}, block=True)
+      card.box.poll(card.params)
       if card.parked is not None:
         assert card.straighten is not None and card.straighten.frame == 0  # not beside the test, in Park
       if i == 100:
@@ -291,6 +307,8 @@ class TestRealCard(OpenpilotTestCase):
       for m in (m for e in messaging.drain_sock(sent) for m in e.sendcan):
         if m.address == 0x340:
           torques.add((m.dat[3] >> 3 & 1, (int.from_bytes(m.dat[:4], "little") >> 16) & 0x7FF))
+        elif m.address == CARRIER:
+          said.append(m.dat)
         elif m.address == 0x390:
           state = m.dat[0] & 0xF
           stat = {0: 2, 3: 3, 4: 4, 5: 5, 7: 7}[state]
@@ -305,5 +323,6 @@ class TestRealCard(OpenpilotTestCase):
     assert drive and card.parked is None and type(card.spas) is SpasSteering and card.spas is card.spas_usual  # usual angle steering, without a restart
     asked = [a for _, a in angles]
     assert (min(asked), max(asked)) == (-420.0, 420.0) and abs(wheel) < 1 and angles[-1][0] == 7
+    assert [d for d in said if d != b"\x01\x00"] == [*frames(2, 3, 7), *frames(1, 0, 8)]
     assert torques == {(0, 1024)}                              # never torque beside it
     assert titles[-1] == "Parked Lock Test Done" and "Parked Lock Test: RIGHT 420°" in titles and not Params().get_bool(PARKED)

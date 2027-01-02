@@ -187,7 +187,8 @@ class SweepTest(SpasSteering):
     """The torque sensor as it is: steer() takes the mean over a swing of the wheel by itself"""
     self.sensor = CS.steeringTorque
 
-  def steer(self, CS, CC, vp, can, torque_taken: bool, paused: bool, model, stop: float | None = None) -> list[CanData]:
+  def steer(self, CS, CC, vp, can, torque_taken: bool, paused: bool, model, stop: float | None = None,
+            delay: float | None = None) -> list[CanData]:
     self.frame += 1
     self.wheel.append(CS.steeringAngleDeg)  # machine() reads it when the power steering lets go
     self.read(can)

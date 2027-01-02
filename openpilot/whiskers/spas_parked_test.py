@@ -130,7 +130,8 @@ class ParkedTest:
   def tell_torque(self, controller) -> None:
     pass                             # torque is as always
 
-  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False, model=None, stop: float | None = None) -> list[CanData]:
+  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False, model=None, stop: float | None = None,
+             delay: float | None = None) -> list[CanData]:
     """Every 10 ms. CS: carState, can: (address, data, bus) of this step. Returns what to send"""
     self.frame += 1
     if self.ended is None:

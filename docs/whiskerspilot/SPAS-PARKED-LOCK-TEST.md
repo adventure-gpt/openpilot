@@ -1,7 +1,8 @@
 # SPAS Parked Lock Test (TEST VERSION ONLY, never merge)
 
 The parked car turns its steering wheel by itself: left to 420 degrees, back to 0, right to 420 degrees, back to 0. About 45 seconds. Started in Settings, no SSH.
-Branch `whiskerspilot-spas-parked-home40`: home40 (`7dc568ab18`) and this test, so nothing of home40 is lost. panda and opendbc are home40's. The steps,
+Branch `whiskerspilot-home41-box`: home41 (`0d4969a1cf`), this test and the commands for the EPS speed box ([BOX-COMMANDS.md](BOX-COMMANDS.md)). panda and
+opendbc are home41's. The steps,
 speeds and handshake are those of the test that went from lock to lock on 2026-12-31. From Settings it ran three times in the car on 2026-12-31, on the older
 branch `whiskerspilot-spas-parked-settings` (`98ed931fa`). This rebased version and the 10° hold have not been tried in a car.
 

@@ -70,6 +70,12 @@ From 00000051, the first drive with home36: 3 faults at 26 to 30 mph ended it fo
   speed_clock.py measures that, and it isn't asked then: 18 of 22 recorded tries in that time let go within a second, 2 of 32 others. That can only be avoided, not mended, in software.
 - Retries after 0.5 s, and never more than 8 s apart. One fault above 25 mph only ends it above that.
 
+## TEST VERSION whiskerspilot-home41-box: the parked lock test on home41, never in a car
+
+home41, the commands for the EPS speed box below, and [the parked lock test](docs/whiskerspilot/SPAS-PARKED-LOCK-TEST.md) with its 10° hold. No panda change. Never merge it into
+`whiskerspilot`. Git merged them without a conflict, but card would have crashed with the parked test on, and the rolling test would have ended itself: home41's card gives angle
+steering `lateralDelay` and reads the speed test's flag from it. Both mended, and the tests with the real card cover it.
+
 ## Commands for the EPS speed box (on home40), never tried on a box
 
 In Park, over SSH, without a laptop on the box: `openpilot/whiskers/box_cmd.py status | level 3 | sim box 45`. No panda change and no message more on the bus.
