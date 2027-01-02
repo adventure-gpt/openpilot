@@ -56,6 +56,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersFinishTurn",  # gives the steering back after the driver's own beginning, instead of a second after the signal
                "WhiskersSpasSteering",  # his choice, 2026-12-31: on in the regular build. Its switch is new, not the steering
                "WhiskersSpasReturns",  # the same: Bryan asked for it
+               "WhiskersSoftStart",  # mends the wheel's swing after the driver's own turn on 00000054
                "WhiskersSpasOnTime",  # mends angle steering's timing, the biggest thing the driver of 00000054 corrected
                "WhiskersSpasHoldAtStop",  # 2027-01-01, new features are on
                "WhiskersSpasStraighten",  # his choice, 2026-12-31. Only in Park

@@ -260,6 +260,10 @@ FEATURES: tuple[Feature, ...] = (
     "holds, it stays off for the rest of the drive. Without this setting it stays off after the second time it lets go. " +
     "The driving screen says when it isn't steering by angle, and why: then steer tight turns yourself. Needs Steer by Angle at Low Speed."),
     default=True, next_drive=True),
+  Feature("WhiskersSoftStart", Place.DRIVING, tr_noop("No Swing After Your Turns"), tr_noop(
+    "When you have steered a turn yourself and let go of the wheel on straight road, WhiskersPilot brings the car back to its place more gently for about " +
+    "3 seconds. Without this setting the wheel could swing far to one side and back. Bends and turns are steered as before."),
+    default=True, next_drive=True),
   Feature("WhiskersSpasOnTime", Place.DRIVING, tr_noop("Angle Steering Turns in on Time"), tr_noop(
     "The wheel follows an angle a quarter of a second sooner than the usual steering turns the car. Without this setting, angle steering turns into bends " +
     "and out of them too early, about 7 feet at 19 mph, most noticeably from a right bend to a left one on roads without lane lines. Tight corners and " +

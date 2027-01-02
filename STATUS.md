@@ -12,6 +12,11 @@ Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rol
 No panda change against home40-speed-1: clock limit 3.5 ms and no "Take Control" below 15 mph on straight road, the last meter of a stop, video after a disk stall, angle steering that turns in
 on time, and a lighter hand that ends it. All three changes of angle steering together, with the speed test: `test_spas_together.py`.
 
+## No swing of the wheel after the driver's own turn (home41-swing), never driven, on by default
+
+No panda change. After a right turn by hand on 00000054 (213 s, 12 mph, straight road) the wheel went 43 degrees left and 22 right by itself: the model had asked for five times the curve that its path
+needed. For about 3 s after such a turn it may ask for what the path needs or 0.4 m/s^2. Simulated: 28 and 13 degrees instead of 49 and 29. [docs/whiskerspilot/SOFT-START.md](docs/whiskerspilot/SOFT-START.md).
+
 ## Angle steering turns in on time (home41), never driven, on by default
 
 No panda change. The driver of 00000054 pulled the car back to the right twice where a right bend becomes a left one, on a road without lane lines at 19 mph, while it was steered by angle.
