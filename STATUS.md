@@ -1,24 +1,24 @@
 # WhiskersPilot status
 
-Last updated: 2027-01-02, about 04:15 ET.
+Last updated: 2027-01-02, about 07:02 ET.
 
 ## Where things stand
 
 | | |
 |---|---|
-| **In the car now** | `whiskerspilot-home42` `f4cdb4e4c`, a **test version, never driven** (installed 2027-01-02, 04:01 ET). home41-box + No Swing After Your Turns + no crawl at the end of a stop. The car is parked and off, automatic updates are held |
+| **In the car now** | `whiskerspilot-home43` `155502ec7`, a **test version, never driven** (installed 2027-01-02, 05:48 ET). home42 + the speed test now asks first (one tap "Speed test today?" per drive; no tap = no trial) + the WhiskersSim guard + docs + no position in the route log. The car is parked and off, automatic updates are held |
 | **Last build driven** | home40 `7dc568ab18` (drive `00000054`, 2027-01-01, 14 minutes). The branch `whiskerspilot` is this build, so a reinstall gives it |
-| **Panda** | opendbc `f41e9496`, panda `2ac5253dd`. home40-speed-1, home41, home41-box and home42 all have these: no flash between them |
-| **Settings in the car** | Speed test on (`WhiskersSpasSpeedOne`), turn in on time, lighter hand and soft start on, parked lock test and 10° hold off, auto set speed off, Keep Steering After Braking off |
-| **Way back** | home40 `7dc568ab18`, the last one driven: **it flashes panda** with the older firmware (opendbc `936485536b`). Without a flash, but never driven: home41-box `d36512c183`, home41 `0d4969a1cf`, home40-speed-1 `355a9baac0` |
+| **Panda** | opendbc `f41e9496`, panda `2ac5253dd`. home40-speed-1, home41, home41-box, home42 and home43 all have these: no flash between them. `home43-panda` `e28a5fcad1` (opendbc `19d2f86009`) is ready and **flashes** panda in and back |
+| **Settings in the car** | Speed test on (`WhiskersSpasSpeedOne`), no tap yet (`WhiskersSpasSpeedToday` empty), turn in on time, lighter hand and soft start on, parked lock test and 10° hold off, auto set speed off, Keep Steering After Braking off |
+| **Way back** | home40 `7dc568ab18`, the last one driven: **it flashes panda** with the older firmware (opendbc `936485536b`). Without a flash, but never driven: home42 `f4cdb4e4c`, home41-box `d36512c183`, home41 `0d4969a1cf`, home40-speed-1 `355a9baac0` |
 
-The 3X made its first drives in the Sonata on 2026-12-28. **What is new in home41 and home42 has only been tested off the car** (unit tests, panda's safety tests, replays, simulator). In the sections below,
+The 3X made its first drives in the Sonata on 2026-12-28. **What is new in home41, home42 and home43 has only been tested off the car** (unit tests, panda's safety tests, replays, simulator). In the sections below,
 "never driven" and "not in a car" say what was true when each was written; home34, home36 and home40 have been on the road since (drives `4f`, `51`, `54`).
 
-**home42 and home41, what it costs** (seven changes are new to the road at once): the speed test steers by angle above 25 mph on straight road for 12 s and will likely cause one short steering fault on
-purpose, whoever is driving. A stop can end up to 1 m farther on if the brakes stay weak. Gentle bends by angle begin 0.26 s later. A hand resting on the wheel can pause angle steering.
+**home43, home42 and home41, what it costs** (seven changes are new to the road at once): the speed test steers by angle above 25 mph on straight road for 12 s and will likely cause one short steering fault on
+purpose — but only after the tap "Speed test today?" on the driving screen while standing; without the tap nothing is tested. A stop can end up to 1 m farther on if the brakes stay weak. Gentle bends by angle begin 0.26 s later. A hand resting on the wheel can pause angle steering.
 
-**Known open, not new with home42**
+**Known open, not new with home43**
 
 - It does not protect from a standing car or a person: the simulator still hits a car standing at 55 mph and a crossing person (WhiskersSim: 21 of 29 scenes pass, 8 fail, the same 8 as before).
   The factory's emergency braking is off with openpilot longitudinal.
