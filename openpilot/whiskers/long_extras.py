@@ -73,7 +73,7 @@ class LongExtras:
       plan = sm['longitudinalPlan']
       return self.smooth.update(CS.vEgo, wanted, plan.aTarget, plan.fcw, close,
                                 self.modes.pulling_off(sm['selfdriveState'].personality).jerk, stopping,
-                                lead.present and lead.vLead > LEAD_GOES, pitch)
+                                lead.present and lead.vLead > LEAD_GOES, pitch, CS.aEgo)
     except Exception:
       cloudlog.exception("smooth stops failed, and are off for this drive")
       self.smooth = None

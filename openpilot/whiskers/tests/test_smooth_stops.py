@@ -125,14 +125,14 @@ def measured(limo_end: bool, plan: float, slope: float = 0.0, idle: float = 0.0)
   """The same with the brakes as fitted to 17 stops of 2026-12-29 to 31: 0.15 s of delay and a lag of 0.35 s, from 4 m/s on. The hardest braking felt below
   1 mph, that when it comes to rest, how far it goes, and how long it rolls at under 1 mph. limo_end: before the letting off looked ahead.
   idle: m/s^2, the engine's push at walking pace, in place of the braking being weaker there. In 23 stops it was 0 to 0.5"""
-  old = {"BRAKES_LATE": 0.0, "MOST_EXTRA": 0.25, "BACK": 3.0}
+  old = {"BRAKES_LATE": 0.0, "MOST_EXTRA": 0.25, "BACK": 3.0, "CARRY": ((0.0, 1.0), (0.0, 0.0))}
   with mock.patch.multiple(smooth_stops, **old) if limo_end else contextlib.nullcontext():
     smooth, v, seen, braking, x, told, hardest, rolls = SmoothStops(limo=True), 4.0, 4.0, plan, 0.0, 0.0, 0.0, 0.0
     late = [plan] * 16
     for _ in range(3000):
       seen += (v - seen) * 0.1
       stopping = v < 0.3
-      late.append(-smooth.update(seen, -plan, -plan, False, False, stopping=stopping))
+      late.append(-smooth.update(seen, -plan, -plan, False, False, stopping=stopping, a_ego=-braking))
       told = told + DT_CTRL if stopping and not smooth.rolls_in else 0.0
       comes = late[-16] - float(np.interp(v, [0.3, 0.6], [idle, 0.3 * idle])) if idle else late[-16] * float(np.interp(v, [0.0, 0.3, 1.0], [0.5, 0.5, 1.0]))
       goal = comes + 0.6 * float(np.clip((told - 0.05) / 0.2, 0.0, 1.0)) - slope
@@ -145,15 +145,68 @@ def measured(limo_end: bool, plan: float, slope: float = 0.0, idle: float = 0.0)
   raise AssertionError("it never stops")
 
 
+LETS_GO = ((0.3, 0.4, 0.5, 0.6, 0.8, 1.3, 1.6, 2.0), (1.0, 0.8, 0.67, 0.5, 0.33, 0.33, 0.25, 0.3))  # s since 0.5 m/s, share of the braking that is left
+
+
+def lets_go(plan: float, offset: float = 0.0, carry: bool = True) -> tuple[float, float, float, float]:
+  """From 2 m/s on with brakes that let go by themselves, as in 13 of 15 stops of 2026-12-31 to 2027-01-01, whatever was asked for and whatever the slope.
+  offset: m/s^2 that the car slows more than asked. What it slows with at 0.5 m/s and at 0.16, the seconds from 0.5 to the limo stop's 0.07, and the meters"""
+  with contextlib.nullcontext() if carry else mock.patch.object(smooth_stops, "CARRY", ((0.0, 1.0), (0.0, 0.0))):
+    smooth, v, lag, x, slow = SmoothStops(limo=True), 2.0, plan, 0.0, 0.0
+    late, at = [plan] * 16, {}
+    for _ in range(1500):
+      braking = (lag + offset) * float(np.interp(slow, *LETS_GO))
+      late.append(-smooth.update(v, -plan, -plan, False, False, stopping=v < 0.28, a_ego=-braking))
+      lag += (late[-16] - lag) * DT_CTRL / 0.35
+      v, x, slow = v - braking * DT_CTRL, x + v * DT_CTRL, slow + DT_CTRL * (v < 0.5)
+      for mark in (0.5, 0.16):
+        if v < mark:
+          at.setdefault(mark, braking)
+      if v < smooth_stops.STANDS:
+        return at[0.5], at[0.16], slow, x
+  raise AssertionError("it never stops")
+
+
+class TestArrives(unittest.TestCase):
+  """00000054 4:24, a red light: it came to 1 mph with 0.5 m/s^2, the brakes let go, and it crawled for 2 s"""
+  def test_fast_enough_not_to_crawl(self):
+    for plan in (0.8, 1.0, 1.3, 1.6):
+      (before, rested, crawled, x_before), (arrives, rest, rolls, x) = lets_go(plan, carry=False), lets_go(plan)
+      print(f"plan {plan}: at 0.5 m/s {before:.2f} -> {arrives:.2f}, {crawled:.1f} -> {rolls:.1f} s from there, {x - x_before:+.2f} m, then {rest:.2f}")
+      self.assertGreater(arrives, 0.7)
+      self.assertLess(arrives, 0.95)
+      self.assertLess(rolls, 1.0)
+      self.assertLess(rest, max(0.65, rested + 0.01), "the driver's own foot: 0.67")
+      self.assertLess(-0.5, x - x_before)
+      self.assertLess(x, x_before + 0.01)
+    self.assertGreater(lets_go(0.8, carry=False)[2], 1.3, "what this is for")
+
+  def test_not_harder_where_the_car_slows_enough(self):
+    """In some stops it slows with up to 0.5 more than asked, and then more would be the jolt"""
+    for offset in (0.3, 0.5):
+      for plan in (1.0, 1.3, 1.6):
+        before, after = lets_go(plan, offset, carry=False), lets_go(plan, offset)
+        self.assertLess(after[0], max(before[0] + 0.1, 1.05), (offset, plan))
+        self.assertLess(after[1], max(before[1] + 0.1, 0.7), (offset, plan))
+
+  def test_never_more_than_the_plan_and_only_with_the_limo_stop(self):
+    for limo, plan, asked in ((True, 0.5, 0.5), (True, 1.2, 0.8), (False, 1.2, 0.55)):
+      s = SmoothStops(limo=limo)
+      run(s, 2.5, -plan, 50)
+      for _ in range(40):
+        out = s.update(0.7, -plan, -plan, False, False, a_ego=-0.5)
+      self.assertAlmostEqual(-out, asked, delta=0.06, msg=f"{limo} {plan}")
+
+
 class TestLateBrakes(unittest.TestCase):
   def test_softer_at_the_end_of_ordinary_stops(self):
     """0000003d 6:24: 1.0 asked for at 1 m/s, and the car still slowed down with 1.1 at walking pace"""
     for plan in (0.6, 1.0, 1.3, 1.6, 1.9):
       (before, rest_before, x_before, _), (after, rest, x, _) = measured(True, plan), measured(False, plan)
       print(f"plan {plan}: below 1 mph {before:.2f} -> {after:.2f}, at rest {rest_before:.2f} -> {rest:.2f} m/s^2, {x - x_before:+.2f} m")
-      self.assertLess(after, before)
+      self.assertLessEqual(after, before + 0.01, "0.6 goes through as it is")
       if plan >= 1.0:
-        self.assertLess(after, 0.8 * before)
+        self.assertLess(after, 0.9 * before)  # 0.8 without CARRY
       self.assertLess(rest, rest_before + 0.05)
       self.assertLess(x - x_before, 0.2)
 
@@ -201,7 +254,7 @@ class TestLimoStop(unittest.TestCase):
     after, x, told_at = last_meters(True)
     print(f"braking felt at the end {before:.2f} -> {after:.2f} m/s^2, {x - x_before:.2f} m further")
     self.assertGreater(before, 0.75)
-    self.assertLess(after, 0.3)
+    self.assertLess(after, 0.35)  # 0.29 without CARRY: this model of the brakes, older than LETS_GO, arrives a little faster with it
     self.assertLess(told_at, 0.1)
     self.assertLess(x - x_before, 0.3)
 
@@ -386,7 +439,7 @@ class TestController(OpenpilotTestCase):
     Params().put_bool("WhiskersSmoothStops", True, block=True)
     extras = LongExtras(sonata(), Params())
     self.assertEqual(extras.services, ["radarState"])
-    CS = car.CarState(vEgo=0.4)
+    CS = car.CarState(vEgo=0.3, aEgo=-0.8)
     self.assertGreater(extras.accel(self.sm(), CS, -0.8, True), -0.8)
     self.assertEqual(extras.accel(self.sm(d=3.0), CS, -0.8, True), -0.8)
     self.assertEqual(extras.accel(self.sm(), CS, -0.8, False), -0.8)

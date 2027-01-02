@@ -825,7 +825,7 @@ class TestStopSign(unittest.TestCase):
       for line in (84.0, 91.0, 97.0):
         after = self.roll_on(more, line=line)
         assert self.roll_on(0.0, line=line).x - 0.1 < after.x < 90.0 + more + 0.1, (more, line, before.x, after.x)
-        assert line < 90.0 or after.x > self.roll_on(0.0, line=line).x + 1.0, "this model stops 1.4 m short of its own place otherwise"
+        assert line < 90.0 or after.x > self.roll_on(0.0, line=line).x + 0.7, "this model stops 1.4 m short of its own place otherwise"
         assert min(after.asked) > min(before.asked) - 0.1, "not harder for it"
 
   def test_as_before_without_room_or_setting(self):
@@ -889,6 +889,19 @@ class TestStopSign(unittest.TestCase):
     assert missing([0.0] * 20 + [1.5] * 7, 0.0) == 0.0, "the brakes need that long"
     assert missing([2.5] * 60, 0.0) <= approach.SHORT_MOST
     assert missing([0.3] * 30, 0.0) == 0.0
+
+  def test_arrives_with_enough_not_to_crawl(self):
+    """00000054 4:24: 0.45 to 0.5 asked for from 1.5 mph on, and then the brakes let go by themselves, see CARRY in smooth_stops.py"""
+    def end(car: Car) -> list[float]:
+      return [-a for a, v in zip(car.asked, car.speeds, strict=True) if 0.3 < v < 0.9]
+    for more in (1.0, 1.5, 2.5):
+      car = self.roll_on(more)
+      with mock.patch.object(approach, "ROLL_IN_SHORT", -99.0):
+        before = self.roll_on(more)
+      print(f"{more} m of room: {min(end(before)):.2f} -> {min(end(car)):.2f} m/s^2 at the least, {car.x - before.x:+.2f} m")
+      assert min(end(car)) >= approach.LAST_METERS - 0.01, (more, min(end(car)))
+      assert max(end(car)) < 1.2, "and no jolt"
+      assert -0.45 < car.x - before.x < 0.05, (more, before.x, car.x)
 
   def test_slow_and_still_far_from_the_sign(self):
     """0000000c 7:19: at 4 mph with 6 m to go and a car 39 m ahead, room for 1 m more made it stand 1.2 m earlier"""

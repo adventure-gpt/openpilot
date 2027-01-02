@@ -27,6 +27,11 @@ No panda change. The driver of 00000054 pulled the car back to the right twice w
   70 m with motors of 80 to 125 degrees per second and faster: none more than 0.07 m wider or tighter than before.
 - The third place, by torque, is no worse than on earlier drives, and this doesn't change it.
 
+## No crawl at the end of a stop (whiskerspilot-home41-creep), never driven
+
+No panda change. At the red light of 00000054 (4:24) the car crept for 2 s below 0.8 mph. The brakes let go by themselves below 1 mph, so now it arrives there with 0.8 m/s^2
+instead of 0.45 and stands before that matters: [docs/whiskerspilot/SMOOTH-STOPS.md](docs/whiskerspilot/SMOOTH-STOPS.md). Checked on recorded stops with a model of the car only.
+
 ## The last meter of a stop without a jolt (home41), never driven
 
 No panda change. At the stop sign of 00000054 (3:24) the brakes gave too little at 3.5 mph, and the last meter made up for it with up to 2.5 m/s^2. Now what is missing is asked
