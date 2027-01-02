@@ -78,7 +78,9 @@ class TestVideoAfterStall(OpenpilotTestCase):
 
   def caught_up(self) -> None:
     for service in self.pm.sock:
-      assert self.pm.wait_for_readers_to_update(service, timeout=10, dt=0.001)
+      if not self.pm.wait_for_readers_to_update(service, timeout=10, dt=0.001):
+        code = self.loggerd.proc.exitcode
+        self.fail("loggerd hangs" if code is None else f"loggerd crashed: {code}")
 
   def end(self) -> dict[str, list[list[int]]]:
     """The pictures in each segment's file, for each encoder. The log has to say the same"""
@@ -175,6 +177,15 @@ class TestVideoAfterStall(OpenpilotTestCase):
     others = tuple(s for s in ENCODERS if s != "cabinEncodeData")
     self.drive(50, 2100, services=others, pace=0)
     self.whole(self.end(), 0, 1800, services=others)  # the last one waits for the next segment
+
+  def test_no_sound_comes(self):
+    """The small video waits for it forever, and the large ones have to be as always"""
+    self.begin(15, timeouts=False, audio=True)
+    self.audio = False
+    self.drive(0, 1200, pace=0)
+    found = self.end()
+    for service in set(ENCODERS) - {SMALL}:
+      assert [len(f) for f in found[service][:3]] == [300] * 3, service
 
   def test_encoderd_leaves_segments_out(self):
     """After a gap in the camera's numbers it is several segments further at once"""
