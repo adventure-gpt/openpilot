@@ -18,6 +18,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import driving_mode, features
 from openpilot.whiskers.approach import PlannerApproach
+from openpilot.whiskers.close_follow import CloseFollow
 from openpilot.whiskers.dash_speed import DashSpeed
 from openpilot.whiskers.hard_brake import HardBrake, braking_limit
 from openpilot.whiskers.lead_braking import NOTHING
@@ -63,6 +64,7 @@ class LongitudinalPlanner:
     params = Params()  # WhiskersPilot: all are read once, when the drive starts
     self.modes = driving_mode.Modes.create(CP, params)
     self.long_follow = features.on(params, "WhiskersLongFollow")
+    self.close_follow = CloseFollow(CP.brand == "hyundai" and CP.openpilotLongitudinalControl and features.on(params, "WhiskersCloseFollow"), dt)
     self.second_witness = features.on(params, "WhiskersSecondWitness")
     self.rushes = Rushes()
     self.ease_at_steering_limit = features.on(params, "WhiskersSteerLimitSlowdown")
@@ -109,9 +111,17 @@ class LongitudinalPlanner:
       self.lead_ease.reset()
       self.lead_ease_soon.reset()
       self.steady_follow.reset()
+      self.close_follow.reset()
 
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
+
+    # WhiskersPilot: the gap to the car ahead in s, without More Room Behind Cars. Shorter at low speed: Closer at Low Speed
+    follow = get_T_FOLLOW(personality, self.long_follow)
+    leads = sm['radarState'].leadOne, sm['radarState'].leadTwo
+    closer = self.close_follow.update(v_ego, leads, follow + self.approach.lead_room, self.approach.slippery)
+    follow -= closer
+    kept = follow + self.approach.lead_room
 
     # No change cost when user is controlling the speed, or when standstill
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
@@ -121,7 +131,7 @@ class LongitudinalPlanner:
     lead_braking = self.approach.lead_braking(sm) if self.CP.openpilotLongitudinalControl else NOTHING  # WhiskersPilot: by its speed
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, max(self.output_a_target, ACCEL_MIN))  # WhiskersPilot: hard braking is outside the MPC's range
-      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, long_follow=self.long_follow, room=self.approach.lead_room,
+      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, long_follow=self.long_follow, room=self.approach.lead_room - closer,
                       seen=lead_braking)
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
@@ -145,14 +155,13 @@ class LongitudinalPlanner:
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
     # WhiskersPilot: Keep Up Speed. No harder than it takes behind a measured car, while there is road left
     easy = self.CP.openpilotLongitudinalControl and self.approach.enabled and self.approach.settings.floor and not reset_state
-    follow = get_T_FOLLOW(personality, self.long_follow) + self.approach.lead_room
     if easy and self.mpc.source == LongitudinalPlanSource.lead0:
-      output_a_target_mpc = self.lead_ease.update(v_ego, sm['carState'].aEgo, sm['radarState'].leadOne, lead_braking.after, follow, output_a_target_mpc)
+      output_a_target_mpc = self.lead_ease.update(v_ego, sm['carState'].aEgo, sm['radarState'].leadOne, lead_braking.after, kept, output_a_target_mpc)
     else:
       self.lead_ease.reset()
     # nor for a car that the camera only expects ahead
     if easy and self.mpc.source == LongitudinalPlanSource.lead1 and not sm['radarState'].leadOne.present:
-      output_a_target_mpc = self.lead_ease_soon.update(v_ego, sm['carState'].aEgo, sm['radarState'].leadTwo, lead_braking.after, follow, output_a_target_mpc)
+      output_a_target_mpc = self.lead_ease_soon.update(v_ego, sm['carState'].aEgo, sm['radarState'].leadTwo, lead_braking.after, kept, output_a_target_mpc)
     else:
       self.lead_ease_soon.reset()
     # WhiskersPilot: ease off as for a sharp curve while the steering is at its limit, never on an old message
@@ -174,7 +183,7 @@ class LongitudinalPlanner:
 
     # WhiskersPilot: Keep Up Speed. It raises the model's request alone, so cruise, the lead planner and everything below still have their say
     if self.approach.enabled and not reset_state:
-      output_a_target_e2e = self.approach.floor(sm, v_cruise, get_T_FOLLOW(personality, self.long_follow), output_a_target_e2e, curve_offset < 0.0)
+      output_a_target_e2e = self.approach.floor(sm, v_cruise, follow, output_a_target_e2e, curve_offset < 0.0, closer)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
@@ -184,7 +193,7 @@ class LongitudinalPlanner:
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     # WhiskersPilot: less gas behind a car that is only a little faster for a moment
     if not reset_state:
-      output_a_target = self.steady_follow.update(v_ego, sm['radarState'].leadOne, sm['carState'].leftBlinker or sm['carState'].rightBlinker, follow,
+      output_a_target = self.steady_follow.update(v_ego, sm['radarState'].leadOne, sm['carState'].leftBlinker or sm['carState'].rightBlinker, kept,
                                                   float(output_a_target))
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 

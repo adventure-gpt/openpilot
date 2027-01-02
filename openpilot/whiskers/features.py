@@ -217,6 +217,10 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLongFollow", Place.DRIVING, tr_noop("Relaxed Follows Farther"), tr_noop(
     "The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard."),
     default=True, next_drive=True, untried=False),
+  Feature("WhiskersCloseFollow", Place.DRIVING, tr_noop("Closer at Low Speed"), tr_noop(
+    "Keeps less distance to a moving car ahead at low speed: about 9 feet less at 10 mph and 14 feet less at 20 mph. From 30 mph on and behind a " +
+    "standing car the distance stays as it was, and also while only the camera sees the car. Stops behind a car get firmer, and there is less room if it brakes suddenly."),
+    default=True, next_drive=True),
   Feature("WhiskersSteerLimitSlowdown", Place.DRIVING, tr_noop("Ease Off When Steering Is at Its Limit"), tr_noop(
     "In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to " +
     "take over."), default=True, next_drive=True, untried=False),

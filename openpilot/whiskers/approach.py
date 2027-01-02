@@ -311,6 +311,7 @@ LEAD_BRAKES = 0.5        # m/s^2 of the car ahead, from here on it is taken to b
 LEAD_STANDS = 1.5        # m/s, ...and slower than this to have stopped
 LEAD_LAG = 0.6           # s
 LEAD_STOP_GAP = 3.5      # m, what is left of that at the end comes on top
+SPARE_CLOSER = 0.3       # s that stay of Stopping.spare, whatever Closer at Low Speed takes, and only behind a car that a sensor measures
 LEAD_COUNTED = 2.0       # m/s^2: more than this it doesn't count on, as hard braking is often just a tap
 LEAD_STOP_HARDEST = 2.4  # m/s^2, more is for the planner
 # braking evenly to a stop from the first moment on held back too much: 4.6 s behind a car that slowed down it already braked with 0.7 to 1.1, and at 20 mph
@@ -1350,6 +1351,11 @@ class PlannerApproach:
     return self.rule is not None
 
   @property
+  def slippery(self) -> bool:
+    """Wipers on and near freezing, as of the last plan"""
+    return self.world is not None and self.world.slippery
+
+  @property
   def lead_room(self) -> float:
     """s more for the lead planner"""
     return LEAD_ROOM if self.rule is not None and self.settings.lead else 0.0
@@ -1421,7 +1427,7 @@ class PlannerApproach:
       return line
     return replace(line, kind="stopSign" if line.ends else "signal", sure=False, learned=False, green=True)
 
-  def _look(self, sm, v_set: float, follow: float) -> World:
+  def _look(self, sm, v_set: float, follow: float, closer: float = 0.0) -> World:
     CS, model, radar = sm['carState'], sm['modelV2'], sm['radarState']
     v = CS.vEgo
     lines, bends, reach, limit = self._map(sm, v)
@@ -1434,6 +1440,9 @@ class PlannerApproach:
     if 'navInstruction' in getattr(sm, 'data', {}) and sm.alive['navInstruction'] and sm.valid['navInstruction']:
       turn = sm['navInstruction'].maneuverDistance
     stopping = self.modes.stopping(sm['selfdriveState'].personality)
+    measured = radar.leadOne.present and radar.leadOne.radar
+    # the reserve for a stop behind a car is part of the gap that Closer at Low Speed shortens: with all of it every such stop began with a jab
+    spare = max(stopping.spare - closer, min(stopping.spare, SPARE_CLOSER)) if measured else stopping.spare
     slippery = self.weather.update(sm)
     if 'whiskersCarState' in getattr(sm, 'data', {}) and sm.alive['whiskersCarState']:
       state = sm['whiskersCarState']
@@ -1448,20 +1457,21 @@ class PlannerApproach:
     return World(
       v=v, a_model=model.action.desiredAcceleration, v_set=v_set, x=x, speeds=speeds, yaw_rates=yaw_rates, roll=sm['vehicleParameters'].roll,
       leads=tuple((lead.dRel, lead.vLead) for lead in (radar.leadOne, radar.leadTwo) if lead.present),
-      measured=radar.leadOne.present and radar.leadOne.radar,
+      measured=measured,
       lead_accels=tuple(lead.aLeadK for lead in (radar.leadOne, radar.leadTwo) if lead.present), a=CS.aEgo,
       hint=model.leadsV3[0].prob if len(model.leadsV3) else 0.0, follow=follow,
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
-      turn=turn, lines=lines, bends=bends, reach=reach, limit=limit, firm=min(stopping.firm, gentle), spare=stopping.spare,
+      turn=turn, lines=lines, bends=bends, reach=reach, limit=limit, firm=min(stopping.firm, gentle), spare=spare,
       slippery=slippery, green=self.lights.clear, red=self.lights.stops, farther=self.line.farther, to_light=self.line.to_light)
 
-  def floor(self, sm, v_set: float, follow: float, a_model: float, eased: bool) -> float:
+  def floor(self, sm, v_set: float, follow: float, a_model: float, eased: bool, closer: float = 0.0) -> float:
     """The model's request, raised on clear road. Comes first in a frame.
-    eased: the planner has lowered it for a sharp curve or for the steering's limit, which must not be undone here"""
+    eased: the planner has lowered it for a sharp curve or for the steering's limit, which must not be undone here. closer: s that close_follow.py
+    has taken out of follow"""
     if self.rule is None:
       return a_model
     try:
-      self.world = self._look(sm, v_set, follow)
+      self.world = self._look(sm, v_set, follow, closer)
       self.world.busy = self.world.busy or eased
       least = [least for least in (self.rule.floor(self.world), self.rule.calm(self.world), self.rule.wait(self.world)) if least is not None]
       return max([a_model, *least])

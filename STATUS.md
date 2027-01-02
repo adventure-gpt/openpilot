@@ -32,6 +32,13 @@ purpose — but only after the tap "Speed test today?" on the driving screen whi
 the ends of stops. The parked lock test with the EPS box waits for the box. Updating and rolling back without touching the screen: [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 Install URL for a new device: `github.com/adventure-gpt/openpilot/raw/installer/w`.
 
+## TEST VERSION home44-close-follow: closer behind a car at low speed, not installed, never driven
+
+Branch `whiskerspilot-home44-close-follow` on `whiskerspilot-home44`. No panda change, no flash. Setting "Closer at Low Speed" (`WhiskersCloseFollow`), on. Never merge it into `whiskerspilot`.
+
+- Behind a moving car that the radar measures it keeps 2.6 m less at 10 mph and 4.3 m less at 20 mph, and the same as before from 30 mph on ([docs/whiskerspilot/CLOSE-FOLLOW.md](docs/whiskerspilot/CLOSE-FOLLOW.md)).
+- It costs room when that car brakes suddenly, and stops behind a car get firmer. Simulated and tested only.
+
 ## TEST VERSION home44: home43 and the age of the map data, not installed, never driven
 
 Branch `whiskerspilot-home44` on `whiskerspilot-home43`. No panda change, no flash. Nothing that drives the car differs from home43. Never merge it into `whiskerspilot`.
