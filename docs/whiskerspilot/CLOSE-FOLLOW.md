@@ -1,6 +1,6 @@
 # Closer at low speed
 
-Setting "Closer at Low Speed" (`WhiskersCloseFollow`), on by default, Hyundai with openpilot's gas and brake only. Code: `openpilot/whiskers/close_follow.py`, used by
+Setting "Closer at Low Speed" (`WhiskersCloseFollow`), on by default, only with openpilot's gas and brake and with Stronger Emergency Braking. Code: `openpilot/whiskers/close_follow.py`, used by
 the longitudinal planner. No panda change. **Simulated and tested, never driven.**
 
 Bryan, 2027-01-02: "At low speeds, I'd like it to follow lead cars closer."
@@ -39,7 +39,7 @@ Measured in `lead_scenarios.py` with the radar, before and now:
 - **An ordinary stop behind a car is firmer**: the car ahead brakes with 1.5 m/s², ours with 1.7 at most instead of 1.1 from 10 mph, 1.9 instead of 1.4 from 15, 1.8 instead of 1.5
   from 20. It stands as far behind as before. A tap on the brakes ahead at 15 to 20 mph is answered with up to 2.0 instead of 1.6.
 - **A sudden stop takes Stronger Emergency Braking**: the car ahead brakes with 9 m/s² at 15 to 20 mph, ours with 4.7 instead of 2.4 to 2.7, and still 4.3 m are left. Without that
-  setting it was 3.5 m/s² and 2 to 3 m.
+  setting the weakest of seven simulated Sonatas hit the car ahead in 3 of 24 stops that were fine before, so without it this does nothing.
 - **Weak brakes use up the room**: no hit with seven cars drawn from public Sonata logs, the least room 1.8 m instead of 3.6. With 30 % less than is asked for, one mild stop ended 0.5 m
   behind the car instead of 3.7 m, and with that much less 0.4 m was already possible before, from 25 mph.
 

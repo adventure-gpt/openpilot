@@ -64,7 +64,8 @@ class LongitudinalPlanner:
     params = Params()  # WhiskersPilot: all are read once, when the drive starts
     self.modes = driving_mode.Modes.create(CP, params)
     self.long_follow = features.on(params, "WhiskersLongFollow")
-    self.close_follow = CloseFollow(CP.brand == "hyundai" and CP.openpilotLongitudinalControl and features.on(params, "WhiskersCloseFollow"), dt)
+    # only with Stronger Emergency Braking: without it a car ahead that stops suddenly was hit (simulated)
+    self.close_follow = CloseFollow(CP.openpilotLongitudinalControl and self.hard_brake.enabled and features.on(params, "WhiskersCloseFollow"), dt)
     self.second_witness = features.on(params, "WhiskersSecondWitness")
     self.rushes = Rushes()
     self.ease_at_steering_limit = features.on(params, "WhiskersSteerLimitSlowdown")

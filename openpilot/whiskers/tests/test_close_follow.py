@@ -92,13 +92,14 @@ class TestPlanner(OpenpilotTestCase):
     return float(np.mean([row[1] for row in self.drive(s, on, points).trace[-40:]]))
 
   def test_setting(self):
-    assert LongitudinalPlanner(sonata()).close_follow.enabled, "on by default"
+    strong = sonata(strong=True)
+    assert LongitudinalPlanner(strong).close_follow.enabled, "on by default"
+    assert not LongitudinalPlanner(sonata()).close_follow.enabled, "only with Stronger Emergency Braking"
     Params().put_bool("WhiskersCloseFollow", False, block=True)
-    assert not LongitudinalPlanner(sonata()).close_follow.enabled
+    assert not LongitudinalPlanner(strong).close_follow.enabled
     Params().remove("WhiskersCloseFollow")
-    CP = sonata()
-    CP.openpilotLongitudinalControl = False
-    assert not LongitudinalPlanner(CP).close_follow.enabled
+    strong.openpilotLongitudinalControl = False
+    assert not LongitudinalPlanner(strong).close_follow.enabled
 
   def test_closer_at_low_speed(self):
     for mph, closer in ((10, 2.6), (20, 4.3)):
