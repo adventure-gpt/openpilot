@@ -32,6 +32,15 @@ purpose — but only after the tap "Speed test today?" on the driving screen whi
 the ends of stops. The parked lock test with the EPS box waits for the box. Updating and rolling back without touching the screen: [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 Install URL for a new device: `github.com/adventure-gpt/openpilot/raw/installer/w`.
 
+## TEST VERSION home44: home43 and the age of the map data, not installed, never driven
+
+Branch `whiskerspilot-home44` on `whiskerspilot-home43`. No panda change, no flash. Nothing that drives the car differs from home43. Never merge it into `whiskerspilot`.
+
+- The health page says how old the offline map is, and its speed limits and stop signs: amber after 180 days, red after 365 ([docs/whiskerspilot/UPKEEP.md](docs/whiskerspilot/UPKEEP.md)).
+  The date comes from the files; before, the map's line counted from the day it was copied.
+- Mended in the merge: a map without a date of its own would have shown the date its tool was built. Now the line says that the age isn't known.
+- `whiskerspilot-home44-panda` is the same with the two mends of the panda review. **That one flashes panda, in and back.**
+
 ## TEST VERSION home43: home42 and a speed test that asks first, never driven
 
 Branch `whiskerspilot-home43` on `whiskerspilot-home42` (`f4cdb4e4c`). No panda change, no flash. Never merge it into `whiskerspilot`.

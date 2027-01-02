@@ -301,7 +301,7 @@ def dated(what: str, written: object) -> tuple[str, str]:
   try:
     day = datetime.date.fromisoformat(str(written)[:10])
   except ValueError:
-    return AMBER, f"{what}: the file doesn't say how old it is."
+    return AMBER, "The file doesn't say how old it is."
   days = max((datetime.datetime.now(datetime.UTC).date() - day).days, 0)
   age = "today" if days == 0 else "1 day ago" if days == 1 else f"{days} days ago"
   text = f"{what} {day:%B} {day.day}, {day.year}, {age}."
@@ -321,9 +321,8 @@ def map_file(params: Params) -> tuple[str, str]:
     about = archive.metadata()
   finally:
     archive.close()
-  if day := about.get("planetiler:osm:osmosisreplicationtime"):  # how new OpenStreetMap was that it was made of
-    return dated("The offline map's data is from", day)
-  return dated("The offline map was made", about.get("planetiler:buildtime"))
+  # how new OpenStreetMap was that it was made of. Not planetiler:buildtime: that is when the tool was built, the same in every map
+  return dated("The offline map's data is from", about.get("planetiler:osm:osmosisreplicationtime"))
 
 
 def map_details(params: Params) -> tuple[str, str]:

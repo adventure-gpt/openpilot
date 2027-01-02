@@ -118,7 +118,7 @@ class TestLines(OpenpilotTestCase):
         assert ("Make a new one" in text) == (color != "green") and "a." + "pmtiles" not in text
 
     # a file that was only just copied, and says nothing about its age, isn't taken to be new
-    write_map(folder / "a.pmtiles", {})
+    write_map(folder / "a.pmtiles", {"planetiler:buildtime": f"{today.isoformat()}T04:00:00Z"})  # the tool's age, not the map's
     write_details(folder / "a.details.sqlite", "")
     lines = self.lines()
     assert all(lines[n][0] == "amber" and "doesn't say how old" in lines[n][1] for n in ("Map", "Limits and signs")), lines
