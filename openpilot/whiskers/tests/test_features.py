@@ -59,6 +59,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersSpasOnTime",  # mends angle steering's timing, the biggest thing the driver of 00000054 corrected
                "WhiskersSpasHoldAtStop",  # 2027-01-01, new features are on
                "WhiskersSpasStraighten",  # his choice, 2026-12-31. Only in Park
+               "WhiskersSpasLightTouch",  # he asked for it, 2027-01-01: "easier to give way to his hand"
                "WhiskersSpasTorqueBegins",  # the same: every drive is a test drive. Only after the power steering has failed him in a turn
                "WhiskersSignalAtStop"}  # keeps a lane change from beginning, and never begins one
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
