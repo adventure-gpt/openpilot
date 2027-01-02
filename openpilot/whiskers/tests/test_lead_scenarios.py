@@ -1,5 +1,6 @@
 """Stopped and slow leads with WhiskersPilot longitudinal on the Sonata: no collision that braking could have avoided."""
 import unittest
+from unittest.mock import patch
 
 from openpilot.common.parameterized import parameterized
 from openpilot.tools.whiskers.lead_scenarios import MPH, Scenario, avoidable, scenarios, simulate, sonata
@@ -14,12 +15,15 @@ class TestLeadScenarios(unittest.TestCase):
 
   def test_camera_only(self):
     """A Sonata whose radar doesn't report objects. The camera's errors cost distance, and a stopped car seen in good time is still no problem.
-    Where they cost next to nothing, More Room Behind Cars can end up a little farther away: it checks the camera's speed against the distance."""
+    Where they cost next to nothing, More Room Behind Cars can end up a little farther away: it checks the camera's speed against the distance.
+    Closer at Low Speed is for a car that the radar measures, so the distances are compared without it."""
     for s in [s for s in scenarios() if s.name.startswith(("stopped car ahead", "slow car ahead", "cut-in", "creeping"))]:
       for strong in (False, True):
         r = simulate(s, sonata(strong), points=False)
         assert not r.collided, (s.name, strong)
-        assert r.min_gap < simulate(s, sonata(strong)).min_gap + 0.25, s.name
+        assert not simulate(s, sonata(strong)).collided, (s.name, strong)
+        with patch("openpilot.whiskers.close_follow.LESS", 0.0):
+          assert r.min_gap < simulate(s, sonata(strong)).min_gap + 0.25, s.name
 
   def test_stopped_leads_are_really_exercised(self):
     """Most scenarios must be avoidable, or the test above would pass by excusing everything."""

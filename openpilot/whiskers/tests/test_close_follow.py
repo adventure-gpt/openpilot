@@ -1,4 +1,5 @@
 """Closer behind a moving car at low speed (WhiskersCloseFollow)"""
+from itertools import pairwise
 from types import SimpleNamespace
 
 import numpy as np
@@ -41,7 +42,7 @@ class TestRule(OpenpilotTestCase):
   def test_by_speed(self):
     less = [after(CloseFollow(True, DT_MDL), 30.0, mph * MPH) for mph in (5, 10, 15, 17, 20, 25, 29, 30, 45, 70)]
     assert np.allclose(less[:4], LESS) and less[4] > 0.75 * LESS and less[-3:] == [0.0] * 3
-    assert all(a >= b for a, b in zip(less, less[1:], strict=False))
+    assert all(a >= b for a, b in pairwise(less))
     gaps = [close_follow_gap(v) for v in np.arange(0.0, 40.0, 0.1)]
     assert np.diff(gaps).min() > 0.0, "never closer at a higher speed"
 
