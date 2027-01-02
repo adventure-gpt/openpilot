@@ -32,6 +32,13 @@ purpose — but only after the tap "Speed test today?" on the driving screen whi
 the ends of stops. The parked lock test with the EPS box waits for the box. Updating and rolling back without touching the screen: [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 Install URL for a new device: `github.com/adventure-gpt/openpilot/raw/installer/w`.
 
+## TEST VERSION home44-panda: home44 and the two mends of the panda review, never driven
+
+Branch `whiskerspilot-home44-panda` on `whiskerspilot-home44`. **It flashes panda, in and back:** opendbc `19d2f86009` instead of `f41e9496`. Nothing else differs from home44.
+
+- After a relay malfunction panda blocks everything from openpilot, but its own 0 km/h to the power steering went on. Now that stops too.
+- SPAS11 with the bits of the power steering's test mode is refused. openpilot never sets them.
+
 ## TEST VERSION home44: home43 and the age of the map data, not installed, never driven
 
 Branch `whiskerspilot-home44` on `whiskerspilot-home43`. No panda change, no flash. Nothing that drives the car differs from home43. Never merge it into `whiskerspilot`.
