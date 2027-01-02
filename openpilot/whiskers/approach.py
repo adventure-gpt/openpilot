@@ -244,6 +244,13 @@ ROLL_ON_PLACE = (1.5, 3.5)  # at a light: times what stopping at the model's own
                          # the model asks for ever more: 1.9 m/s^2 at 3 mph at 0000004a 8:54. What it asks for beyond this is for something else
 ROLL_ON_LEAST = 0.45     # m/s^2
 ROLL_ON_JERK = 2.0       # m/s^3, at a stop sign, to let go of what the model brakes with: WAIT_JERK left no more than half of the room
+# The way to such a place is braked with what it takes, so whatever the brakes give less has to be made up for in the last meter. On 0x54 3:24 (2027-01-01)
+# they gave 0.2 of 0.8 m/s^2 at 3.5 mph, and the last meter then took up to 2.5: a jolt. So what is missing is asked for on top at once, and the end has a limit
+ROLL_SHORT_ASKED = 0.4   # m/s^2, less than that says nothing
+ROLL_SHORT_SLACK = 0.1   # m/s^2 that are only the brakes' delay
+ROLL_SHORT_TIME = 0.3    # s
+ROLL_SHORT_SPEEDS = ((0.5, 1.0, 2.5, 3.0), (0.0, 1.0, 1.0, 0.0))  # m/s, and the share of it. Above that SHORT_SPEEDS has it, below it the car rolls in
+ROLL_END = ((0.3, 1.2, 2.5), (0.8, 1.2, 2.3))  # m/s, m/s^2
 # At a stop sign a car that is this much farther than the place to stand crosses in front, or waits across the road. Any car at all took the rest of the
 # way back at 0000004f 1:28: one on the crossing road, 19 m ahead, and the brakes clamped half a meter early
 ROLL_ON_CLEAR = 6.0      # m
@@ -527,10 +534,12 @@ class Approach:
     self.history: deque[tuple[float, float]] = deque(maxlen=GRIP_FRAMES[0])  # m/s^2 of braking that was asked for, and that the car had
     self.asks: deque[float] = deque(maxlen=SHORT_LAG)  # m/s^2 that the last frames asked for
     self.short = 0.0                   # m/s^2 that the brakes gave less
+    self.roll_short = 0.0              # the same, for the last meters to a place farther than the model's
     self.last = 0.0                    # what was asked for in the frame before
     self.stands_at: float | None = None  # by the odometer, see _roll_on. -1: not at this one
     self.room = 0.0                    # m, how much farther that is than the model's place, at a stop sign
     self.to_paint = False              # and that is before the painted line of a light
+    self.rolled_on = False             # it has braked for such a place in this stop
     self.known_from = 0.0              # m to this stop when the car settled on it
     self.waits: float | None = None    # m/s^2, the least that the model may ask for on the way there
     self.marks: deque[tuple[float, float]] = deque()  # (m driven, m from the start to the plan's slowest place), while that looks like a line
@@ -678,6 +687,9 @@ class Approach:
     asked = self.asks[0]
     missing = float(np.clip(asked + w.a, 0.0, SHORT_MOST)) if len(self.asks) == SHORT_LAG and min(self.asks) > SHORT_ASKED else 0.0
     self.short += (missing - self.short) * self.dt / SHORT_TIME
+    least = min(self.asks)  # not the newest: brakes that are still building up give no less than they should
+    missing = float(np.clip(least + w.a - ROLL_SHORT_SLACK, 0.0, SHORT_MOST)) if len(self.asks) == SHORT_LAG and least > ROLL_SHORT_ASKED else 0.0
+    self.roll_short += (missing - self.roll_short) * self.dt / ROLL_SHORT_TIME
     if w.v < GRIP_ABOVE:
       self.history.clear()
     if len(self.history) == self.history.maxlen:
@@ -1101,7 +1113,7 @@ class Approach:
     if self.holding:
       return LAST_METERS
     if self.stop_at is None:
-      self.firmly, self.known_from = False, 0.0
+      self.firmly, self.rolled_on, self.known_from = False, False, 0.0
       return LAST_METERS if follows and self.pulling <= 0.0 and not behind and w.v < STANDING and 0.0 < planned <= PULLS_WITH else 0.0
     at_line = self.unmapped or self._at_line(w, self.stop_at)
     before = SIGN_LAG * w.v if self.by_sign else min(SIGN_BEFORE, SIGN_BEFORE_SHARE * self.stop_at) if at_line else 0.0
@@ -1111,8 +1123,11 @@ class Approach:
     # still far from a sign and slow, ROLL_ON_LEAST ends it meters before the place. At 0000000c 7:19 a car 39 m ahead had taken this back in time
     crawls = not self.to_paint and bool(w.leads) and self.stop_at > LAST_DISTANCE and w.v ** 2 / (2 * self.stop_at) < ROLL_ON_LEAST
     if on is not None and not crawls:
+      self.rolled_on = True
       far, share = eased(w.v)
-      return min(max(share * far / max(on - SIGN_LAG * w.v, 0.3), LAST_METERS if on < 0.15 else ROLL_ON_LEAST), HARDEST)
+      need = max(share * far / max(on - SIGN_LAG * w.v, 0.3), LAST_METERS if on < 0.15 else ROLL_ON_LEAST)
+      need += self.roll_short * float(np.interp(w.v, *ROLL_SHORT_SPEEDS))
+      return min(need, float(np.interp(w.v, *ROLL_END)) if w.v < ROLL_END[0][-1] else HARDEST)
     even = w.v ** 2 / (2 * max(self.stop_at - before, 0.5))
     if at_line:
       far, share = eased(w.v)
@@ -1126,7 +1141,9 @@ class Approach:
       return 0.0
     if at_line and w.v < SIGN_END[0][-1]:
       even = min(even, float(np.interp(w.v, *SIGN_END)), float(np.interp(w.v + min(w.a, 0.0) * SIGN_END_LAG, *SIGN_END_SOON)))
-    return min(max(even, LAST_METERS if last else 0.0), HARDEST)
+    # past that place, and still rolling, what the brakes give less counts as before
+    more = self.roll_short * float(np.interp(w.v, *ROLL_SHORT_SPEEDS)) if last and self.rolled_on else 0.0
+    return min(max(even, LAST_METERS + more if last else 0.0), HARDEST)
 
   # *** what the planner uses ***
 
