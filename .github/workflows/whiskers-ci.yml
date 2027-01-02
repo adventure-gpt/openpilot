@@ -233,7 +233,7 @@ jobs:
         run: |
           sudo apt-get install -y -qq ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
           python -m unittest -v openpilot.whiskers.tests.test_worldsim
-      # a scenario that fails is a result, not an error: the report says which. An error is a scenario that didn't run
+      # a scenario that fails is a result, not an error here: worldsim-guard below judges it. An error is a scenario that didn't run
       - name: Drive
         env:
           WHAT: ${{ inputs.worldsim }}
@@ -244,6 +244,21 @@ jobs:
         with:
           name: worldsim-${{ matrix.share }}
           path: worldsim_out
+
+  # the jobs above are green whatever the scenes say. This one is red on what is new against worldsim/baseline.json, over all three shares
+  worldsim-guard:
+    name: worldsim against the known failures
+    if: ${{ !cancelled() && inputs.worldsim == 'suite' }}
+    needs: worldsim
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: worldsim-*
+          path: worldsim_out
+      - run: python3 openpilot/tools/whiskers/worldsim/guard.py worldsim_out
 
   replay:
     name: process replay, ${{ matrix.settings }}
