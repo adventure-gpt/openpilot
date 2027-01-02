@@ -15,6 +15,14 @@ Asked on 00000042 to 00000051, all with panda's answers, as this file would have
   any other                     32       5: after 0.1, 1.1, 5, 24 and 39 s
 
 The rule was found on the other drives. 00000051 came later, and all 13 times of letting go there were at 4.2 to 5.3 ms, 12 of them as measured here.
+
+Since 00000054 from 3.5 ms on: that drive waited until the clock said 3.6, asked twice, and got a no both times. With it, all starts on the road near that limit
+(whiskers-lab/clock35/starts.py, 73 in all):
+
+  3.6 to 3.65 ms                4        none held, all within 0.1 s
+  3.4 to 3.55                   5        all began: three went on for 4.9 to 10 s, one for 8 s, one until the driver took the wheel
+
+So three that went well, at 3.5 to 3.55, would wait now. The upper limit stays: 5.65 to 5.75 began 3 times of 4.
 """
 from collections import deque
 
@@ -25,7 +33,7 @@ CYCLE, STEP = 10.0, 0.1              # ms
 BINS = round(CYCLE / STEP)
 WINDOW = 200                         # of its messages, 2 s
 ENOUGH = 100
-BAD = (3.7, 5.6)                     # ms
+BAD = (3.5, 5.6)                     # ms. spas_steering.py's TRIAL_CLOCK has to lie outside of it
 SURE, SHARP = 0.9, 2.5               # of them have to agree, on no more than so many ms
 EVERY = 20                           # messages, 0.2 s
 
