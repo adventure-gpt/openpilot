@@ -40,6 +40,14 @@ class TestSpeedClock(OpenpilotTestCase):
     middle = sum(BAD) / 2
     assert heard(middle).bad and not heard(1.5).bad and not heard(8.0).bad
 
+  def test_the_limits(self):
+    """Starts on the road: none at 3.6 to 3.65 ms held, and those at 3.4 and 3.45 did"""
+    clock = SpeedClock()
+    for bad, phases in ((False, (1.0, 3.4, 3.45, 5.65, 8.0)), (True, (3.5, 3.6, 3.65, 3.7, 5.6))):
+      for phase in phases:
+        clock.phase = phase
+        assert clock.bad == bad, phase
+
   def test_how_the_messages_come_in_makes_no_difference(self):
     assert len({heard(4.0, batch=b).phase for b in (3.0, 10.0, 31.0)}) == 1
 

@@ -18,7 +18,7 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
-from openpilot.whiskers import spas_steering
+from openpilot.whiskers import spas_steering, speed_clock
 from openpilot.whiskers.spas_steering import ON, ONLY_TIGHT, RESULT, SPEED_ONE, TORQUE_BEGINS, SpasSteering, create
 from openpilot.whiskers.speed_steps import SpeedSteps
 
@@ -1761,8 +1761,10 @@ class TestFiveSeconds(OpenpilotTestCase):
     assert car.run(3).spas.state == "steer"
 
   def test_not_while_it_is_about_to_read_the_true_speed(self):
-    car = CheckedCar(v=10.0, clock=4.7).on_a_straight_road().run(3).engage().run(30)
-    assert car.spas.clock.bad and not car.sent and car.torque == 3000 and car.spas.why == "retries"
+    for clock in (3.6, 4.7):                              # 00000054 was asked twice at 3.6, and said no
+      car = CheckedCar(v=10.0, clock=clock).on_a_straight_road().run(3).engage().run(30)
+      assert car.spas.clock.bad and not car.sent and car.torque == 3000 and car.spas.why == "retries"
+    assert "steers" in CheckedCar(v=10.0, clock=3.4).on_a_straight_road().run(3).engage().run(3).happened()
     car.clock = 2.5
     steps = 0
     while car.spas.state != "steer":
@@ -1950,6 +1952,7 @@ class TestSpeedOne(OpenpilotTestCase):
     assert car.faults == 1 and car.saved["speedOne"]["answer"].startswith("no: 1 km/h doesn't help. panda didn't")
 
   def test_only_where_it_says_something(self):
+    assert spas_steering.TRIAL_CLOCK[0] < speed_clock.BAD[0] and speed_clock.BAD[1] < spas_steering.TRIAL_CLOCK[1]
     for mph, clock in ((26, 1.5), (27.5, 1.5), (34.5, 1.5), (40, 1.5), (30, None), (30, 3.5), (30, 5.0), (30, 6.2)):
       assert not self.car(mph, clock).engage().run(60).sent, (mph, clock)
     for change in ("clock", "slower", "wheel"):

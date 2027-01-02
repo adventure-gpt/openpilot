@@ -7,6 +7,16 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
+## Angle steering turns in on time (on home40-speed-1-clock), never driven, on by default
+
+No panda change. The driver of 00000054 pulled the car back to the right twice where a right bend becomes a left one, on a road without lane lines at 19 mph, while it was steered by angle.
+
+- openpilot asks for the curvature 0.4 s ahead, as torque needs that long. The wheel has an angle after 0.14 s (measured on 39 s of that drive), so by angle every bend began and ended 0.27 s early.
+- "Angle Steering Turns in on Time" (`WhiskersSpasOnTime`): the angle waits until it is due. None of it below 10 mph, for 130 degrees and more, or where the motor needs the time.
+- Simulated with the real driving model on two recorded minutes of those roads: at worst 2.5 and 2.1 m toward the inside before, 0.3 and 0.7 m now, torque 0.2 and 0.4 m. Synthetic corners of 8 to
+  70 m with motors of 80 to 125 degrees per second and faster: none more than 0.07 m wider or tighter than before.
+- The third place, by torque, is no worse than on earlier drives, and this doesn't change it.
+
 ## A test: 1 instead of 0 km/h for the power steering, and the real speed every 9th time (home40-speed-1), never driven, off by default
 
 **Panda change** (opendbc): its answers may say 1 km/h instead of 0, if openpilot's first one does, and only while the power steering steers by angle. With a flag of
